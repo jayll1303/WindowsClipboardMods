@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Bản xem trước giả định về preview text theo từng pinned clipboard item trong Win+V.">
+  <title>Preview text theo từng pinned item</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f4f5f7;
+      --surface: #fff;
+      --surface-2: #f8f9fb;
+      --text: #202124;
+      --muted: #5f6368;
+      --line: #dadce0;
+      --accent: #1769aa;
+      --accent-soft: #e8f1fa;
+      --warn: #fff5df;
+      --warn-line: #d7a640;
+      --radius: 10px;
+      font-family: "Segoe UI", system-ui, sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #17191c;
+        --surface: #222529;
+        --surface-2: #292d32;
+        --text: #eef0f2;
+        --muted: #b5bbc2;
+        --line: #42474e;
+        --accent: #8ab4f8;
+        --accent-soft: #26384d;
+        --warn: #3b3020;
+        --warn-line: #9c752f;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.55; }
+    main { width: min(920px, calc(100% - 32px)); margin: 40px auto 64px; }
+    h1 { margin: 0; font-size: clamp(1.7rem, 4vw, 2.5rem); line-height: 1.15; }
+    h2 { margin: 0 0 12px; font-size: 1.2rem; }
+    p { margin: 8px 0; }
+    .eyebrow { color: var(--accent); font-size: .8rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+    .lede { max-width: 68ch; margin: 12px 0 18px; color: var(--muted); font-size: 1.05rem; }
+    .tags { display: flex; gap: 8px; flex-wrap: wrap; }
+    .tag { border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; color: var(--muted); font-size: .82rem; }
+    section { margin-top: 22px; padding: 22px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+    .visual { display: grid; grid-template-columns: minmax(250px, .95fr) minmax(280px, 1.05fr); gap: 22px; align-items: center; }
+    .panel { overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); box-shadow: 0 8px 24px #00000014; }
+    .panel-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--line); font-weight: 650; }
+    .pin-filter { padding: 4px 9px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: .8rem; }
+    .card { margin: 12px; padding: 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+    .card-top { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: .8rem; }
+    .dots { font-size: 1.2rem; letter-spacing: .08em; }
+    .preview { margin: 8px 0 0; font-size: 1.08rem; font-weight: 650; overflow-wrap: anywhere; }
+    .menu { width: min(270px, 100%); margin: 10px 12px 12px auto; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: 0 8px 24px #0000001a; }
+    .menu-title { padding: 5px 8px 8px; color: var(--muted); font-size: .75rem; }
+    .menu-item { padding: 8px; border-radius: 5px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+    .dialog { margin: 0 12px 14px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+    .dialog label { display: block; margin: 6px 0; font-size: .85rem; font-weight: 600; }
+    .input { padding: 8px 10px; border: 1px solid var(--line); border-radius: 5px; color: var(--text); }
+    .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+    .button { border: 1px solid var(--line); border-radius: 5px; padding: 6px 10px; color: var(--text); font: inherit; font-size: .82rem; }
+    .button.primary { border-color: var(--accent); background: var(--accent); color: #fff; }
+    .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 14px; }
+    .step { padding: 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
+    .step b { display: block; margin-bottom: 4px; }
+    .flow { display: block; width: 100%; height: auto; margin-top: 12px; }
+    .caveat { border-left: 4px solid var(--warn-line); background: var(--warn); }
+    .small { color: var(--muted); font-size: .9rem; }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+    @media (max-width: 680px) {
+      main { margin-top: 24px; }
+      .visual, .steps { grid-template-columns: 1fr; }
+      section { padding: 16px; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="eyebrow">Bản xem trước đã cập nhật · chưa phải giao diện đã triển khai</div>
+      <h1>Preview text theo từng pinned item</h1>
+      <p class="lede">Gán nhãn cho riêng một mục lịch sử clipboard dài hoặc nhạy cảm. Win+V hiện nhãn khi mục đó được pin; nội dung clipboard gốc vẫn được dùng khi paste.</p>
+      <div class="tags"><span class="tag">Win+V</span><span class="tag">Pinned only</span><span class="tag">Visual preview</span></div>
+    </header>
+
+    <section aria-labelledby="preview-title">
+      <h2 id="preview-title">Hình dung thao tác</h2>
+      <div class="visual">
+        <div class="panel" aria-label="Mockup danh sách pinned clipboard">
+          <div class="panel-head"><span>Clipboard</span><span class="pin-filter">Pinned view</span></div>
+          <div class="card">
+            <div class="card-top"><span>📌 Item 1 · pinned</span><span class="dots" aria-label="More actions">•••</span></div>
+            <div class="preview">API KEY</div>
+          </div>
+          <div class="menu"><div class="menu-title">Item 1 · More actions</div><div class="menu-item">Set preview…</div></div>
+          <div class="dialog">
+            <strong>Set preview for this item</strong>
+            <label>Preview shown while this item is pinned</label>
+            <div class="input" role="textbox" aria-label="Preview text">API KEY</div>
+            <div class="buttons"><span class="button">Cancel</span><span class="button primary">Save</span></div>
+          </div>
+        </div>
+        <div>
+          <p><strong>Item 1:</strong> card hiện `API KEY`; click/chọn vẫn dùng `xxxxx` để paste.</p>
+          <p><strong>Item 2:</strong> dù text gốc cũng là `xxxxx`, đây là history entry riêng nên không tự đổi theo.</p>
+          <p class="small">Unpin Item 1 thì text gốc hiện lại và preview của chính Item 1 bị xóa.</p>
+        </div>
+      </div>
+      <svg class="flow" viewBox="0 0 860 112" role="img" aria-labelledby="flow-title flow-desc">
+        <title id="flow-title">Luồng preview và paste</title>
+        <desc id="flow-desc">Preview được lưu cho một history item riêng. Win+V thay chữ trên pinned card bằng preview; thao tác paste vẫn lấy nội dung đầy đủ.</desc>
+        <defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="currentColor" /></marker></defs>
+        <rect x="8" y="26" width="225" height="58" rx="8" fill="var(--surface-2)" stroke="var(--line)" />
+        <text x="120" y="51" text-anchor="middle" fill="var(--text)" font-size="15">Clipboard gốc</text>
+        <text x="120" y="70" text-anchor="middle" fill="var(--muted)" font-size="13">xxxxx (giữ nguyên)</text>
+        <path d="M235 55 H330" stroke="var(--accent)" stroke-width="2" marker-end="url(#arrow)" />
+        <rect x="340" y="26" width="220" height="58" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" />
+        <text x="450" y="51" text-anchor="middle" fill="var(--text)" font-size="15">Pinned Item 1 card</text>
+        <text x="450" y="70" text-anchor="middle" fill="var(--accent)" font-size="13">hiện “API KEY”</text>
+        <path d="M560 55 H655" stroke="var(--accent)" stroke-width="2" marker-end="url(#arrow)" />
+        <rect x="665" y="26" width="188" height="58" rx="8" fill="var(--surface-2)" stroke="var(--line)" />
+        <text x="759" y="51" text-anchor="middle" fill="var(--text)" font-size="15">Paste</text>
+        <text x="759" y="70" text-anchor="middle" fill="var(--muted)" font-size="13">xxxxx (đầy đủ)</text>
+      </svg>
+    </section>
+
+    <section aria-labelledby="rules-title">
+      <h2 id="rules-title">Quy tắc đã chốt trong bản đề xuất</h2>
+      <div class="steps">
+        <div class="step"><b>1. Đặt nhãn riêng</b>Menu trên từng clipboard history item có thao tác “Set preview…” để nhập text tùy chỉnh.</div>
+        <div class="step"><b>2. Chỉ che khi đang pin</b>Preview chỉ thay phần chữ hiển thị của chính pinned item đó; item chưa pin hiện nội dung gốc.</div>
+        <div class="step"><b>3. Xóa khi unpin</b>Unpin item thì text gốc hiện lại và nhãn riêng của item bị xóa. Item trùng được quản lý độc lập.</div>
+      </div>
+    </section>
+
+    <section class="caveat" aria-labelledby="warning-title">
+      <h2 id="warning-title">Giới hạn quan trọng</h2>
+      <p>Đây chỉ là che chữ trên giao diện Win+V. Nó không xóa, mã hóa hay bảo vệ clipboard history khỏi ứng dụng khác; paste vẫn trả ra giá trị đầy đủ theo chủ ý.</p>
+    </section>
+
+    <section aria-labelledby="evidence-title">
+      <h2 id="evidence-title">Cơ sở và giả định</h2>
+      <p>Mod hiện tại đã nhận diện pinned state và chỉnh giao diện danh sách clipboard trong WebView. UI Windows cung cấp định danh history item và đoạn text preview tối đa 200 ký tự, không cung cấp toàn bộ text để so sánh nội dung trùng chính xác. Bản đề xuất vì vậy lưu preview theo từng history item.</p>
+      <p class="small">Register: Product · Scene: quét nhanh pinned items trong Win+V · Direction: giao diện native, ít gây chú ý · Color: restrained, dùng accent cho trạng thái/primary action · Type: Segoe UI/system · Signature: nhãn thay nội dung trên card pinned · Dials: variance 2, motion 1, density 5.</p>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,1372 @@
+/* global ko, scalingAssets */
+// Synthetic history and storage only. Promise chains let EdgeHTML deliver real
+// MutationObserver callbacks and timers between user interactions.
+window.runPreviewTests = function () {
+  'use strict';
+  var tests = [], errors = [], samples = [], sequence = Promise.resolve();
+  var savedStorage = Object.getOwnPropertyDescriptor(window, 'localStorage');
+  var root = ko.dataFor(document.getElementById('navigation-menu-container'));
+  var savedExpandedView = root.expandedViewModel;
+  var savedDelegation = root.delegationModel;
+  var config = scalingAssets.configs.filter(function (entry) {
+    return entry.width === 100 && entry.height === 100 && !entry.scaleContent && entry.itemScale === 100;
+  })[0].config;
+  function onError(event) { errors.push(event.message); }
+  window.addEventListener('error', onError);
+
+  function assert(value, message) { if (!value) throw new Error(message); }
+  var nativeAcceptsFocus = (function () {
+    var SuggestionUi = { Kj: { CustomClickableAttribute: scalingAssets.nativeClickableAttribute } };
+    return eval('(' + scalingAssets.nativeFocusPredicate + ')');
+  })();
+  function turn() { return new Promise(function (resolve) { setTimeout(resolve, 20); }); }
+  function settle() { return turn().then(turn).then(turn); }
+  function script(settings) {
+    return window.eval(scalingAssets.script.replace('%CONFIG%', JSON.stringify(settings)));
+  }
+  function memoryStorage() {
+    var values = Object.create(null);
+    return {
+      get length() { return Object.keys(values).length; },
+      key: function (index) { return Object.keys(values)[index] || null; },
+      getItem: function (key) { return Object.prototype.hasOwnProperty.call(values, key) ? values[key] : null; },
+      setItem: function (key, value) { values[key] = String(value); },
+      removeItem: function (key) { delete values[key]; },
+      values: values
+    };
+  }
+  function storageKey(id) { return 'winv-panel-tweaks.preview.' + encodeURIComponent(id); }
+  function clipboardConfig() {
+    return { datasource: 7, supportsDiff: true, header: { template: ko.observable('clipboard-history-list-header-template') } };
+  }
+  var nativeDiff = (function () {
+    var Telemetry = { YT: { traceInfo: function () {} }, iK: Error };
+    var SuggestionUi = { ol: { 7: 'ClipboardHistory' }, Gk: { ItemsDeleted: 0, ItemChanged: 1, ItemDeletedAndChanged: 2, DiffNotSupported: 3 } };
+    var KnockoutExtension = { KnockoutExtension: { notifyReplacementInArrayToSubscribers: eval('(' + scalingAssets.nativeNotifyReplacement + ')') } };
+    return {
+      Item: eval('(function(){class ClipboardHistoryItem{' + scalingAssets.nativeHistoryItemDiffMethods + '};return ClipboardHistoryItem;})()'),
+      getDiff: eval('(' + scalingAssets.nativeGetDiff + ')'), applyDiff: eval('(' + scalingAssets.nativeApplyDiff + ')')
+    };
+  })();
+  function makeList(items) {
+    return { id: 'synthetic-clipboard-list', items: ko.observableArray(items || []), config: clipboardConfig(),
+      getDiff: nativeDiff.getDiff, applyDiff: nativeDiff.applyDiff };
+  }
+  function nativeOwner(list) {
+    // Only presentation dependencies are stubs; the transition itself is the
+    // installed Microsoft's updateViewListBinding and message factory methods.
+    var MessageViewModel = function (status) {
+      this.resultStatus = status; this.templateName = 'messageview-fullview-template'; this.hideHeader = false;
+    };
+    MessageViewModel.hasMessageViewForStatus = function (status) { return status !== undefined && status !== 0; };
+    var ExpandedViewListViewModel = function (items, settings) {
+      Object.assign(this, makeList(items)); this.config = settings; this.itemsToBind = items;
+      this.isItemsBindingDeferred = ko.observable(false); this.isIncrementalLoading = ko.observable(false);
+    };
+    var ExpandedViewModel = { defaultHeaderTemplate: 'category-header-template' };
+    ExpandedViewListViewModel.createForMessageViewModel = eval('(' + scalingAssets.nativeCreateMessageView + ')');
+    var SuggestionUi = { Vr: ['ItemsFetched', 'ClipboardHistoryNotEnabled', 'ClipboardHistoryEmpty'],
+      Gk: { ItemsDeleted: 0, ItemChanged: 1, ItemDeletedAndChanged: 2, DiffNotSupported: 3 } };
+    var Telemetry = { YT: { traceVerbose: function () {}, traceInfo: function () {} } };
+    return {
+      viewLists: ko.observableArray([list]), parentViewModel: { isHorizontalLayout: ko.observable(false) },
+      useLayoutManager: function () { return false; },
+      getExpandedViewListViewModelConfig: clipboardConfig,
+      getDeferredItemsBindingPriority: function () { return ko.observable(0); },
+      resolveTopLevelViewIdForMfuCategoryNavigation: function () {},
+      updateViewListBinding: eval('(' + scalingAssets.nativeUpdateViewListBinding + ')'),
+      updateViewListBindingWithoutLayoutManager: eval('(' + scalingAssets.nativeUpdateViewListBindingWithoutLayoutManager + ')')
+    };
+  }
+  function nativeHost() {
+    var listeners = {}, timers = [], waits = [], events = [], stats = { starts: 0, stops: 0, collapses: 0, documentKeys: 0, escapedFocus: 0 };
+    function later(callback, delay) { var timer = setTimeout(callback, delay || 0); timers.push(timer); return timer; }
+    function notify(name, value) { assert(listeners[name], 'native notification not registered: ' + name); listeners[name](value); }
+    // Timing and platform dependencies are synthetic; the full installed
+    // DelegationModel and document keyboard-handler methods run unchanged.
+    function TimeoutPromise(timeout) { this.timeout = timeout; waits.push(this); }
+    TimeoutPromise.prototype.startAsync = function () {
+      var self = this;
+      if (!self.promise) self.promise = new Promise(function (resolve) { self.finish = resolve; });
+      if (!self.timer) self.timer = later(function () { self.resolve(); }, self.timeout);
+      return self.promise;
+    };
+    TimeoutPromise.prototype.resolve = function () {
+      clearTimeout(this.timer); this.timer = 0;
+      var finish = this.finish; this.finish = null; this.promise = null;
+      if (finish) finish();
+    };
+    var bridge = {
+      active: false, box: null, consumed: [], text: '',
+      deferInputPanelModifierChange: function () {},
+      focusControl: function (control) { if (control === 5) later(function () { notify('EditBufferFocusChanged', '{"isFocusGained":true}'); }); },
+      isCapableOfInputDelegation: function () { return true; },
+      getIsInputDelegationAutoStartEnabled: function () { return true; },
+      startInputDelegation: function () {
+        stats.starts++; bridge.active = true;
+        later(function () { notify('InputDelegationStateChanged', '{"isDelegated":true}'); });
+      },
+      stopInputDelegation: function () {
+        stats.stops++; bridge.active = false;
+        later(function () { notify('InputDelegationStateChanged', '{"isDelegated":false}'); });
+      },
+      openDelegationTextBox: function (json) { bridge.box = JSON.parse(json); bridge.text = bridge.box.text; },
+      closeDelegationTextBox: function () { bridge.box = null; },
+      setDelegationTextBoxContent: function (text) { bridge.text = text; },
+      startNotifyingKeyEvents: function (keys) { bridge.consumed = keys.slice(); },
+      stopNotifyingKeyEvents: function () { bridge.consumed = []; }
+    };
+    var Telemetry = { YT: { traceVerbose: function () {}, traceInfo: function () {}, reportProductAndServiceUsage: function () {},
+      logCaughtError: function () {} }, rP: {}, MJ: {}, JJ: {}, iK: Error };
+    var VersionCheckedNativeBridge = {
+      N_: function (versions) {
+        for (var version = 6; version > 0; version--) if (versions['v' + version]) return versions['v' + version](bridge);
+        return versions.none && versions.none();
+      },
+      Ke: function (versions) { return VersionCheckedNativeBridge.N_(versions); },
+      c1: function (unused, name, callback) { listeners[name] = callback; },
+      Hw: function (unused, name, callback) { listeners[name] = callback; },
+      QQ: { instance: { getNativeMinorVersion: function () { return 100; }, getAppPackageInfo: function () { return { fullName: 'SyntheticNativeHost' }; } } }
+    };
+    var NativeBridgeEnums = { Uo: {}, Uu: { IsCapableOfInputDelegationChanged: 'IsCapableOfInputDelegationChanged' } };
+    ['DelegationTextBoxTextChanged', 'InputDelegationStateChanged', 'EditBufferFocusChanged', 'InputDelegationStopRequested',
+      'DelegationTextBoxCompositionStarted', 'DelegationTextBoxCompositionEnded', 'InputDelegationKeyNotified'].forEach(function (name) { NativeBridgeEnums.Uo[name] = name; });
+    var KeyEventListeningState = { None: 0, Listening: 1, HandlingForDelegationTextBox: 2, HandlingForHtmlOperation: 3 };
+    var DelegationEvent = { TextBoxFocusChange: 7, KeyInput: 11, NativeRequest: 9 };
+    var VirtualKeyCodeDomKeyNameTranslationEnum = { 9: 'Tab', 13: 'Enter', 27: 'Escape', 33: 'PageUp', 34: 'PageDown', 35: 'End',
+      36: 'Home', 37: 'ArrowLeft', 38: 'ArrowUp', 39: 'ArrowRight', 40: 'ArrowDown' };
+    var InputProfile = { instance: { currentInputProfile: ko.observable({ isCapableOfDelegation: true }) } };
+    var NativeShellPreferences = { k: { instance: { getWithDefault: function () { return ''; } } } };
+    var Velocity = { u: { instance: { isEnabled: function () { return false; } } } }, FeatureGroup = { m: {} };
+    var SuggestionUi = { Hg: [], UL: [], pI: { UnhandledKeyboardInput: 'UnhandledKeyboardInput', EscapeKey: 'EscapeKey' } };
+    var GlobalEventHandlerInstance = { GlobalEventHandlerInstance: { instance: { onUnhandledPromiseError: function (error) { errors.push(String(error)); } } } };
+    var ErrorData = { z: { errorCodeFromError: function () { return 0; } } };
+    var Resources = { E: { instance: { documentBodyDirectionAttributeValue: function () { return 'ltr'; } } } };
+    var Dom = { J: { getDirectionForElement: function () { return 'ltr'; } } };
+    var CssValueConverter = { instance: { convertLengthStringToPixel: parseFloat, convertColorStringToRGBA: function (color) {
+      var canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;
+      var context = canvas.getContext('2d'); context.fillStyle = color; context.fillRect(0, 0, 1, 1);
+      var rgba = context.getImageData(0, 0, 1, 1).data;
+      return { r: rgba[0], g: rgba[1], b: rgba[2], a: rgba[3] / 255 };
+    } } };
+    var FlyoutFocusBound = { instance: { onEscapeKeyUp: function () { return false; } } };
+    var NativeKeyboard = eval('(function(){' + scalingAssets.nativeKeyboardHandler + ';return KeyboardEventHandler;})()');
+    function KeyboardEventHandler(visible, state, scroll, suspended, transition, working) {
+      var handler = Object.create(NativeKeyboard.prototype);
+      handler.isFocusVisible = visible; handler.keyNotificationStateListener = state;
+      handler.isKeyNotificationSuspended = suspended; handler.isViewTransitionOngoing = transition;
+      handler.isUserWorkingOnDelegationTextBox = working;
+      handler.focusDefaultElement = function () {
+        stats.escapedFocus++;
+        var row = document.querySelector('#preview-test-host li[ux-test-class]');
+        if (row) row.focus();
+      };
+      handler.moveFocusToTabStop = handler.focusDefaultElement;
+      return handler;
+    }
+    var Delegation = eval('(function(){' + scalingAssets.nativeDelegationModel + ';return DelegationModel;})()');
+    var parent = { shouldUseFocusVisiblityToggling: function () { return false; }, isLastUserInteractionKeyboard: ko.observable(true),
+      keyNotificationStopRequested: function () { stats.collapses++; } };
+    var model = new Delegation(parent, 100, 100, {}, ko.observable(false), ko.observable(true), ko.observable(false));
+    model.startKeyNotification();
+    function keydown(event) { stats.documentKeys++; model.keyboardEventHandler.onKeyDown(event); }
+    function keyup(event) { stats.documentKeys++; model.keyboardEventHandler.onKeyUp(event); }
+    function record(event) { events.push({ key: event.key, trusted: event.isTrusted, type: event.type }); }
+    document.addEventListener('keydown', record, true);
+    document.addEventListener('keydown', keydown);
+    document.addEventListener('keyup', keyup);
+    function key(virtualKey, isDown, shift, character) {
+      notify('InputDelegationKeyNotified', JSON.stringify({ virtualKey: virtualKey, isKeyDown: isDown, scanCode: 30,
+        modifierFlags: shift ? 1 : 0, hasCharacter: !!character, repeatCount: 1 }));
+    }
+    var host = { model: model, bridge: bridge, stats: stats, events: events, notify: notify,
+      press: function (name, shift) {
+        var code = { Tab: 9, Enter: 13, Escape: 27, ArrowDown: 40, ArrowUp: 38 }[name];
+        assert(code, 'unknown synthetic host key'); key(code, true, shift); key(code, false, shift);
+      },
+      letter: function () { key(65, true, false, true); key(65, false, false, true); },
+      type: function (text) {
+        assert(bridge.active && model.isDelegationStartedExpectedState(), 'typing has no native input delegation');
+        for (var index = 0; index < Math.max(1, text.length); index++) {
+          if (text.length) { key(65, true, false, true); key(65, false, false, true); }
+          bridge.text = text.substring(0, index + 1);
+          notify('DelegationTextBoxTextChanged', bridge.text);
+        }
+        assert(stats.collapses === 0, 'ordinary native typing requested collapse');
+      },
+      dispose: function () {
+        document.removeEventListener('keydown', record, true); document.removeEventListener('keydown', keydown); document.removeEventListener('keyup', keyup);
+        timers.forEach(clearTimeout); waits.forEach(function (wait) { wait.resolve(); });
+      }
+    };
+    bridge.__fixtureHost = host;
+    return host;
+  }
+  function render(storage) {
+    var host = document.createElement('section');
+    host.id = 'preview-test-host';
+    host.className = 'suggestion-ui-floating';
+    host.style.width = '360px';
+    host.innerHTML = '<div class="category-header-container"><div class="category-header-text">Clipboard</div></div>' +
+      '<ul class="expanded-view-list clipboard-history-items-list"></ul>';
+    document.body.appendChild(host);
+    var header = host.querySelector('.category-header-container');
+    var listElement = host.querySelector('.clipboard-history-items-list');
+    var list = makeList(), owner = nativeOwner(list), wrappers = [], cleanups = [], entries = [];
+    var native = nativeHost();
+    root.delegationModel = native.model;
+    root.expandedViewModel = owner;
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: storage });
+    ko.applyBindings(list, header);
+    var viewSub = owner.viewLists.subscribe(function (views) {
+      ko.cleanNode(header);
+      if (views.length) ko.applyBindings(views[0], header);
+    });
+    function bindRow(li, item) {
+      li.querySelector('.native-more').addEventListener('click', function (event) {
+        event.stopPropagation(); item.secondaryShown(true);
+      });
+      li.addEventListener('click', function () { item.handleSelectionAsync(); });
+    }
+    function add(id, original, pinned, kind) {
+      var item = Object.assign(new nativeDiff.Item(), {
+        id: id, datasource: 7, isPinned: ko.observable(pinned !== false), label: ko.observable(original || 'Synthetic original'),
+        isPinUnpinInProgress: ko.observable(false),
+        previewType: ko.observable(kind === 'image' ? 3 : kind === 'none' ? 1 : 2),
+        secondaryShown: ko.observable(false), nativeCount: ko.observable(2), nativeTextLabels: ko.observable(true), selected: 0,
+        nativeActions: ko.observableArray(['Paste as Text', 'Delete']), nativeActionsClicked: 0,
+        handleSelectionAsync: function () { this.selected++; }
+      });
+      var li = document.createElement('li');
+      li.className = 'expanded-view-list-item clipboard-history-items-list-item';
+      li.setAttribute('ux-test-class', 'expanded-view-list-item');
+      li.setAttribute('tabindex', '0');
+      li.setAttribute('data-bind', "style: {'--secondary-view-item-count': nativeCount}");
+      var preview = kind === 'image' ? '<div class="clipboard-history-items-list-item-imageframe"><img class="synthetic-image" alt="Synthetic image"></div>' :
+        kind === 'none' ? '<div class="clipboard-history-items-list-item-no-preview">No preview</div>' :
+        '<span class="clipboard-history-items-list-item-text" data-bind="text:label"></span>';
+      li.innerHTML = '<div class="clipboard-history-items-list-item-content" data-bind="css: {\'clipboard-history-items-list-item-overlap-secondary-view\': secondaryShown}">' + preview +
+        '<ul class="clipboard-history-items-list-item-actions-primary-view"><li><button type="button" class="native-more">...</button></li></ul></div>' +
+        '<!-- ko if: secondaryShown --><ul class="clipboard-history-items-list-item-actions-secondary-view" data-bind="foreach:nativeActions">' +
+        '<li class="clipboard-history-items-list-item-action" tabindex="0" role="button" data-bind="click:function(){ $parent.nativeActionsClicked++; },clickBubble:false">' +
+        '<span class="clipboard-history-items-list-item-action-icon">&#x25a1;</span>' +
+        '<!-- ko if: $parent.nativeTextLabels --><span class="clipboard-history-items-list-item-action-textlabel" data-bind="text:$data"></span><!-- /ko --></li>' +
+        '<div class="clipboard-history-items-list-item-action-separator"></div></ul><!-- /ko -->';
+      var markup = li.outerHTML;
+      bindRow(li, item);
+      listElement.appendChild(li);
+      ko.applyBindings(item, li);
+      list.items.push(item);
+      var entry = { item: item, row: li, markup: markup, original: item.label(), originalSelection: item.handleSelectionAsync };
+      entries.push(entry); return entry;
+    }
+    return { host: host, list: list, owner: owner, native: native, add: add, storage: storage,
+      enableNativeTemplate: function (entry) {
+        // Same template/foreach/afterRender contract as the installed history
+        // list, including its real Knockout arrayChange subscription and DOM.
+        var template = document.createElement('script'); template.type = 'text/html'; template.id = 'preview-native-row-template';
+        template.text = entry.markup; host.appendChild(template);
+        ko.cleanNode(listElement);
+        while (listElement.firstChild) listElement.removeChild(listElement.firstChild);
+        listElement.setAttribute('data-bind', "template:{name:function(){return 'preview-native-row-template';},foreach:items,afterRender:$root.afterRender}");
+        var wrapper = document.createElement('div'); wrapper.setAttribute('data-bind', 'with:currentList');
+        listElement.parentNode.insertBefore(wrapper, listElement); wrapper.appendChild(listElement);
+        var currentList = ko.pureComputed(function () { return owner.viewLists()[0]; });
+        cleanups.push(function () { currentList.dispose(); });
+        ko.applyBindings({ currentList: currentList, afterRender: function (nodes, item) {
+          var row = nodes.filter(function (node) { return node.nodeType === 1 && node.tagName === 'LI'; })[0];
+          bindRow(row, item);
+          entries.forEach(function (current) { if (current.item.id === item.id) current.row = row; });
+        } }, wrapper);
+      },
+      wrapScroll: function (height) {
+        var scroller = document.createElement('div');
+        scroller.style.height = height + 'px'; scroller.style.overflow = 'auto'; scroller.style.width = '400px';
+        host.parentNode.insertBefore(scroller, host); scroller.appendChild(host); wrappers.push(scroller);
+        return scroller;
+      },
+      monitorResources: function () {
+        var scrollListeners = [], frames = {}, fixture = this;
+        [document, window].forEach(function (target) {
+          var add = target.addEventListener, remove = target.removeEventListener;
+          target.addEventListener = function (type, callback, capture) {
+            if (type === 'scroll') scrollListeners.push({ target: target, callback: callback, capture: capture });
+            return add.apply(target, arguments);
+          };
+          target.removeEventListener = function (type, callback, capture) {
+            if (type === 'scroll') scrollListeners = scrollListeners.filter(function (entry) {
+              return entry.target !== target || entry.callback !== callback || entry.capture !== capture;
+            });
+            return remove.apply(target, arguments);
+          };
+          cleanups.push(function () { target.addEventListener = add; target.removeEventListener = remove; });
+        });
+        var request = window.requestAnimationFrame, cancel = window.cancelAnimationFrame;
+        window.requestAnimationFrame = function (callback) {
+          var handle = request.call(window, function (time) { delete frames[handle]; callback(time); });
+          frames[handle] = true; return handle;
+        };
+        window.cancelAnimationFrame = function (handle) { delete frames[handle]; return cancel.call(window, handle); };
+        cleanups.push(function () { window.requestAnimationFrame = request; window.cancelAnimationFrame = cancel; });
+        fixture.resources = function () { return { listeners: scrollListeners.length, frames: Object.keys(frames).length }; };
+      },
+      replace: function (replacement) { owner.viewLists(replacement ? [replacement] : []); },
+      dispose: function () {
+        viewSub.dispose(); native.dispose(); ko.removeNode(host);
+        wrappers.reverse().forEach(function (wrapper) { ko.removeNode(wrapper); });
+        cleanups.reverse().forEach(function (cleanup) { cleanup(); });
+      } };
+  }
+  function cleanup(fixture) {
+    script(scalingAssets.restore);
+    return Promise.resolve(fixture && fixture.native.model.__winvPreviewPending).then(function () {
+      if (fixture) fixture.dispose();
+      root.expandedViewModel = savedExpandedView;
+      root.delegationModel = savedDelegation;
+      if (savedStorage) Object.defineProperty(window, 'localStorage', savedStorage);
+      else delete window.localStorage;
+    });
+  }
+  function test(name, callback) {
+    sequence = sequence.then(function () {
+      var fixture = render(memoryStorage());
+      return Promise.resolve().then(function () { return callback(fixture); }).then(function () {
+        tests.push({ name: name, passed: true }); return cleanup(fixture);
+      }, function (error) {
+        tests.push({ name: name, passed: false, error: String(error.stack || error.message || error) }); return cleanup(fixture);
+      });
+    });
+  }
+  function install() { assert(script(config) === 'installed', 'preview script did not install'); return settle(); }
+  function openMenu(entry) { entry.row.querySelector('.native-more').click(); return settle(); }
+  function editCell(entry) { return entry.row.querySelector('.winv-preview-edit-cell'); }
+  function clearCell(entry) { return entry.row.querySelector('.winv-preview-clear-cell'); }
+  function openEditor(entry) {
+    return openMenu(entry).then(function () {
+      var action = editCell(entry);
+      assert(action, 'native menu has no Set/Edit preview cell'); action.click(); return settle();
+    }).then(function () {
+      var input = entry.row.querySelector('.winv-preview-editor input');
+      assert(input, 'editor vanished during observer/timer turns');
+      return input;
+    });
+  }
+  function type(input, text) {
+    var bridge = root.delegationModel.bridge1;
+    assert(root.delegationModel.htmlDelegationTarget && root.delegationModel.htmlDelegationTarget.htmlTextBox === input,
+      'native delegation targets a different input');
+    assert(bridge.__fixtureHost, 'synthetic native bridge missing');
+    bridge.__fixtureHost.type(text);
+    assert(input.value === text, 'native text-changed callback did not update the HTML editor');
+    return settle();
+  }
+  function save(entry, text) {
+    return openEditor(entry).then(function (input) { return type(input, text); }).then(function () {
+      entry.row.querySelector('.winv-preview-save').click();
+      return settle();
+    });
+  }
+  function label(entry) { var node = entry.row.querySelector('.winv-preview-label'); return node && node.textContent; }
+  function originalIntact(entry) {
+    assert(entry.item.label() === entry.original, 'original item text changed');
+    assert(entry.item.handleSelectionAsync === entry.originalSelection, 'native selection handler was wrapped');
+    assert(entry.row.querySelector('.clipboard-history-items-list-item-text').textContent === entry.original,
+      'native preview text was overwritten');
+  }
+  function visibleInRow(entry, element) {
+    entry.row.scrollIntoView(false);
+    var row = entry.row.getBoundingClientRect(), box = element.getBoundingClientRect();
+    assert(box.width > 0 && box.height > 0 && box.left >= row.left - 1 && box.right <= row.right + 1 &&
+      box.top >= row.top - 1 && box.bottom <= row.bottom + 1,
+    element.tagName + ' clipped: row=' + JSON.stringify({ left: row.left, right: row.right, top: row.top, bottom: row.bottom }) +
+      ' control=' + JSON.stringify({ left: box.left, right: box.right, top: box.top, bottom: box.bottom }));
+    var target = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    assert(target === element || element.contains(target), element.tagName + ' is covered or outside the clipping area');
+  }
+  function enter(element) {
+    var host = root.delegationModel.bridge1.__fixtureHost;
+    for (var step = 0; document.activeElement !== element && step < 5; step++) host.press('Tab');
+    assert(document.activeElement === element, 'native Tab did not reach keyboard target');
+    host.press('Enter');
+    assert(host.stats.collapses === 0 && host.stats.documentKeys === 0, 'editor Enter reached native paste/collapse handling');
+    return settle();
+  }
+  function idle(entry) {
+    return settle().then(function () {
+      var count = 0;
+      var observer = new MutationObserver(function (records) { count += records.length; });
+      observer.observe(entry.row, { childList: true, subtree: true, attributes: true, characterData: true });
+      return settle().then(function () {
+        observer.disconnect();
+        assert(count === 0, 'idle observer kept mutating the row (' + count + ' mutations)');
+      }, function (error) { observer.disconnect(); throw error; });
+    });
+  }
+
+  test('custom menu and editor controls are recognized by the installed Windows focus predicate', function (f) {
+    var entry = f.add('native-clickable');
+    f.storage.setItem(storageKey(entry.item.id), 'Existing label');
+    return install().then(function () { return openMenu(entry); }).then(function () {
+      Array.prototype.forEach.call(entry.row.querySelectorAll('.winv-preview-menu-actions'), function (control) {
+        assert(nativeAcceptsFocus(control), 'Windows does not recognize the custom menu control as clickable/focusable');
+      });
+      return openEditor(entry);
+    }).then(function () {
+      Array.prototype.forEach.call(entry.row.querySelectorAll('.winv-preview-editor input,.winv-preview-editor button'), function (control) {
+        assert(nativeAcceptsFocus(control), 'Windows does not recognize the inline editor control as clickable/focusable');
+      });
+    });
+  });
+
+  test('ellipsis keeps native actions beside one Set cell that opens the editor without accidental paste', function (f) {
+    var entry = f.add('preview-cells');
+    return install().then(function () { return openMenu(entry); }).then(function () {
+      var edit = editCell(entry);
+      assert(edit && edit.getAttribute('aria-label') === 'Set preview label' && edit.getAttribute('data-tooltip') === 'Set preview label',
+        'unset item has no Set preview cell');
+      assert(!clearCell(entry), 'unset item offers Remove');
+      assert(edit.querySelector('.clipboard-history-items-list-item-action-icon'), 'Set cell is not a native-style icon cell');
+      assert(!entry.row.querySelector('input') && !entry.row.querySelector('.winv-preview-editor') && f.native.stats.starts === 0,
+        'opening ellipsis created/focused a textbox');
+      Array.prototype.forEach.call(entry.row.querySelectorAll('.clipboard-history-items-list-item-action:not(.winv-preview-menu-actions)'), function (action) {
+        assert(getComputedStyle(action).display !== 'none', 'ellipsis hides native copy/delete actions');
+        visibleInRow(entry, action);
+      });
+      edit.focus();
+      assert(!entry.row.querySelector('input'), 'focusing the Set cell opened an editor');
+      edit.click(); return settle();
+    }).then(function () {
+      var input = entry.row.querySelector('.winv-preview-editor input');
+      assert(input && document.activeElement === input, 'Set did not open and focus the editor');
+      return type(input, 'Explicit label');
+    }).then(function () {
+      f.native.press('Enter'); return settle();
+    }).then(function () {
+      assert(label(entry) === 'Explicit label' && entry.item.selected === 0 && !entry.row.querySelector('input'), 'explicit Set did not save safely');
+      var shown = entry.row.querySelector('.winv-preview-label'), marker = getComputedStyle(shown, ':before');
+      assert(marker.content && marker.content !== 'none' && /Fluent|MDL2/.test(marker.fontFamily), 'label has no tag marker in the icon font');
+      assert(getComputedStyle(shown).overflow === 'hidden' &&
+        shown.getBoundingClientRect().height <= parseFloat(getComputedStyle(shown).lineHeight) * 3 + 1, 'label is not clamped to the native three-line text box');
+      assert(editCell(entry).getAttribute('aria-label') === 'Edit preview label' && clearCell(entry) &&
+        clearCell(entry).getAttribute('aria-label') === 'Remove preview label', 'saved preview does not offer Edit and Remove cells');
+      restored(f); originalIntact(entry);
+    });
+  });
+
+  test('saved preview exposes Edit and Remove cells and removing returns to Set without opening a textbox', function (f) {
+    var entry = f.add('preview-clear');
+    f.storage.setItem(storageKey(entry.item.id), 'Saved preview');
+    return install().then(function () { return openMenu(entry); }).then(function () {
+      assert(editCell(entry).getAttribute('aria-label') === 'Edit preview label' && clearCell(entry), 'saved preview cells missing');
+      clearCell(entry).click(); return settle();
+    }).then(function () {
+      assert(!label(entry) && f.storage.length === 0 && !entry.row.querySelector('input') && f.native.stats.starts === 0,
+        'Remove left metadata or started text editing');
+      assert(editCell(entry).getAttribute('aria-label') === 'Set preview label' && !clearCell(entry), 'removed preview did not return to Set');
+      restored(f); originalIntact(entry);
+    });
+  });
+
+  test('editing opens with the saved label selected so typing replaces it', function (f) {
+    var entry = f.add('preview-edit-selected');
+    f.storage.setItem(storageKey(entry.item.id), 'Old label');
+    return install().then(function () { return openEditor(entry); }).then(function (input) {
+      assert(input.value === 'Old label' && input.selectionStart === 0 && input.selectionEnd === 'Old label'.length,
+        'Edit did not preselect the saved label');
+      assert(!entry.row.querySelector('.winv-preview-editor-heading') && input.getAttribute('aria-label'), 'editor kept a redundant heading or lost its accessible name');
+    });
+  });
+
+  test('an outside action cancels the editor and restores the Set cell', function (f) {
+    var entry = f.add('preview-outside'), other = f.add('outside-native-action', 'Other original', false);
+    other.item.secondaryShown(true);
+    return install().then(function () { return openEditor(entry); }).then(function (input) {
+      assert(document.activeElement === input && entry.item.selected === 0, 'Set failed to focus the editor or pasted the item');
+      return type(input, 'Discard on outside click');
+    }).then(function () {
+      var nativeAction = other.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view>.clipboard-history-items-list-item-action');
+      visibleInRow(other, nativeAction);
+      nativeAction.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      nativeAction.focus(); nativeAction.click(); return settle();
+    }).then(function () {
+      assert(!entry.row.querySelector('.winv-preview-editor') && !label(entry) && f.storage.length === 0, 'outside native action left or saved the inline draft');
+      assert(editCell(entry) && !entry.row.querySelector('input'), 'outside action did not restore the Set cell');
+      assert(other.item.nativeActionsClicked === 1 && entry.item.selected === 0 && other.item.selected === 0, 'outside pointer action was blocked or pasted the item');
+      restored(f); originalIntact(entry);
+    });
+  });
+
+  ['dark', 'light'].forEach(function (theme) {
+    [180, 410].forEach(function (width) {
+      test('full-width editor hides native actions and uses clipboard button colors: ' + theme + ' width=' + width, function (f) {
+        var entry = f.add('full-width-' + theme + width), colors = theme === 'dark' ? {
+          '--system-accent-color': 'rgb(200, 191, 255)', '--text-on-accent-color': 'rgb(32, 26, 48)',
+          '--foreground-primary-rest-color': 'rgb(255, 255, 255)', '--input-button-fill-color-default': 'rgb(58, 58, 58)',
+          '--input-button-fill-color-hover': 'rgb(68, 68, 68)', '--input-button-fill-color-pressed': 'rgb(48, 48, 48)',
+          '--input-stroke-color-default': 'rgb(82, 82, 82)', '--input-stroke-color-secondary': 'rgb(64, 64, 64)',
+          '--search-box-background': 'rgb(30, 30, 30)', '--search-box-border': 'rgb(82, 82, 82)'
+        } : {
+          '--system-accent-color': 'rgb(0, 95, 184)', '--text-on-accent-color': 'rgb(255, 255, 255)',
+          '--foreground-primary-rest-color': 'rgb(26, 26, 26)', '--input-button-fill-color-default': 'rgb(255, 255, 255)',
+          '--input-button-fill-color-hover': 'rgb(245, 245, 245)', '--input-button-fill-color-pressed': 'rgb(235, 235, 235)',
+          '--input-stroke-color-default': 'rgb(210, 210, 210)', '--input-stroke-color-secondary': 'rgb(190, 190, 190)',
+          '--search-box-background': 'rgb(255, 255, 255)', '--search-box-border': 'rgb(160, 160, 160)'
+        };
+        Object.keys(colors).forEach(function (key) { f.host.style.setProperty(key, colors[key]); });
+        f.host.style.width = width + 'px';
+        document.getElementById('viewmodel-css-variables').textContent = ':root{--expanded-view-scale-ratio:1;--debug-text-scale-factor:1}';
+        var input;
+        return install().then(function () { return openEditor(entry); }).then(function (opened) {
+          input = opened;
+          var secondary = entry.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view');
+          var group = secondary.querySelector('.winv-preview-menu-actions');
+          var nativeActions = secondary.querySelectorAll('.clipboard-history-items-list-item-action:not(.winv-preview-menu-actions)');
+          Array.prototype.forEach.call(nativeActions, function (action) {
+            assert(getComputedStyle(action).display === 'none', 'native paste/delete actions still occupy the active editor');
+          });
+          assert(group.getBoundingClientRect().width >= entry.row.getBoundingClientRect().width - 1, 'active editor cell does not span the card');
+          assert(input.getBoundingClientRect().width >= entry.row.getBoundingClientRect().width - 40, 'active label input is still confined to a menu column');
+          var save = entry.row.querySelector('.winv-preview-save');
+          var cancel = Array.prototype.filter.call(entry.row.querySelectorAll('.winv-preview-editor button'), function (button) { return button.textContent === 'Cancel'; })[0];
+          assert(getComputedStyle(save).backgroundColor === colors['--system-accent-color'] &&
+            getComputedStyle(save).color === colors['--text-on-accent-color'], 'Save does not use the clipboard accent colors');
+          assert(getComputedStyle(cancel).backgroundColor === colors['--input-button-fill-color-default'] &&
+            getComputedStyle(cancel).color === colors['--foreground-primary-rest-color'], 'Cancel does not use the native clipboard button colors');
+          // EdgeHTML leaves this resolved scalar as calc(4px) and omits the shorthand.
+          function corner(button) { return parseFloat(getComputedStyle(button).borderTopLeftRadius.replace(/^calc\(/, '')); }
+          assert(corner(save) > 0 && corner(cancel) > 0,
+            'editor buttons still use square browser-default styling');
+          Array.prototype.forEach.call(entry.row.querySelectorAll('.winv-preview-editor input,.winv-preview-editor button'), function (control) { visibleInRow(entry, control); });
+          return type(input, 'Full-width draft');
+        }).then(function () {
+          f.native.press('Escape'); return settle();
+        }).then(function () {
+          Array.prototype.forEach.call(entry.row.querySelectorAll('.clipboard-history-items-list-item-action:not(.winv-preview-menu-actions)'), function (action) {
+            assert(getComputedStyle(action).display !== 'none', 'closing the editor did not restore native actions');
+          });
+          restored(f); originalIntact(entry);
+        });
+      });
+    });
+  });
+
+  ['dark', 'light'].forEach(function (theme) {
+    test('native textbox has opaque contrasting colors for empty text and reconfiguration: ' + theme, function (f) {
+      var entry = f.add('native-colors-' + theme);
+      f.host.style.backgroundColor = theme === 'dark' ? 'rgb(32, 32, 32)' : 'rgb(243, 243, 243)';
+      f.host.style.color = theme === 'dark' ? 'white' : 'rgb(32, 32, 32)';
+      f.host.style.setProperty('--search-box-background', theme === 'dark' ? 'rgba(255,255,255,.06)' : 'rgba(0,0,0,.03)');
+      function luminance(color) {
+        var channels = [color.r, color.g, color.b].map(function (value) {
+          value /= 255; return value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
+        });
+        return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+      }
+      function readableBox() {
+        var box = f.native.bridge.box;
+        assert(box && box.foreground.a >= .99 && box.background.a >= .99 && box.backgroundWithEmptyText.a >= .99,
+          'native textbox still delegates transparent foreground/background or empty-text background');
+        [box.background, box.backgroundWithEmptyText].forEach(function (background) {
+          var a = luminance(box.foreground), b = luminance(background);
+          assert((Math.max(a, b) + .05) / (Math.min(a, b) + .05) >= 4.5, 'native textbox text/background contrast is below 4.5:1');
+        });
+      }
+      return install().then(function () { return openEditor(entry); }).then(function () {
+        readableBox();
+        f.native.model.configureDelegationTextBox(f.native.model.htmlDelegationTarget);
+        readableBox();
+        f.native.type('Native visible text'); f.native.type('');
+        f.native.model.configureDelegationTextBox(f.native.model.htmlDelegationTarget);
+        readableBox(); f.native.press('Escape'); return settle();
+      }).then(function () { restored(f); });
+    });
+  });
+
+  test('first-time editor survives real observer/timer turns, typing and save', function (f) {
+    var entry = f.add('new-label');
+    return install().then(function () { return openEditor(entry); }).then(function (input) {
+      return type(input, 'Work note').then(function () {
+        assert(entry.row.querySelector('.winv-preview-editor input') === input && input.value === 'Work note',
+          'observer dismissed or replaced the editor while typing');
+        return idle(entry);
+      });
+    }).then(function () {
+      entry.row.querySelector('.winv-preview-save').click(); return settle();
+    }).then(function () {
+      assert(label(entry) === 'Work note', 'saved preview not displayed');
+      assert(!entry.row.querySelector('.winv-preview-editor'), 'save left editor open');
+      originalIntact(entry);
+      return idle(entry);
+    });
+  });
+
+  test('native floating menu displaces content but editor input and buttons remain visible', function (f) {
+    var entry = f.add('floating');
+    return install().then(function () { return save(entry, 'Existing'); }).then(function () {
+      return openEditor(entry);
+    }).then(function () {
+      var content = entry.row.querySelector('.clipboard-history-items-list-item-content');
+      assert(content.classList.contains('clipboard-history-items-list-item-overlap-secondary-view'), 'native menu-open class missing');
+      assert(content.getBoundingClientRect().left < entry.row.getBoundingClientRect().left - 100,
+        'fixture did not reproduce the native displaced content pane');
+      var controls = entry.row.querySelectorAll('.winv-preview-editor input,.winv-preview-editor button');
+      assert(controls.length === 3, 'expected input, Save and Cancel');
+      Array.prototype.forEach.call(controls, function (control) { visibleInRow(entry, control); });
+      samples.push({ name: 'floating editor', rowHeight: entry.row.getBoundingClientRect().height,
+        inputWidth: controls[0].getBoundingClientRect().width, visibleControls: controls.length });
+      return idle(entry);
+    });
+  });
+
+  test('duplicate originals have independent exact-ID set, edit and clear metadata', function (f) {
+    var first = f.add('duplicate/one', 'Duplicate original'), second = f.add('duplicate/two', 'Duplicate original');
+    return install().then(function () { return save(first, 'First'); }).then(function () {
+      assert(!label(second), 'first label leaked to duplicate'); return save(second, 'Second');
+    }).then(function () { return save(first, 'Edited'); }).then(function () {
+      assert(label(first) === 'Edited' && label(second) === 'Second', 'editing affected the other ID');
+      clearCell(second).click(); return settle();
+    }).then(function () {
+      assert(!label(second) && label(first) === 'Edited', 'clear affected wrong ID');
+      assert(f.storage.getItem(storageKey(first.item.id)) === 'Edited' && f.storage.length === 1, 'storage is not exact-ID metadata');
+      assert(JSON.stringify(f.storage.values).indexOf(first.original) < 0, 'stored original clipboard text');
+      originalIntact(first); originalIntact(second);
+      first.item.secondaryShown(false); return settle();
+    }).then(function () {
+      first.row.click();
+      assert(first.item.selected === 1 && second.item.selected === 0, 'native row selection lost original identity');
+    });
+  });
+
+  test('only pinned text with available ID and bindings gets custom actions', function (f) {
+    var entries = [f.add('unpinned', 'Unpinned', false), f.add('image', 'Image', true, 'image'),
+      f.add('none', 'None', true, 'none'), f.add(undefined, 'No ID'), f.add('changed-binding')];
+    delete entries[4].item.previewType;
+    return install().then(function () {
+      return Promise.all(entries.map(openMenu));
+    }).then(function () {
+      entries.forEach(function (entry) {
+        assert(!entry.row.querySelector('.winv-preview-menu-actions,.winv-preview-label'), 'ineligible row got custom preview UI');
+      });
+      assert(entries[1].row.querySelector('.synthetic-image') && entries[2].row.querySelector('.clipboard-history-items-list-item-no-preview'),
+        'non-text native content was masked');
+    });
+  });
+
+  test('close/reopen restores metadata from storage to the same ID', function (f) {
+    var first = f.add('persistent', 'Original'), other = f.add('other', 'Original');
+    return install().then(function () { return save(first, 'Persistent label'); }).then(function () {
+      script(scalingAssets.restore);
+      assert(!window.__winvPanelTweaks, 'disable left cached labels installed');
+      first.item.secondaryShown(false); other.item.secondaryShown(false);
+      ko.removeNode(first.row); ko.removeNode(other.row);
+      f.list.items([]); // Reload while no subscriptions are installed, not deletion.
+      first = f.add('persistent', 'Original'); other = f.add('other', 'Original');
+      return install();
+    }).then(function () {
+      assert(label(first) === 'Persistent label' && !label(other), 'close/reopen lost exact-ID persistence');
+      originalIntact(first);
+    });
+  });
+
+  test('unpin while editing closes the editor, clears storage and restores native preview', function (f) {
+    var entry = f.add('unpin');
+    return install().then(function () { return save(entry, 'Temporary'); }).then(function () { return openEditor(entry); }).then(function () {
+      entry.item.isPinned(false); return settle();
+    }).then(function () {
+      assert(!label(entry) && !entry.row.querySelector('.winv-preview-editor,.winv-preview-menu-actions'), 'unpin left preview UI');
+      assert(f.storage.length === 0, 'unpin left storage'); originalIntact(entry);
+      entry.item.isPinned(true); return settle();
+    }).then(function () { assert(!label(entry), 'repin revived deleted metadata'); return idle(entry); });
+  });
+
+  test('arrayChange deletion clears only the removed exact history ID', function (f) {
+    var first = f.add('delete-one'), second = f.add('keep-two');
+    return install().then(function () { return save(first, 'Delete'); }).then(function () { return save(second, 'Keep'); }).then(function () {
+      f.list.items.remove(first.item); ko.removeNode(first.row); return settle();
+    }).then(function () {
+      assert(f.storage.getItem(storageKey(first.item.id)) === null && f.storage.getItem(storageKey(second.item.id)) === 'Keep',
+        'exact deletion removed the wrong metadata');
+      assert(label(second) === 'Keep', 'surviving duplicate lost label');
+    });
+  });
+
+  test('final arrayChange deletion also clears metadata', function (f) {
+    var entry = f.add('array-final');
+    return install().then(function () { return save(entry, 'Final'); }).then(function () {
+      f.list.items.remove(entry.item); ko.removeNode(entry.row); return settle();
+    }).then(function () { assert(f.storage.length === 0, 'final array deletion left metadata'); });
+  });
+
+  test('installed final-item list-to-message replacement clears authoritative empty history', function (f) {
+    var entry = f.add('message-final'), deletions = 0;
+    var sub = f.list.items.subscribe(function () { deletions++; }, null, 'arrayChange');
+    return install().then(function () { return save(entry, 'Final'); }).then(function () {
+      // Include metadata from a previous opening to prove authoritative empty
+      // cleans persistent IDs that are not represented by the current DOM.
+      f.storage.setItem(storageKey('previous-opening'), 'Old display metadata');
+      f.storage.setItem('unrelated-setting', 'preserve');
+      f.owner.updateViewListBinding(7, {}, [{ items: [], status: 2 }], [], {});
+      return settle();
+    }).then(function () {
+      sub.dispose();
+      assert(f.owner.viewLists()[0].messageViewModel.resultStatus === 2, 'installed binding did not create message view');
+      assert(f.owner.viewLists()[0].config.header.template === 'category-header-template', 'installed factory did not replace the header template');
+      assert(f.list.items()[0] === entry.item && deletions === 0, 'fixture accidentally tested items([]) instead of replacement');
+      assert(f.storage.getItem(storageKey(entry.item.id)) === null && f.storage.getItem(storageKey('previous-opening')) === null,
+        'authoritative empty history left preview storage');
+      assert(f.storage.getItem('unrelated-setting') === 'preserve', 'deleted unrelated local storage');
+      assert(!label(entry), 'old detached list kept a visible label'); originalIntact(entry);
+    });
+  });
+
+  test('transient empty viewLists and full-list reloads preserve labels', function (f) {
+    var entry = f.add('reload');
+    return install().then(function () { return save(entry, 'Keep through reload'); }).then(function () {
+      f.replace(null); return settle();
+    }).then(function () {
+      assert(f.storage.length === 1, 'transient viewLists([]) erased metadata');
+      f.replace(makeList()); return settle();
+    }).then(function () {
+      assert(f.storage.length === 1, 'replacement empty list erased metadata');
+      f.replace(makeList([entry.item])); return settle();
+    }).then(function () { assert(label(entry) === 'Keep through reload', 'populated reload lost label'); });
+  });
+
+  test('disabled-history and unrelated message views do not imply deletion', function (f) {
+    var entry = f.add('not-empty');
+    return install().then(function () { return save(entry, 'Preserved'); }).then(function () {
+      f.owner.updateViewListBinding(7, {}, [{ items: [], status: 1 }], [], {}); return settle();
+    }).then(function () {
+      assert(f.storage.length === 1, 'history-disabled message erased metadata');
+      f.replace({ config: { datasource: 6, header: { template: 'category-header-template' } }, messageViewModel: { resultStatus: 2 } });
+      return settle();
+    }).then(function () { assert(f.storage.length === 1, 'unrelated message erased metadata'); });
+  });
+
+  test('missing expanded-view binding fails soft while normal editing works', function (f) {
+    var entry = f.add('missing-owner');
+    delete root.expandedViewModel;
+    return install().then(function () { return save(entry, 'Live label'); }).then(function () {
+      assert(label(entry) === 'Live label', 'missing owner broke normal label editing');
+    });
+  });
+
+  test('disable restores native inline action count and floating menu geometry', function (f) {
+    var entry = f.add('disable-count'), nativeWidth;
+    entry.item.secondaryShown(true);
+    nativeWidth = entry.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view').getBoundingClientRect().width;
+    return install().then(function () {
+      assert(entry.row.style.getPropertyValue('--secondary-view-item-count') === '3', 'custom action did not increase count');
+      script(scalingAssets.restore); return settle();
+    }).then(function () {
+      assert(entry.row.style.getPropertyValue('--secondary-view-item-count') === '2', 'disable left +1 action count');
+      assert(!entry.row.querySelector('.winv-preview-menu-actions'), 'disable left action group');
+      var width = entry.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view').getBoundingClientRect().width;
+      assert(Math.abs(width - nativeWidth) < 0.12, 'disable left wider secondary geometry');
+    });
+  });
+
+  test('disable restores inherited count without adding an inline override', function (f) {
+    var entry = f.add('inherited-count');
+    entry.item.secondaryShown(true);
+    entry.row.style.removeProperty('--secondary-view-item-count');
+    f.host.style.setProperty('--secondary-view-item-count', '2');
+    return install().then(function () {
+      script(scalingAssets.restore); return settle();
+    }).then(function () {
+      assert(entry.row.style.getPropertyValue('--secondary-view-item-count') === '', 'disable left an inline override');
+      assert(getComputedStyle(entry.row).getPropertyValue('--secondary-view-item-count').trim() === '2', 'inherited native count was lost');
+    });
+  });
+
+  test('keyboard Enter on Cancel dismisses without saving typed changes', function (f) {
+    var entry = f.add('keyboard-cancel');
+    return install().then(function () { return save(entry, 'Original label'); }).then(function () { return openEditor(entry); }).then(function (input) {
+      return type(input, 'Must not save');
+    }).then(function () {
+      var cancel = Array.prototype.filter.call(entry.row.querySelectorAll('.winv-preview-editor button'), function (button) { return button.textContent === 'Cancel'; })[0];
+      return enter(cancel);
+    }).then(function () {
+      assert(label(entry) === 'Original label' && !entry.row.querySelector('.winv-preview-editor'), 'keyboard Cancel saved or left editor');
+      assert(f.storage.getItem(storageKey(entry.item.id)) === 'Original label', 'Cancel changed stored label');
+    });
+  });
+
+  test('saving an empty field removes the label', function (f) {
+    var entry = f.add('keyboard-empty-clear');
+    return install().then(function () { return save(entry, 'Clear me'); }).then(function () { return openEditor(entry); }).then(function (input) {
+      return type(input, '');
+    }).then(function () { return enter(entry.row.querySelector('.winv-preview-save')); }).then(function () {
+      assert(!label(entry) && f.storage.length === 0 && !entry.row.querySelector('.winv-preview-editor'), 'empty Save left metadata or the editor');
+      originalIntact(entry);
+    });
+  });
+
+  test('keyboard Enter on Save explicitly activates the focused button from a host notification', function (f) {
+    var entry = f.add('keyboard-save');
+    return install().then(function () { return openEditor(entry); }).then(function (input) { return type(input, 'Keyboard save'); }).then(function () {
+      return enter(entry.row.querySelector('.winv-preview-save'));
+    }).then(function () { assert(label(entry) === 'Keyboard save', 'keyboard Save failed'); });
+  });
+
+  test('input Enter saves and Escape dismisses without modifying the original item', function (f) {
+    var entry = f.add('input-keys');
+    return install().then(function () { return openEditor(entry); }).then(function (input) {
+      return type(input, 'Input save').then(function () { return enter(input); });
+    }).then(function () {
+      assert(label(entry) === 'Input save', 'input Enter did not save'); return openEditor(entry);
+    }).then(function (input) {
+      return type(input, 'Must not save').then(function () {
+        f.native.press('Escape'); return settle();
+      });
+    }).then(function () {
+      assert(label(entry) === 'Input save' && !entry.row.querySelector('.winv-preview-editor'), 'Escape changed the label'); originalIntact(entry);
+    });
+  });
+
+  test('storage failures keep editing in memory and authoritative empty cleanup fails soft', function (f) {
+    var entry = f.add('no-storage');
+    Object.defineProperty(window, 'localStorage', { configurable: true, get: function () { throw new Error('Synthetic storage unavailable'); } });
+    return install().then(function () { return save(entry, 'In-memory label'); }).then(function () {
+      assert(label(entry) === 'In-memory label', 'storage failure broke editing');
+      f.owner.updateViewListBinding(7, {}, [{ items: [], status: 2 }], [], {}); return settle();
+    }).then(function () { assert(!label(entry), 'empty history did not clear in-memory metadata'); });
+  });
+
+  function restored(f) {
+    var d = f.native.model;
+    assert(!d.htmlDelegationTarget && !d.isDelegationRequested() && !d.isSearchBoxVisible() && !d.isUserWorkingOnDelegationTextBox(),
+      'editor left delegation target/request/availability/focus state behind');
+    assert(!f.native.bridge.active && !f.native.bridge.box, 'native text box or delegation stayed open');
+    assert(f.native.stats.collapses === 0, 'editor keyboard requested native collapse');
+    if (f.resources) {
+      var resources = f.resources();
+      assert(resources.listeners === 0 && resources.frames === 0, 'teardown left movement listeners or animation frames');
+    }
+  }
+
+  test('installed host notifications collapse ordinary typing without delegation and safely type with the editor', function (f) {
+    var entry = f.add('native-typing');
+    f.native.letter();
+    assert(f.native.stats.collapses === 1, 'fixture failed to reproduce native UnhandledKeyboardInput collapse');
+    f.native.stats.collapses = 0;
+    f.native.model.startKeyNotification();
+    return install().then(function () { return openEditor(entry); }).then(function (input) {
+      assert(f.native.model.keyEventListeningState() === 2, 'editor did not enter HandlingForDelegationTextBox');
+      assert(f.native.bridge.box && f.native.bridge.box.acceptsReturn === false && f.native.bridge.box.width > 0,
+        'native delegation text box was not configured for the editor');
+      assert(['transparent', 'rgba(0, 0, 0, 0)'].indexOf(getComputedStyle(input).color) >= 0,
+        'styled input duplicates the native delegated text');
+      return type(input, 'Text from native notifications');
+    }).then(function () {
+      f.native.press('Enter'); return settle();
+    }).then(function () {
+      assert(label(entry) === 'Text from native notifications', 'native text updates did not reach saved metadata');
+      assert(f.native.events.some(function (event) { return event.key === 'Enter' && !event.trusted; }), 'host did not create untrusted keyboard events');
+      restored(f); originalIntact(entry);
+    });
+  });
+
+  test('host Tab and Shift+Tab wrap only within the editor without test-supplied focus or clicks', function (f) {
+    var entry = f.add('native-tab');
+    f.storage.setItem(storageKey(entry.item.id), 'Existing');
+    return install().then(function () { return openEditor(entry); }).then(function (input) {
+      var controls = Array.prototype.slice.call(entry.row.querySelectorAll('.winv-preview-editor input,.winv-preview-editor button'));
+      assert(document.activeElement === input && controls.length === 3, 'unexpected initial editor focus');
+      f.native.press('Tab', true);
+      assert(document.activeElement === controls[2], 'Shift+Tab did not wrap to Cancel');
+      f.native.press('Tab');
+      assert(document.activeElement === input, 'Tab did not wrap back to input');
+      for (var index = 1; index <= controls.length * 2; index++) {
+        f.native.press('Tab');
+        assert(document.activeElement === controls[index % controls.length], 'host Tab escaped or skipped a control');
+      }
+      assert(f.native.stats.documentKeys === 0 && f.native.stats.collapses === 0, 'editor keys escaped to document/native handling');
+      f.native.press('Escape'); return settle();
+    }).then(function () { restored(f); });
+  });
+
+  ['save', 'cancel', 'escape', 'unpin', 'delete', 'detach', 'disable', 'reinstall', 'hide', 'empty-history'].forEach(function (action) {
+    test('native delegation restores after editor ' + action, function (f) {
+      var entry = f.add('teardown-' + action);
+      f.monitorResources();
+      return install().then(function () { return openEditor(entry); }).then(function (input) {
+        return type(input, 'Draft');
+      }).then(function () {
+        if (action === 'save') f.native.press('Enter');
+        else if (action === 'cancel') {
+          f.native.press('Tab', true); f.native.press('Enter');
+        } else if (action === 'escape') f.native.press('Escape');
+        else if (action === 'unpin') entry.item.isPinned(false);
+        else if (action === 'delete') f.list.items.remove(entry.item);
+        else if (action === 'detach') ko.removeNode(entry.row);
+        else if (action === 'disable') script(scalingAssets.restore);
+        else if (action === 'reinstall') script(config);
+        else if (action === 'hide') f.native.model.isViewPresentedToUsers(false);
+        else f.owner.updateViewListBinding(7, {}, [{ items: [], status: 2 }], [], {});
+        return settle();
+      }).then(function () {
+        assert(!entry.row.querySelector('.winv-preview-editor'), 'teardown left editor DOM');
+        restored(f); originalIntact(entry);
+      });
+    });
+  });
+
+  test('closing editor restores a previous native delegation target and its text', function (f) {
+    var entry = f.add('restore-target'), previousInput = document.createElement('input');
+    var previous = { htmlTextBox: previousInput, htmlTextBinding: ko.observable('Previous delegated text') };
+    f.host.appendChild(previousInput);
+    var d = f.native.model;
+    d.isSearchBoxVisible(true);
+    return d.startDelegationAsync(previous, 7).then(function () { return install(); }).then(function () {
+      return openEditor(entry);
+    }).then(function (input) { return type(input, 'Private draft'); }).then(function () {
+      f.native.press('Escape'); return settle();
+    }).then(function () {
+      assert(d.htmlDelegationTarget === previous && d.isDelegationRequested() && d.isSearchBoxVisible(), 'previous delegation was not restored');
+      assert(previous.htmlTextBinding() === 'Previous delegated text' && f.native.bridge.box.text === 'Previous delegated text',
+        'editor changed the previous target text');
+      return d.stopDelegationAsync(7);
+    }).then(function () { d.isSearchBoxVisible(false); });
+  });
+
+  test('native composition suppresses editor commands until the composition ends', function (f) {
+    var entry = f.add('composition');
+    return install().then(function () { return openEditor(entry); }).then(function (input) {
+      f.native.notify('DelegationTextBoxCompositionStarted', '');
+      assert(f.native.model.keyEventListeningState() === 0, 'native composition did not suspend notification handling');
+      f.native.press('Enter'); f.native.press('Escape');
+      var composing = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+      Object.defineProperty(composing, 'isComposing', { value: true });
+      assert(input.dispatchEvent(composing), 'editor prevented the IME composition default');
+      assert(entry.row.querySelector('.winv-preview-editor'), 'composition key dismissed or saved the editor');
+      f.native.notify('DelegationTextBoxTextChanged', 'Synthetic IME text');
+      f.native.notify('DelegationTextBoxCompositionEnded', '');
+      f.native.press('Enter'); return settle();
+    }).then(function () {
+      assert(label(entry) === 'Synthetic IME text', 'composed text was lost'); restored(f);
+    });
+  });
+
+  ['missing', 'rejecting'].forEach(function (mode) {
+    test('unsupported ' + mode + ' delegation host fails soft and cleans up', function (f) {
+      var entry = f.add('unsupported-' + mode);
+      if (mode === 'missing') delete root.delegationModel;
+      else f.native.model.startDelegationAsync = function () { return Promise.reject(new Error('Synthetic unsupported API')); };
+      return install().then(function () { return openEditor(entry); }).then(function (input) {
+        // Browser fallback only: supported-host typing scenarios above and all
+        // existing preview tests use native key/text notifications instead.
+        input.value = 'HTML fallback'; input.dispatchEvent(new Event('input', { bubbles: true }));
+        entry.row.querySelector('.winv-preview-save').click(); return settle();
+      }).then(function () {
+        assert(label(entry) === 'HTML fallback', 'unsupported host broke ordinary HTML editing'); restored(f);
+      });
+    });
+  });
+
+  function spacer(parent, height) {
+    var element = document.createElement('div'); element.style.height = height + 'px'; parent.appendChild(element);
+    return element;
+  }
+  function alignedNativeBox(f, input) {
+    var box = f.native.bridge.box, position = f.native.model.getTextBoxPositionAndSize();
+    assert(box && f.native.model.htmlDelegationTarget.htmlTextBox === input, 'native box is not editing this input');
+    ['left', 'top', 'width', 'height'].forEach(function (key) {
+      assert(Math.abs(box[key] - position[key]) < 1, 'native box ' + key + ' is stale');
+    });
+    assert(box.foreground.a > 0.99, 'native text was configured from hidden HTML text');
+    return box;
+  }
+  function preservedAfterMove(f, entry, oldInput, before, moved, source) {
+    assert(Math.abs(moved - before) >= 10, source + ' did not actually move the HTML input');
+    assert(!entry.row.querySelector('.winv-preview-editor') && f.native.bridge.box === null, source + ' left a stale native text box');
+    assert(!oldInput.classList.contains('winv-native-text'), 'closing moved editor left HTML text hidden');
+    assert(label(entry) === 'Saved label' && f.storage.getItem(storageKey(entry.item.id)) === 'Saved label', 'movement erased the saved label');
+    restored(f); originalIntact(entry);
+    samples.push({ name: 'native textbox movement', source: source, beforeTop: before, movedTop: moved, boxClosed: true });
+  }
+
+  ['ancestor', 'document'].forEach(function (kind) {
+    test('true ' + kind + ' scrolling closes a moved native textbox and preserves saved metadata', function (f) {
+      f.add('preceding-unpinned', 'Preceding unpinned row', false);
+      var entry = f.add('scroll-' + kind), scroller = kind === 'ancestor' ? f.wrapScroll(240) : null;
+      spacer(f.host, 1600); f.storage.setItem(storageKey(entry.item.id), 'Saved label'); f.monitorResources();
+      var input, before, moved;
+      return install().then(function () { return openEditor(entry); }).then(function (opened) {
+        input = opened; return type(input, 'Unsaved draft');
+      }).then(function () {
+        var box = alignedNativeBox(f, input); before = input.getBoundingClientRect().top;
+        if (scroller) scroller.scrollTop += 35;
+        else window.scrollTo(0, window.pageYOffset + 35);
+        moved = input.getBoundingClientRect().top;
+        assert(Math.abs(box.top - moved) >= 10, 'fixture did not reproduce the stale native overlay position');
+        return settle();
+      }).then(function () { preservedAfterMove(f, entry, input, before, moved, kind + ' scroll'); });
+    });
+  });
+
+  test('Pinned toggle with an unpinned preceding row closes the moved native textbox', function (f) {
+    var preceding = f.add('preceding-unpinned', 'Preceding unpinned row', false), entry = f.add('filter-movement');
+    f.storage.setItem(storageKey(entry.item.id), 'Saved label'); f.monitorResources();
+    var input, before;
+    assert(script(Object.assign({}, config, { pinnedButton: true })) === 'installed', 'Pinned fixture install failed');
+    return settle().then(function () { return openEditor(entry); }).then(function (opened) {
+      input = opened; return type(input, 'Unsaved filtered draft');
+    }).then(function () {
+      alignedNativeBox(f, input); before = entry.row.getBoundingClientRect().top;
+      var toggle = f.host.querySelector('.winv-pinned-action button');
+      assert(toggle, 'native header fixture has no Pinned toggle'); toggle.click(); return settle();
+    }).then(function () {
+      assert(getComputedStyle(preceding.row).display === 'none', 'Pinned toggle did not hide the preceding unpinned row');
+      preservedAfterMove(f, entry, input, before, entry.row.getBoundingClientRect().top, 'Pinned filter');
+      return openEditor(entry);
+    }).then(function (reopened) {
+      alignedNativeBox(f, reopened);
+      assert(reopened.value === 'Saved label', 'reopening after movement did not restore saved label');
+      return type(reopened, 'New stable draft');
+    }).then(function () {
+      f.native.press('Escape'); return settle();
+    }).then(function () { restored(f); });
+  });
+
+  test('stable typing, focus changes and unrelated true scrolling keep native text aligned and opaque', function (f) {
+    var entry = f.add('stable-rectangle'), unrelated = document.createElement('div');
+    unrelated.style.height = '24px'; unrelated.style.overflow = 'auto'; spacer(unrelated, 300); f.host.appendChild(unrelated);
+    f.storage.setItem(storageKey(entry.item.id), 'Saved label'); f.monitorResources();
+    var input, box, before;
+    return install().then(function () { return openEditor(entry); }).then(function (opened) {
+      input = opened; box = alignedNativeBox(f, input); before = input.getBoundingClientRect().top;
+      return type(input, 'Stable native draft');
+    }).then(function () {
+      f.native.press('Tab'); f.native.press('Tab', true); unrelated.scrollTop = 30;
+      assert(unrelated.scrollTop === 30, 'unrelated fixture did not actually scroll'); return settle();
+    }).then(function () {
+      assert(entry.row.querySelector('.winv-preview-editor input') === input && input.value === 'Stable native draft', 'stable interaction dismissed or replaced the editor');
+      assert(Math.abs(input.getBoundingClientRect().top - before) < 1 && f.native.bridge.box === box, 'stable interaction reconfigured or moved the native box');
+      alignedNativeBox(f, input);
+      assert(f.resources().listeners === 2 && f.resources().frames === 1, 'movement guards were duplicated or lost');
+      f.native.press('Escape'); return settle();
+    }).then(function () { restored(f); });
+  });
+
+  test('closing a moved editor restores a previous native target with opaque text and current geometry', function (f) {
+    f.add('preceding-unpinned', 'Preceding unpinned row', false);
+    var entry = f.add('move-restore'), scroller = f.wrapScroll(240), previousInput = document.createElement('input');
+    previousInput.style.position = 'fixed'; previousInput.style.left = '600px'; previousInput.style.top = '10px';
+    f.host.appendChild(previousInput); spacer(f.host, 1600); f.monitorResources();
+    f.storage.setItem(storageKey(entry.item.id), 'Saved label');
+    var previous = { htmlTextBox: previousInput, htmlTextBinding: ko.observable('Previous native text') }, d = f.native.model;
+    d.isSearchBoxVisible(true);
+    return d.startDelegationAsync(previous, 7).then(function () { return install(); }).then(function () { return openEditor(entry); }).then(function (input) {
+      alignedNativeBox(f, input); scroller.scrollTop += 35; return settle();
+    }).then(function () {
+      assert(!entry.row.querySelector('.winv-preview-editor') && d.htmlDelegationTarget === previous && d.isDelegationRequested(), 'movement did not restore previous native delegation');
+      alignedNativeBox(f, previousInput);
+      assert(previous.htmlTextBinding() === 'Previous native text' && f.native.bridge.box.text === 'Previous native text', 'movement changed previous native text');
+      assert(label(entry) === 'Saved label' && f.storage.getItem(storageKey(entry.item.id)) === 'Saved label', 'movement lost saved metadata');
+      assert(f.resources().listeners === 0 && f.resources().frames === 0, 'movement left guards attached to the old editor');
+      return d.stopDelegationAsync(7);
+    }).then(function () { d.isSearchBoxVisible(false); });
+  });
+
+  function refreshedItem(entry, pinned, kind) {
+    return Object.assign(new nativeDiff.Item(), entry.item, { id: entry.item.id, datasource: 7,
+      isPinned: ko.observable(pinned), isPinUnpinInProgress: ko.observable(false),
+      previewType: ko.observable(kind === undefined ? 2 : kind), label: ko.observable(entry.original) });
+  }
+
+  test('installed complete-list replacement clears deleted IDs while retaining surviving labels', function (f) {
+    var removed = f.add('full-delete'), kept = f.add('full-keep'), added = f.add('full-add');
+    f.list.items.remove(added.item); ko.removeNode(added.row);
+    f.enableNativeTemplate(removed); f.monitorResources();
+    f.storage.setItem(storageKey(removed.item.id), 'Remove label');
+    f.storage.setItem(storageKey(kept.item.id), 'Keep label');
+    f.storage.setItem('unrelated-setting', 'preserve');
+    var notifications = 0, oldList = f.list;
+    var subscription = oldList.items.subscribe(function () { notifications++; }, null, 'arrayChange');
+    return install().then(function () { return openEditor(removed); }).then(function () {
+      var result = { datasource: 7, items: [refreshedItem(kept, true), added.item] };
+      assert(oldList.getDiff(result).status === 3, 'native diff did not require a complete-list replacement');
+      f.owner.updateViewListBindingWithoutLayoutManager(7, [result], {}); return settle();
+    }).then(function () {
+      subscription.dispose();
+      assert(f.owner.viewLists()[0] !== oldList && notifications === 0 && oldList.items()[0] === removed.item,
+        'fixture did not replace viewLists without notifying the old items');
+      assert(f.storage.getItem(storageKey(removed.item.id)) === null &&
+        !window.__winvPanelTweaks.previewLabels['id:' + removed.item.id], 'complete replacement retained deleted metadata');
+      assert(f.storage.getItem(storageKey(kept.item.id)) === 'Keep label' && label(kept) === 'Keep label',
+        'complete replacement erased a retained label');
+      assert(f.storage.getItem('unrelated-setting') === 'preserve', 'complete replacement removed unrelated storage');
+      assert(!document.querySelector('.winv-preview-editor'), 'deleted editor survived complete replacement');
+      restored(f);
+    });
+  });
+
+  ['deferred', 'incremental', 'category', 'truncated', 'incomplete-binding'].forEach(function (mode) {
+    test(mode + ' list snapshots preserve absent labels until a complete refresh', function (f) {
+      var absent = f.add('partial-absent'), kept = f.add('partial-kept');
+      f.enableNativeTemplate(absent);
+      f.storage.setItem(storageKey(absent.item.id), 'Temporarily absent');
+      f.storage.setItem(storageKey(kept.item.id), 'Retained');
+      function complete() {
+        var view = makeList([refreshedItem(kept, true)]); view.itemsToBind = view.items();
+        view.isItemsBindingDeferred = ko.observable(false); view.isIncrementalLoading = ko.observable(false);
+        return view;
+      }
+      return install().then(function () {
+        var partial = complete();
+        if (mode === 'deferred') partial.isItemsBindingDeferred(true);
+        else if (mode === 'incremental') partial.isIncrementalLoading(true);
+        else if (mode === 'category') partial.category = { id: 'synthetic-subset' };
+        else if (mode === 'truncated') partial.totalCategoryItemCount = ko.observable(2);
+        else partial.itemsToBind = [absent.item, kept.item];
+        f.replace(partial); return settle();
+      }).then(function () {
+        assert(f.storage.getItem(storageKey(absent.item.id)) === 'Temporarily absent', mode + ' view erased absent metadata');
+        assert(label(kept) === 'Retained', mode + ' view lost the visible retained label');
+        f.replace(complete()); return settle();
+      }).then(function () {
+        assert(f.storage.getItem(storageKey(absent.item.id)) === null && label(kept) === 'Retained',
+          'complete snapshot did not reconcile only the absent ID');
+      });
+    });
+  });
+
+  ['array', 'complete-list'].forEach(function (mode) {
+    test(mode + ' replacement retains an editor through independent preview initialization', function (f) {
+      var entry = f.add('initializing-' + mode), input, editor, focused, replacement, oldRow;
+      f.enableNativeTemplate(entry); f.monitorResources();
+      f.storage.setItem(storageKey(entry.item.id), 'Saved label');
+      return install().then(function () { return openEditor(entry); }).then(function (opened) {
+        input = opened; editor = entry.row.querySelector('.winv-preview-editor');
+        return type(input, 'Draft through initialization');
+      }).then(function () {
+        f.native.press('Tab'); focused = document.activeElement; oldRow = entry.row;
+        replacement = refreshedItem(entry, true, 0);
+        assert(replacement.previewType !== entry.item.previewType, 'replacement reused the initialized preview observable');
+        if (mode === 'array') f.list.items.splice(0, 1, replacement);
+        else f.owner.updateViewListBindingWithoutLayoutManager(7, [{ datasource: 7, items: [replacement] }], {});
+        return settle();
+      }).then(function () {
+        assert(entry.row !== oldRow && replacement.previewType() === 0, 'replacement did not render in the partial state');
+        assert(entry.row.querySelector('.winv-preview-editor') === editor && input.value === 'Draft through initialization',
+          'initializing replacement dismissed the editor or draft');
+        assert(document.activeElement === focused && f.storage.getItem(storageKey(entry.item.id)) === 'Saved label',
+          'initializing replacement lost focus or metadata');
+        replacement.previewType(2); return settle();
+      }).then(function () {
+        assert(entry.row.querySelector('.winv-preview-editor input') === input && document.activeElement === focused,
+          'initialization replaced the editor or focused control');
+        assert(focused.classList.contains('winv-preview-save'), 'Tab from the input did not reach Save');
+        alignedNativeBox(f, input); f.native.press('Enter'); return settle();
+      }).then(function () {
+        assert(label(entry) === 'Draft through initialization' &&
+          f.storage.getItem(storageKey(entry.item.id)) === 'Draft through initialization', 'retained draft could not be saved');
+        restored(f);
+      });
+    });
+  });
+
+  ['no-preview', 'image', 'unpin', 'movement'].forEach(function (outcome) {
+    test('initializing replacement validates eventual ' + outcome + ' and releases delegation', function (f) {
+      var entry = f.add('initialization-' + outcome), replacement;
+      f.enableNativeTemplate(entry); f.monitorResources();
+      f.storage.setItem(storageKey(entry.item.id), 'Saved label');
+      return install().then(function () { return openEditor(entry); }).then(function () {
+        replacement = refreshedItem(entry, true, 0); f.list.items.splice(0, 1, replacement); return settle();
+      }).then(function () {
+        assert(entry.row.querySelector('.winv-preview-editor'), 'partial initialization already dismissed the editor');
+        if (outcome === 'unpin') replacement.isPinned(false);
+        else {
+          if (outcome === 'movement') entry.row.style.marginTop = '40px';
+          replacement.previewType(outcome === 'no-preview' ? 1 : outcome === 'image' ? 3 : 2);
+        }
+        return settle();
+      }).then(function () {
+        assert(!entry.row.querySelector('.winv-preview-editor'), 'final ' + outcome + ' left an invalid editor open');
+        assert(f.storage.getItem(storageKey(entry.item.id)) === (outcome === 'movement' ? 'Saved label' : null),
+          'final ' + outcome + ' applied the wrong metadata cleanup');
+        restored(f);
+      });
+    });
+  });
+  test('installed retained-object replacement during failed unpin preserves saved label, editor and draft', function (f) {
+    var entry = f.add('retained-refresh'), records = [], rejectUnpin, input, originalRow, focusedButton;
+    f.enableNativeTemplate(entry);
+    f.storage.setItem(storageKey(entry.item.id), 'Saved label');
+    var subscription = f.list.items.subscribe(function (changes) { records = records.concat(changes); }, null, 'arrayChange');
+    var pendingUnpin = new Promise(function (resolve, reject) { rejectUnpin = reject; });
+    var failedUnpin = pendingUnpin.catch(function (error) { return error.message; });
+    return install().then(function () { return openEditor(entry); }).then(function (opened) {
+      input = opened; return type(input, 'Draft survives failed unpin');
+    }).then(function () {
+      // Same flag and retained-object refresh path used while the native unpin
+      // request is pending. The synthetic request then fails without unpinning.
+      entry.item.isPinUnpinInProgress(true);
+      originalRow = entry.row;
+      f.native.press('Tab'); focusedButton = document.activeElement;
+      assert(focusedButton.classList.contains('winv-preview-save'), 'native Tab did not focus Save before replacement');
+      var diff = f.list.getDiff({ datasource: 7, items: [refreshedItem(entry, true)] });
+      assert(diff.status === 1 && diff.changedItemInfo.oldItem === entry.item, 'native getDiff did not detect pending-unpin change');
+      f.list.applyDiff(diff);
+      assert(entry.row.querySelector('.winv-preview-editor input') === input, 'native row replacement did not immediately retain the editor input');
+      assert(document.activeElement === focusedButton, 'native row replacement changed the focused editor button');
+      return settle();
+    }).then(function () {
+      assert(records.length === 2 && records[0].status === 'deleted' && records[1].status === 'added' &&
+        records[0].value === entry.item && records[1].value === entry.item && f.list.items()[0] === entry.item,
+        'installed notification did not exercise paired records for the same retained object');
+      assert(!entry.item.isPinUnpinInProgress() && entry.item.isPinned(), 'native replaceWith did not retain pinned state');
+      assert(entry.row !== originalRow && !document.documentElement.contains(originalRow), 'native Knockout template did not recreate the retained row');
+      assert(label(entry) === 'Saved label' && f.storage.getItem(storageKey(entry.item.id)) === 'Saved label', 'replacement erased saved metadata');
+      assert(entry.row.querySelector('.winv-preview-editor input') === input && input.value === 'Draft survives failed unpin', 'replacement dismissed the editor or draft');
+      rejectUnpin(new Error('Synthetic unpin rejected')); return failedUnpin.then(settle);
+    }).then(function () {
+      subscription.dispose();
+      assert(entry.item.isPinned() && label(entry) === 'Saved label' && entry.row.querySelector('.winv-preview-editor input') === input,
+        'failed unpin lost the pinned label or editor');
+      alignedNativeBox(f, input); originalIntact(entry);
+      assert(document.activeElement === focusedButton, 'failed unpin changed the focused editor button');
+      samples.push({ name: 'native retained replacement', records: records.map(function (record) { return record.status; }),
+        sameObject: true, rowReplaced: true, editorNodeRetained: true, focusRetained: true, failedUnpinPreserved: true });
+      assert(document.activeElement.classList.contains('winv-preview-save'), 'focus left Save after replacement');
+      f.native.press('Enter'); return settle();
+    }).then(function () {
+      assert(label(entry) === 'Draft survives failed unpin' && f.storage.getItem(storageKey(entry.item.id)) === 'Draft survives failed unpin',
+        'editor reattached to the retained row could not save its draft');
+      restored(f); originalIntact(entry);
+    });
+  });
+
+  test('a different replacement object retaining the exact history ID preserves metadata and editor', function (f) {
+    var entry = f.add('same-id-replacement'), input, originalRow;
+    f.enableNativeTemplate(entry);
+    f.storage.setItem(storageKey(entry.item.id), 'Saved label');
+    return install().then(function () { return openEditor(entry); }).then(function (opened) {
+      input = opened; return type(input, 'Retained exact-ID draft');
+    }).then(function () {
+      var replacement = refreshedItem(entry, true);
+      originalRow = entry.row;
+      f.list.items.splice(0, 1, replacement); return settle();
+    }).then(function () {
+      assert(f.list.items()[0] !== entry.item && f.list.items()[0].id === entry.item.id, 'fixture did not replace the object while retaining its ID');
+      assert(entry.row !== originalRow, 'same-ID object replacement did not recreate its row');
+      assert(label(entry) === 'Saved label' && f.storage.getItem(storageKey(entry.item.id)) === 'Saved label', 'same-ID replacement erased metadata');
+      assert(entry.row.querySelector('.winv-preview-editor input') === input && input.value === 'Retained exact-ID draft', 'same-ID replacement dismissed the editor');
+    });
+  });
+
+  test('installed applyDiff actual removal still clears only the removed ID and closes its editor', function (f) {
+    var first = f.add('diff-delete'), second = f.add('diff-keep');
+    f.storage.setItem(storageKey(first.item.id), 'Remove label'); f.storage.setItem(storageKey(second.item.id), 'Keep label'); f.monitorResources();
+    return install().then(function () { return openEditor(first); }).then(function () {
+      var diff = f.list.getDiff({ datasource: 7, items: [refreshedItem(second, true)] });
+      assert(diff.status === 0 && diff.deletedItems[0] === first.item, 'native getDiff did not identify actual removal');
+      f.list.applyDiff(diff); return settle();
+    }).then(function () {
+      assert(f.list.items().length === 1 && f.list.items()[0] === second.item, 'native applyDiff did not remove the exact object');
+      assert(f.storage.getItem(storageKey(first.item.id)) === null && !label(first) && !first.row.querySelector('.winv-preview-editor'), 'actual removal left metadata or editor');
+      assert(f.storage.getItem(storageKey(second.item.id)) === 'Keep label' && label(second) === 'Keep label', 'actual removal erased a surviving ID');
+      restored(f);
+    });
+  });
+
+  test('installed retained-object refresh that actually unpins still clears metadata and editor', function (f) {
+    var entry = f.add('diff-unpin'); f.storage.setItem(storageKey(entry.item.id), 'Saved label'); f.monitorResources();
+    return install().then(function () { return openEditor(entry); }).then(function () {
+      entry.item.isPinUnpinInProgress(true);
+      f.list.applyDiff(f.list.getDiff({ datasource: 7, items: [refreshedItem(entry, false)] })); return settle();
+    }).then(function () {
+      assert(f.list.items()[0] === entry.item && !entry.item.isPinned(), 'native replacement did not unpin retained item');
+      assert(f.storage.length === 0 && !label(entry) && !entry.row.querySelector('.winv-preview-editor'), 'successful unpin preserved stale metadata or editor');
+      restored(f);
+    });
+  });
+
+  [2, 4].forEach(function (nativeCount) {
+    [100, 200].forEach(function (itemScale) {
+      test('native icon-only menu fills the card without separator tracks: actions=' + nativeCount + ' item=' + itemScale,
+        function (f) {
+          var entry = f.add('native-icons'), names = ['Paste as Text', 'Delete', 'Sync', 'Unpin'].slice(0, nativeCount);
+          entry.item.nativeTextLabels(false); entry.item.nativeActions(names); entry.item.nativeCount(nativeCount);
+          f.host.style.width = '410px';
+          document.getElementById('viewmodel-css-variables').textContent = ':root{--expanded-view-scale-ratio:1;--debug-text-scale-factor:1}';
+          var settings = Object.assign({}, config, { itemScale: itemScale });
+          assert(script(settings) === 'installed', 'icon-only install failed');
+          return settle().then(function () { return openMenu(entry); }).then(function () {
+            var secondary = entry.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view');
+            assert(secondary.querySelectorAll('.clipboard-history-items-list-item-action-textlabel').length === 0,
+              'fixture accidentally supplied native text labels');
+            Array.prototype.forEach.call(secondary.querySelectorAll('.clipboard-history-items-list-item-action-separator'), function (separator) {
+              assert(getComputedStyle(separator).display === 'none', 'native separator still consumes a menu grid track');
+            });
+            var rowHeight = entry.row.getBoundingClientRect().height;
+            Array.prototype.forEach.call(secondary.querySelectorAll('.clipboard-history-items-list-item-action'), function (cell) {
+              visibleInRow(entry, cell);
+              assert(cell.getBoundingClientRect().height >= rowHeight - 1, 'icon-only action collapsed to a thin strip at the top of the card');
+            });
+            visibleInRow(entry, secondary.querySelector('.winv-preview-edit-cell'));
+            samples.push({ name: 'native icon-only menu', nativeActions: nativeCount, itemScale: itemScale,
+              rowHeight: rowHeight, actionHeight: secondary.querySelector('.clipboard-history-items-list-item-action').getBoundingClientRect().height });
+          });
+        });
+    });
+  });
+
+  [[50, 75, false, 180], [100, 100, false, 327], [150, 200, true, 540]].forEach(function (panel) {
+    [50, 75, 100, 150, 200].forEach(function (itemScale) {
+      [2, 3, 4].forEach(function (nativeCount) {
+        test('all menu/editor controls hittable: panel=' + panel[0] + 'x' + panel[1] + ' item=' + itemScale + ' nativeActions=' + nativeCount,
+          function (f) {
+            var entry = f.add('matrix'), names = ['Paste as Text', 'Delete', 'Sync', 'Unpin'].slice(0, nativeCount);
+            entry.item.nativeActions(names); entry.item.nativeCount(nativeCount);
+            f.storage.setItem(storageKey(entry.item.id), 'Matrix label');
+            f.host.style.width = panel[3] + 'px';
+            var settings = scalingAssets.configs.filter(function (candidate) {
+              return candidate.width === panel[0] && candidate.height === panel[1] && candidate.scaleContent === panel[2] && candidate.itemScale === itemScale;
+            })[0].config;
+            assert(script(settings) === 'installed', 'matrix install failed');
+            var provider = root.viewDimensionsProvider;
+            provider.onContainerViewSizeInfoUpdated({ totalViewWidth: 360 * panel[0] / 100, totalViewHeight: 400 * panel[1] / 100 - 32, collapsedViewHeight: 0 });
+            document.getElementById('viewmodel-css-variables').textContent = ':root{--expanded-view-scale-ratio:' +
+              provider.scalingInfo().expandedViewFactor + ';--debug-text-scale-factor:1}';
+            return settle().then(function () { return openMenu(entry); }).then(function () {
+              var secondary = entry.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view');
+              Array.prototype.forEach.call(secondary.querySelectorAll('.clipboard-history-items-list-item-action-separator'), function (separator) {
+                assert(getComputedStyle(separator).display === 'none', 'native separator still consumes a menu grid track');
+              });
+              var cells = secondary.querySelectorAll('.clipboard-history-items-list-item-action');
+              assert(cells.length === nativeCount + 2, 'native actions or custom cells missing');
+              Array.prototype.forEach.call(cells, function (cell) { visibleInRow(entry, cell); });
+              Array.prototype.forEach.call(secondary.querySelectorAll('.clipboard-history-items-list-item-action-textlabel'), function (text) {
+                visibleInRow(entry, text);
+              });
+              var custom = secondary.querySelectorAll('.winv-preview-menu-actions');
+              assert(custom.length === 2, 'edit/remove custom cells missing');
+              Array.prototype.forEach.call(custom, function (control) { visibleInRow(entry, control); });
+              cells[0].click();
+              assert(entry.item.nativeActionsClicked === 1 && entry.item.selected === 0, 'native action hit pasted the row');
+              custom[0].click(); return settle();
+            }).then(function () {
+              var controls = entry.row.querySelectorAll('.winv-preview-editor input,.winv-preview-editor button');
+              assert(controls.length === 3, 'matrix editor controls missing');
+              // EdgeHTML normalizes a single-line input's nowrap to pre.
+              var inputStyle = getComputedStyle(controls[0]);
+              assert(['nowrap', 'pre'].indexOf(inputStyle.whiteSpace) >= 0 && inputStyle.wordBreak === 'normal',
+                'editor input inherited wrapped action text');
+              Array.prototype.forEach.call(controls, function (control) { visibleInRow(entry, control); });
+              samples.push({ name: 'menu matrix', panelWidth: panel[3], itemScale: itemScale, nativeActions: nativeCount,
+                rowHeight: entry.row.getBoundingClientRect().height, visibleEditorControls: controls.length });
+              originalIntact(entry);
+            });
+          });
+      });
+    });
+  });
+
+  return sequence.then(function () {
+    window.removeEventListener('error', onError);
+    var passed = tests.filter(function (entry) { return entry.passed; }).length;
+    return { tests: tests, passed: passed, failed: tests.length - passed, errors: errors, samples: samples };
+  });
+};

@@ -23,8 +23,8 @@ namespace streams = winrt::Windows::Storage::Streams;
 namespace interop = winrt::Windows::Web::UI::Interop;
 
 template <typename Predicate>
-void PumpUntil(Predicate done) {
-    const ULONGLONG deadline = GetTickCount64() + 30000;
+void PumpUntil(Predicate done, ULONGLONG timeout = 30000) {
+    const ULONGLONG deadline = GetTickCount64() + timeout;
     while (!done()) {
         if (GetTickCount64() >= deadline) {
             throw std::runtime_error("EdgeHTML test host timed out");
@@ -92,8 +92,28 @@ int wmain(int argc, wchar_t** argv) {
         PumpUntil([&] { return navigated; });
         if (!success) throw std::runtime_error("Could not load HTML fixture");
 
-        const auto result = Await(host.view.InvokeScriptAsync(
-            L"eval", {L"JSON.stringify(window.runScalingTests())"}));
+        // Preview scenarios yield through real observer/timer turns. Keep the
+        // WebView alive until their promise settles, with PumpUntil's deadline
+        // and TestWindow's cleanup also covering rejected or hung page code.
+        Await(host.view.InvokeScriptAsync(L"eval", {LR"JS((function () {
+            window.__winvTestResult = null;
+            function fail(error) {
+                window.__winvTestResult = {fatal: String(error && (error.stack || error.message) || error)};
+            }
+            try {
+                var scaling = window.runScalingTests();
+                Promise.resolve(window.runPreviewTests()).then(function (preview) {
+                    window.__winvTestResult = {scaling: scaling, preview: preview};
+                }, fail);
+            } catch (error) { fail(error); }
+            return 'started';
+        })())JS"}));
+        winrt::hstring result;
+        PumpUntil([&] {
+            result = Await(host.view.InvokeScriptAsync(
+                L"eval", {L"window.__winvTestResult ? JSON.stringify(window.__winvTestResult) : ''"}));
+            return !result.empty();
+        }, 90000);
         std::ofstream output(std::filesystem::path(argv[2]), std::ios::binary);
         output << winrt::to_string(result);
         if (!output) throw std::runtime_error("Cannot write test results");
