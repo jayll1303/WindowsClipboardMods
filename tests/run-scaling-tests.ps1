@@ -54,17 +54,89 @@ $providerEnd = $windowsJs.IndexOf(',function(e){e.Emoji="Emoji"', [Math]::Max(0,
 if ($providerStart -lt 0 -or $providerEnd -lt 0) { throw 'Windows size-provider extraction needs updating for this package.' }
 $provider = $windowsJs.Substring($providerStart, $providerEnd - $providerStart) + ';'
 
+# Exercise the real final-item list-to-message transition, not a substitute
+# items([]) deletion. The test supplies synthetic message/config dependencies.
+$bindingStart = $windowsJs.IndexOf('updateViewListBinding(e,t,i,n,o){')
+$bindingEnd = $windowsJs.IndexOf('updateViewListBindingWithoutLayoutManager(e,t,i){', [Math]::Max(0, $bindingStart))
+$fullBindingEnd = $windowsJs.IndexOf('getDeferredItemsBindingPriority(e,t){', [Math]::Max(0, $bindingEnd))
+$messageFactoryStart = $windowsJs.IndexOf('static createForMessageViewModel(e,t,i,n){')
+$messageFactoryEnd = $windowsJs.IndexOf('static buildListId(e,t){', [Math]::Max(0, $messageFactoryStart))
+if ($bindingStart -lt 0 -or $bindingEnd -lt 0 -or $fullBindingEnd -lt 0 -or
+    $messageFactoryStart -lt 0 -or $messageFactoryEnd -lt 0 -or
+    $windowsJs.IndexOf('e[e.ClipboardHistoryEmpty=2]="ClipboardHistoryEmpty"') -lt 0 -or
+    $windowsJs.IndexOf('e[e.ClipboardHistory=7]="ClipboardHistory"') -lt 0) {
+    throw 'Windows authoritative-empty binding extraction needs updating for this package.'
+}
+$nativeUpdateViewListBinding = 'function' + $windowsJs.Substring(
+    $bindingStart + 'updateViewListBinding'.Length, $bindingEnd - $bindingStart - 'updateViewListBinding'.Length)
+$nativeUpdateViewListBindingWithoutLayoutManager = 'function' + $windowsJs.Substring(
+    $bindingEnd + 'updateViewListBindingWithoutLayoutManager'.Length,
+    $fullBindingEnd - $bindingEnd - 'updateViewListBindingWithoutLayoutManager'.Length)
+$nativeCreateMessageView = 'function' + $windowsJs.Substring(
+    $messageFactoryStart + 'static createForMessageViewModel'.Length,
+    $messageFactoryEnd - $messageFactoryStart - 'static createForMessageViewModel'.Length)
+
+# Keep the native delegation state machine and keyboard dispatcher intact. Only
+# their bridge/platform dependencies are synthetic in the browser fixture.
+$delegationStart = $windowsJs.IndexOf('class DelegationModel{')
+$delegationEnd = $windowsJs.IndexOf('class NavigationMenuItem{', [Math]::Max(0, $delegationStart))
+$keyboardStart = $windowsJs.IndexOf('class KeyboardEventHandler{')
+$keyboardEnd = $windowsJs.IndexOf('KeyboardEventHandler.overlapMarginRatio=', [Math]::Max(0, $keyboardStart))
+if ($delegationStart -lt 0 -or $delegationEnd -lt 0 -or $keyboardStart -lt 0 -or $keyboardEnd -lt 0 -or
+    $windowsJs.IndexOf('e[e.TextBoxFocusChange=7]="TextBoxFocusChange"') -lt 0 -or
+    $windowsJs.IndexOf('this.isSearchBoxVisible()&&!s()') -lt 0) {
+    throw 'Windows delegation/keyboard extraction needs updating for this package.'
+}
+$nativeDelegationModel = $windowsJs.Substring($delegationStart, $delegationEnd - $delegationStart)
+$nativeKeyboardHandler = $windowsJs.Substring($keyboardStart, $windowsJs.IndexOf(';', $keyboardEnd) + 1 - $keyboardStart)
+
+# Windows recognizes custom controls through its own clickable/focus marker,
+# not through tabindex alone. Keep the installed focus predicate in the tests.
+$clickableAttribute = [regex]::Match($windowsJs, 'CustomClickableAttribute="([^"]+)"')
+$focusPredicate = [regex]::Match($windowsJs,
+    'isElementValidFocusTarget(\(e\)\{return e instanceof HTMLElement[^}]+\})')
+if (-not $clickableAttribute.Success -or -not $focusPredicate.Success) {
+    throw 'Windows clickable/focus contract extraction needs updating for this package.'
+}
+$nativeFocusPredicate = 'function' + $focusPredicate.Groups[1].Value
+
+# Native replacement records are not removals: applyDiff can notify deleted +
+# added for one retained ClipboardHistoryItem. Reuse all of that native path.
+$notifyReplacement = [regex]::Match($windowsJs,
+    'static notifyReplacementInArrayToSubscribers(\(e,t,i,n\)\{.*?"arrayChange"\)\})')
+$diffStart = $windowsJs.IndexOf('getDiff(e){if(e.datasource!==this.config.datasource')
+$applyDiffStart = $windowsJs.IndexOf('applyDiff(e){', [Math]::Max(0, $diffStart))
+$applyDiffEnd = $windowsJs.IndexOf('tryAdjustFocusAfterRemovingItem(e,t){', [Math]::Max(0, $applyDiffStart))
+$historyItemStart = $windowsJs.IndexOf('class ClipboardHistoryItem extends')
+$itemDiffStart = $windowsJs.IndexOf('isModifiedVersionOf(e){', [Math]::Max(0, $historyItemStart))
+$itemDiffEnd = $windowsJs.IndexOf('getReportLabel(){', [Math]::Max(0, $itemDiffStart))
+if (-not $notifyReplacement.Success -or $diffStart -lt 0 -or $applyDiffStart -lt 0 -or $applyDiffEnd -lt 0 -or
+    $historyItemStart -lt 0 -or $itemDiffStart -lt 0 -or $itemDiffEnd -lt 0) {
+    throw 'Windows retained-item replacement extraction needs updating for this package.'
+}
+$nativeNotifyReplacement = 'function' + $notifyReplacement.Groups[1].Value
+$nativeGetDiff = 'function' + $windowsJs.Substring($diffStart + 'getDiff'.Length, $applyDiffStart - $diffStart - 'getDiff'.Length)
+$nativeApplyDiff = 'function' + $windowsJs.Substring($applyDiffStart + 'applyDiff'.Length, $applyDiffEnd - $applyDiffStart - 'applyDiff'.Length)
+$nativeHistoryItemDiffMethods = $windowsJs.Substring($itemDiffStart, $itemDiffEnd - $itemDiffStart)
+
 $sourceText = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $Source))
 $scriptMatch = [regex]::Match($sourceText, '(?s)kScriptTemplate\[\]\s*=\s*LR"JS\((.*?)\)JS";')
 $restoreMatch = [regex]::Match($sourceText, '(?s)kRestorePageConfig\[\]\s*=\s*(.*?);')
 if (-not $scriptMatch.Success -or -not $restoreMatch.Success) { throw 'Could not extract the production page script/config.' }
 $restore = ([regex]::Matches($restoreMatch.Groups[1].Value, 'L"([^"]*)"') | ForEach-Object { $_.Groups[1].Value }) -join ''
-$assets = @{ script = $scriptMatch.Groups[1].Value; configs = $native.configs }
+$assets = @{ script = $scriptMatch.Groups[1].Value; configs = $native.configs;
+    nativeUpdateViewListBinding = $nativeUpdateViewListBinding; nativeCreateMessageView = $nativeCreateMessageView;
+    nativeUpdateViewListBindingWithoutLayoutManager = $nativeUpdateViewListBindingWithoutLayoutManager;
+    nativeDelegationModel = $nativeDelegationModel; nativeKeyboardHandler = $nativeKeyboardHandler;
+    nativeClickableAttribute = $clickableAttribute.Groups[1].Value; nativeFocusPredicate = $nativeFocusPredicate;
+    nativeNotifyReplacement = $nativeNotifyReplacement; nativeGetDiff = $nativeGetDiff; nativeApplyDiff = $nativeApplyDiff;
+    nativeHistoryItemDiffMethods = $nativeHistoryItemDiffMethods }
 # The C++ config is a JS object literal, so quote its property names for JSON.
 $restoreJson = [regex]::Replace($restore, '([,{])(\w+):', '$1"$2":')
 $assets.restore = $restoreJson | ConvertFrom-Json
 $assetsJson = ($assets | ConvertTo-Json -Depth 10 -Compress).Replace('</script', '<\/script')
 $testJs = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'scaling.test.js'))
+$previewTestJs = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'preview.test.js'))
 
 $html = @"
 <!doctype html><html><head><meta charset="utf-8">
@@ -94,6 +166,7 @@ $html = @"
 <script>var OfficeOnlineMediaItem={stickerContainerSize:0}; $provider window.TestViewDimensionsProvider=ViewDimensionsProvider;</script>
 <script>var scalingAssets=$assetsJson;</script>
 <script>$testJs</script>
+<script>$previewTestJs</script>
 </body></html>
 "@
 $fixture = Join-Path $artifacts 'fixture.html'
@@ -112,11 +185,20 @@ $image = [Drawing.Image]::FromFile($preview)
 try { $image.Save((Join-Path $artifacts 'preview.png'), [Drawing.Imaging.ImageFormat]::Png) }
 finally { $image.Dispose() }
 $report = [IO.File]::ReadAllText($results) | ConvertFrom-Json
-Write-Output "Engine: $($report.engine)"
-Write-Output "Results: $($report.passed) passed, $($report.failed) failed"
-foreach ($failure in @($report.tests | Where-Object { -not $_.passed })) {
+if ($report.PSObject.Properties['fatal']) {
+    throw "EdgeHTML page failure: $($report.fatal). Artifacts: $artifacts"
+}
+Write-Output "Engine: $($report.scaling.engine)"
+Write-Output "Scaling: $($report.scaling.passed) passed, $($report.scaling.failed) failed"
+Write-Output "Preview: $($report.preview.passed) passed, $($report.preview.failed) failed"
+Write-Output "Results: $(($report.scaling.passed + $report.preview.passed)) passed, $(($report.scaling.failed + $report.preview.failed)) failed"
+foreach ($failure in @($report.scaling.tests + $report.preview.tests | Where-Object { -not $_.passed })) {
     Write-Output "FAIL $($failure.name): $($failure.error)"
 }
-$report.samples | Format-Table scaleContent,itemScale,cardWidth,cardHeight,textGlyphHeight -AutoSize
+foreach ($pageError in @($report.scaling.errors) + @($report.preview.errors)) {
+    Write-Output "PAGE ERROR: $pageError"
+}
+$report.scaling.samples | Format-Table scaleContent,itemScale,cardWidth,cardHeight,textGlyphHeight -AutoSize
 Write-Output "Artifacts: $artifacts"
-if ($report.failed -gt 0 -or @($report.errors).Count -gt 0) { exit 1 }
+if (($report.scaling.failed + $report.preview.failed) -gt 0 -or
+    @($report.scaling.errors).Count -gt 0 -or @($report.preview.errors).Count -gt 0) { exit 1 }
