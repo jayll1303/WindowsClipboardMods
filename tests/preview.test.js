@@ -33,7 +33,7 @@ window.runPreviewTests = function () {
     settings = Object.assign({}, settings, { labels: activeFixture && settings.pinnedView ? nativeLabels(activeFixture.storage) : {} });
     return window.eval(scalingAssets.script.replace('%CONFIG%', JSON.stringify(settings)));
   }
-  // Called by the C++ host after a real, canceled NavigationStarting event.
+  // Called by the C++ host after a real, canceled FrameNavigationStarting event.
   // Only the Windhawk value store is synthetic; transport remains EdgeHTML.
   window.__winvTestPreviewStoreMessage = function (payload) {
     var request = JSON.parse(payload), f = activeFixture;
@@ -810,6 +810,7 @@ window.runPreviewTests = function () {
       script(scalingAssets.restore);
       return settle().then(function () {
         assert(f.storeMessages.length === before && !window.__winvPanelTweaks && document === documentBefore, 'disposed queue sent a late navigation');
+        assert(!document.querySelector('.winv-preview-store-frame'), 'disable left the message frame behind');
       });
     });
   });

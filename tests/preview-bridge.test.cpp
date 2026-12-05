@@ -1,4 +1,4 @@
-// Synthetic EdgeHTML navigation bridge integration test. No clipboard,
+// Synthetic EdgeHTML hidden-frame navigation bridge test. No clipboard,
 // production mod, Windhawk hooks, ScriptNotify, or allowed-notify URI list.
 // Build like scaling-webview-host.cpp; optional argument: results.json.
 #include <windows.h>
@@ -136,7 +136,15 @@ bool Run(std::wstring const& prefix, Result& result, bool probe) {
     bool loaded = false, loadSucceeded = false, intercept = false;
     int successCount = 0, completedCount = 0, unknownNavigations = 0;
     std::vector<std::wstring> payloads;
-    auto navigation = host.view.NavigationStarting(winrt::auto_revoke,
+    int topNavigations = 0;
+    auto topNavigation = host.view.NavigationStarting(winrt::auto_revoke,
+        [&](auto const&, auto const& args) {
+            if (!intercept) return;
+            // The panel's own document must never start a navigation.
+            args.Cancel(true);
+            ++topNavigations;
+        });
+    auto navigation = host.view.FrameNavigationStarting(winrt::auto_revoke,
         [&](auto const&, auto const& args) {
             if (!intercept) return;
             // Cancel before decoding or inspecting any potentially malformed URI.
@@ -159,6 +167,11 @@ bool Run(std::wstring const& prefix, Result& result, bool probe) {
         <title>Synthetic bridge</title></head><body><input id="draft"><script>
         window.pageErrors = [];
         window.onerror = function (message) { pageErrors.push(String(message)); };
+        window.beforeUnloads = 0;
+        addEventListener('beforeunload', function () { beforeUnloads++; });
+        window.frame = document.createElement('iframe');
+        frame.style.display = 'none';
+        document.body.appendChild(frame);
         </script></body></html>)HTML");
     Require(PumpUntil([&] { return loaded; }), "Initial document timed out");
     Require(loadSucceeded && successCount == 1, "Initial synthetic document did not load");
@@ -183,7 +196,7 @@ bool Run(std::wstring const& prefix, Result& result, bool probe) {
                 bridge.identity === bridge.originalIdentity && bridge.input.value === bridge.draft &&
                 document.activeElement === bridge.input && bridge.input.selectionStart === 3 &&
                 bridge.input.selectionEnd === 8 && location.href === bridge.originalHref &&
-                pageErrors.length === 0;
+                pageErrors.length === 0 && beforeUnloads === 0;
         };
         bridge.ack = function (message) {
             if (message.sequence !== bridge.acknowledgements.length + 1 ||
@@ -206,12 +219,12 @@ bool Run(std::wstring const& prefix, Result& result, bool probe) {
     for (int sequence = 1; sequence <= 4; ++sequence) {
         const auto before = payloads.size();
         Eval(host, L"(function () { var message = {sequence: ++bridge.sent, text: bridge.text}; "
-             L"setTimeout(function () { window.location.href = " + Quote(prefix) +
+             L"setTimeout(function () { frame.src = " + Quote(prefix) +
              L" + encodeURIComponent(JSON.stringify(message)); }, 0); return 'queued'; })()");
         if (!PumpUntil([&] { return payloads.size() != before || unknownNavigations; },
                        probe && sequence == 1 ? 2000 : 10000)) {
             if (probe && sequence == 1) {
-                result.aboutBlankProbe = L"No NavigationStarting event for about:blank fragment";
+                result.aboutBlankProbe = L"No FrameNavigationStarting event for about:blank fragment";
                 navigation.revoke();
                 completed.revoke();
                 host.Close();
@@ -248,7 +261,7 @@ bool Run(std::wstring const& prefix, Result& result, bool probe) {
     // canceled even though neither can be accepted as a native message.
     for (auto malformed : {L"%E0%A4%A", L"%7Bnot-json%7D"}) {
         const auto before = payloads.size();
-        Eval(host, L"(function () { setTimeout(function () { location.href = " +
+        Eval(host, L"(function () { setTimeout(function () { frame.src = " +
              Quote(prefix + malformed) + L"; }, 0); return 'queued'; })()");
         Require(PumpUntil([&] { return payloads.size() != before || unknownNavigations; }, 10000),
                 "Malformed prefixed navigation was not delivered");
@@ -269,15 +282,17 @@ bool Run(std::wstring const& prefix, Result& result, bool probe) {
     Require(Eval(host, L"String(bridge.acknowledgements.length)") == L"4",
             "Acknowledgement count changed");
     Require(successCount == 1, "A replacement navigation succeeded");
+    Require(topNavigations == 0, "A message navigated the main document");
     result.successfulReplacements = successCount - 1;
     result.passed += 2;
     result.transport = prefix;
-    if (probe) result.aboutBlankProbe = L"NavigationStarting delivered and canceled";
+    if (probe) result.aboutBlankProbe = L"FrameNavigationStarting delivered and canceled";
     std::cout << "NavigationCompleted events: " << completedCount << '\n';
 
     // Never send another message after removing the interception handler: doing
     // so could replace this document. Verify only owned-resource closure here.
     navigation.revoke();
+    topNavigation.revoke();
     completed.revoke();
     host.Close();
     result.resourcesClosed = !host.view && !host.process && !host.window && !host.processHandle;
