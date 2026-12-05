@@ -1875,6 +1875,8 @@ void TrackPanelWebView(void* pageAbi) {
 
     // The page may already be loaded.
     if (IsPreviewPanelUri(webView.Source())) RunScript(webView, CurrentScript());
+    else Wh_Log(L"The panel's page is not loaded: %s",
+                webView.Source() ? webView.Source().AbsoluteUri().c_str() : L"(none)");
 }
 
 void WINAPI ApplyScriptOnPanelThread(PVOID) {
