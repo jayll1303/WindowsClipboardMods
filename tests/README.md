@@ -147,15 +147,20 @@ Enter; tests supply no missing browser click or focus default. Escape keyup is
 consumed even after the editor closes so the document handler cannot collapse
 the panel. Native and DOM composition checks preserve IME handling.
 
-The menu uses wrapped cells within the card and grows only while a custom menu
-is open. Its geometry matrix checks every native cell, its text, both custom
-actions and every editor control for visible hit rectangles at panel widths
+Like Windows, the open menu pushes the content left and leaves its strip with
+the "..." button visible, so the menu can be closed again. The strip width is
+measured from the content's own action column. Cells share the remaining width
+and wrap onto another row only when they would be too narrow to hit; the row
+grows only while a custom menu is open. The geometry matrix checks the "..."
+button, every native cell, its text, both custom actions and every editor
+control for visible hit rectangles at panel widths
 180/327/540, item scales 50/75/100/150/200%, and 2/3/4 native actions. The two
 action case includes Paste as Text and Delete with sync unavailable.
 Every combination also verifies that native separators are hidden rather than
 occupying grid tracks. Four additional icon-only cases cover two/four native
 actions at 100/200% item scale without synthetic native text labels. They check
-that action hit areas fill the card instead of collapsing into a thin top strip.
+that action hit areas fill the card height (per wrapped row) instead of
+collapsing into a thin top strip, and that "..." stays visible.
 
 Preview labels are display metadata only. They mask the row's visual preview;
 they do not encrypt or protect clipboard content from Windows or other

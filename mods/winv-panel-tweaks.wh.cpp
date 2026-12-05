@@ -495,6 +495,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
   // binding, or inherit it from elsewhere. Disable must restore that ownership.
   function restorePreviewActionCount(li) {
     li.classList.remove('winv-preview-menu-open');
+    li.style.removeProperty('--winv-preview-strip');
     var saved = li.__winvPreviewActionCount;
     if (!saved) return;
     if (saved.value) li.style.setProperty('--secondary-view-item-count', saved.value, saved.priority);
@@ -521,11 +522,14 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         '.clipboard-history-items-list .winv-preview-label:before{content:"\\E8EC";font-family:"Segoe Fluent Icons","Segoe MDL2 Assets",sans-serif;font-size:calc(12 * 1px * var(--expanded-view-scale-ratio) * var(--debug-text-scale-factor));color:var(--foreground-secondary-rest-color,inherit);margin-right:calc(6px * var(--expanded-view-scale-ratio))}',
         'body[dir=rtl] .clipboard-history-items-list .winv-preview-label:before{margin-right:0;margin-left:calc(6px * var(--expanded-view-scale-ratio))}',
         '.clipboard-history-items-list .winv-preview-icon{font-family:"Segoe Fluent Icons","Segoe MDL2 Assets",sans-serif}',
-        // The native menu reserves 81 scaled pixels per action and clips its
-        // first actions once that exceeds the card width. Wrap within the card
-        // and let only an open custom menu grow to fit its native/custom cells.
+        // Let an open custom menu grow in height when narrow cells wrap native
+        // text labels.
         '.suggestion-ui-floating .clipboard-history-items-list .clipboard-history-items-list-item.winv-preview-menu-open{height:auto;min-height:calc(78 * 1px * var(--expanded-view-scale-ratio) * var(--debug-text-scale-factor))}',
-        '.suggestion-ui-floating .clipboard-history-items-list .winv-preview-menu-open .clipboard-history-items-list-item-actions-secondary-view{flex:0 0 100%;width:100%;max-width:100%;box-sizing:border-box;display:grid;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);grid-gap:0;align-items:stretch;align-content:stretch}',
+        // Like Windows, the menu takes 81 scaled pixels per action and pushes the
+        // full-width content left. Cap it so the content's strip with the "..."
+        // button stays visible to close the menu. Cells share the rest equally
+        // and wrap onto another row only when they would be too narrow to hit.
+        '.suggestion-ui-floating .clipboard-history-items-list .winv-preview-menu-open .clipboard-history-items-list-item-actions-secondary-view{flex:0 0 var(--secondary-view-width);min-width:0;max-width:calc(100% - var(--winv-preview-strip,calc(32px * var(--expanded-view-scale-ratio))) - calc(16px * var(--expanded-view-scale-ratio)));box-sizing:border-box;display:grid;grid-template-columns:repeat(auto-fit,minmax(calc(40px * var(--expanded-view-scale-ratio)),1fr));grid-gap:0;align-items:stretch;align-content:stretch}',
         '.suggestion-ui-floating .clipboard-history-items-list .winv-preview-menu-open .clipboard-history-items-list-item-actions-secondary-view>.clipboard-history-items-list-item-action{min-width:0;box-sizing:border-box;justify-content:center;margin:0;word-break:break-word}',
         '.suggestion-ui-floating .clipboard-history-items-list .winv-preview-menu-open .clipboard-history-items-list-item-action-icon{flex:0 0 auto}',
         // EdgeHTML ignores word-break:break-word. word-wrap breaks a native text
@@ -538,7 +542,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         // four-pixel rhythm and avoid flex gap, which this EdgeHTML host omits.
         '.clipboard-history-items-list .winv-preview-menu-open{--winv-preview-space:calc(4px * var(--expanded-view-scale-ratio));--winv-preview-gap:calc(2 * var(--winv-preview-space));--winv-preview-pad:calc(3 * var(--winv-preview-space));--winv-preview-radius:calc(4px * var(--expanded-view-scale-ratio));--winv-preview-stroke:1px;--winv-preview-focus:2px;--winv-preview-control-height:calc(32px * var(--expanded-view-scale-ratio) * var(--debug-text-scale-factor));--winv-preview-button-width:calc(72px * var(--expanded-view-scale-ratio));--winv-preview-font:calc(14px * var(--expanded-view-scale-ratio) * var(--debug-text-scale-factor));--winv-preview-label-font:calc(12px * var(--expanded-view-scale-ratio) * var(--debug-text-scale-factor));--winv-preview-line:calc(20px * var(--expanded-view-scale-ratio) * var(--debug-text-scale-factor));--winv-preview-label-line:calc(16px * var(--expanded-view-scale-ratio) * var(--debug-text-scale-factor));--winv-preview-motion:120ms;--winv-preview-foreground:var(--foreground-primary-rest-color,inherit);--winv-preview-surface:var(--history-card-item-content-floating-background,transparent);--winv-preview-field:var(--search-box-background,transparent);--winv-preview-border:var(--input-stroke-color-default,currentColor);--winv-preview-accent:var(--system-accent-color,Highlight);--winv-preview-on-accent:var(--text-on-accent-color,HighlightText)}',
         '.clipboard-history-items-list .clipboard-history-items-list-item.winv-preview-editing{position:relative}',
-        '.suggestion-ui-floating .clipboard-history-items-list .winv-preview-editing .clipboard-history-items-list-item-actions-secondary-view{grid-template-columns:minmax(0,1fr);grid-gap:0;animation:none!important;transform:none!important}',
+        '.suggestion-ui-floating .clipboard-history-items-list .winv-preview-editing .clipboard-history-items-list-item-actions-secondary-view{flex:0 0 100%;width:100%;max-width:100%;grid-template-columns:minmax(0,1fr);grid-gap:0;animation:none!important;transform:none!important}',
         '.suggestion-ui-floating .clipboard-history-items-list .winv-preview-editing .clipboard-history-items-list-item-actions-secondary-view>.clipboard-history-items-list-item-action:not(.winv-preview-edit-cell){display:none}',
         '.suggestion-ui-floating .clipboard-history-items-list .winv-preview-editing .clipboard-history-items-list-item-actions-secondary-view>.winv-preview-edit-cell{grid-column:1 / -1;align-items:stretch;justify-content:flex-start;width:100%;padding:var(--winv-preview-pad);border:0;background:var(--winv-preview-surface);box-shadow:none;cursor:default;animation:none!important;transform:none!important}',
         '.clipboard-history-items-list .winv-preview-editing .winv-preview-edit-cell>.winv-preview-icon{display:none}',
@@ -1147,6 +1151,14 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       var count = String(cellCount);
       if (li.style.getPropertyValue('--secondary-view-item-count') !== count) {
         li.style.setProperty('--secondary-view-item-count', count);
+      }
+      // Width of the content's "..." column (and border), which the open menu
+      // must leave visible so it can be closed again, at whatever item scale.
+      var content = li.querySelector('.clipboard-history-items-list-item-content');
+      var primary = content && content.querySelector('.clipboard-history-items-list-item-actions-primary-view');
+      if (primary && primary.offsetWidth) {
+        var strip = Math.ceil(primary.offsetWidth + content.offsetWidth - content.clientWidth) + 'px';
+        if (li.style.getPropertyValue('--winv-preview-strip') !== strip) li.style.setProperty('--winv-preview-strip', strip);
       }
   }
 
