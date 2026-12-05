@@ -77,11 +77,12 @@ It has to be one that Windows and other programs don't already use (Win+Shift+V
 and Win+Ctrl+V are taken, for example). The button can be turned off too; the
 shortcut keeps working without it.
 
-To label a pinned text item, open its "..." menu and click the tag icon next to
-the native actions, type the label and press Enter. The same icon edits a label
-(the current one is selected, so typing replaces it), and the eraser icon next
-to it removes the label in one click; saving an empty field removes it too.
-Escape, Cancel or a click elsewhere discards the draft. While editing, the form
+To label a pinned text item, open its "..." menu and click the pencil icon next
+to the native actions, type the label and press Enter. The same icon edits a
+label (typing continues after the current one); Clear in the editor,
+or saving an empty field, removes it. Once a row has a label, an eye icon in the
+menu shows the original text instead, and clicking it again brings the label
+back. Escape, Cancel or a click elsewhere discards the draft. While editing, the form
 fills the card and the native actions come back when it closes. A labeled row
 shows a small tag before the label, and long labels end with an ellipsis. The
 label is kept for that specific Windows history item while it remains pinned;
@@ -542,15 +543,22 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         '.suggestion-ui-floating .clipboard-history-items-list .winv-preview-editing .clipboard-history-items-list-item-actions-secondary-view>.winv-preview-edit-cell{grid-column:1 / -1;align-items:stretch;justify-content:flex-start;width:100%;padding:var(--winv-preview-pad);border:0;background:var(--winv-preview-surface);box-shadow:none;cursor:default;animation:none!important;transform:none!important}',
         '.clipboard-history-items-list .winv-preview-editing .winv-preview-edit-cell>.winv-preview-icon{display:none}',
         '.winv-preview-editor{position:relative;z-index:5;box-sizing:border-box;width:100%;min-width:0;padding:0;display:flex;flex-direction:column;background:transparent;color:var(--winv-preview-foreground);font-family:inherit;font-size:var(--winv-preview-font);line-height:var(--winv-preview-line);animation:none!important;transform:none!important}',
-        '.clipboard-history-items-list .winv-preview-editor input.winv-preview-menu-input{box-sizing:border-box;width:100%;height:var(--winv-preview-control-height);min-width:0;min-height:0;flex:0 0 auto;font:inherit;padding:var(--winv-preview-space) var(--winv-preview-gap);margin:0;border:var(--winv-preview-stroke) solid var(--search-box-border,var(--winv-preview-border));border-bottom-width:var(--winv-preview-focus);border-radius:var(--winv-preview-radius);background:var(--winv-preview-field);color:var(--winv-preview-foreground);outline:none;box-shadow:none;white-space:nowrap;word-break:normal;text-align:left;cursor:text}',
-        '.clipboard-history-items-list .winv-preview-editor input.winv-preview-menu-input:focus{border-bottom-color:var(--winv-preview-accent)}',
+        // Windows draws its native textbox over the input's border box with its
+        // own text inset, like the search box. Keep padding and borders on the
+        // field around the input, or native text shifts up and to the left.
+        '.winv-preview-editor .winv-preview-field{display:flex;align-items:stretch;box-sizing:border-box;width:100%;height:var(--winv-preview-control-height);min-width:0;flex:0 0 auto;padding:0 var(--winv-preview-gap);margin:0;border:var(--winv-preview-stroke) solid var(--search-box-border,var(--winv-preview-border));border-bottom-width:var(--winv-preview-focus);border-radius:var(--winv-preview-radius);background:var(--winv-preview-field);cursor:text}',
+        '.winv-preview-editor .winv-preview-field.winv-preview-field-focus{border-bottom-color:var(--winv-preview-accent)}',
+        '.clipboard-history-items-list .winv-preview-editor input.winv-preview-menu-input{box-sizing:border-box;flex:1 1 auto;width:100%;height:100%;min-width:0;min-height:0;font:inherit;padding:0;margin:0;border:0;border-radius:0;background:transparent;color:var(--winv-preview-foreground);outline:none;box-shadow:none;white-space:nowrap;word-break:normal;text-align:left;cursor:text}',
         '.winv-preview-editor input::-ms-input-placeholder{color:var(--search-box-placeholder,inherit)}',
         '.winv-preview-editor input::placeholder{color:var(--search-box-placeholder,inherit)}',
         // EdgeHTML's own clear glyph would empty the HTML field behind the native textbox.
         '.winv-preview-editor input::-ms-clear{display:none}',
         '.clipboard-history-items-list .winv-preview-editor input.winv-preview-menu-input.winv-native-text{color:transparent;caret-color:transparent}',
+        '.clipboard-history-items-list .winv-preview-editor input.winv-preview-menu-input.winv-native-text::selection{color:transparent;background:transparent}',
         '.winv-preview-editor button{box-sizing:border-box;-webkit-appearance:none;appearance:none;flex:0 1 auto;width:var(--winv-preview-button-width);min-height:var(--winv-preview-control-height);max-width:100%;min-width:0;padding:var(--winv-preview-space) var(--winv-preview-gap);margin:var(--winv-preview-space) 0 0 var(--winv-preview-gap);font:inherit;font-size:var(--winv-preview-label-font);line-height:var(--winv-preview-label-line);color:var(--winv-preview-foreground);background:var(--input-button-fill-color-default,transparent);border:var(--winv-preview-stroke) solid var(--winv-preview-border);border-bottom:0;border-radius:var(--winv-preview-radius);box-shadow:0 var(--winv-preview-stroke) 0 var(--input-stroke-color-secondary,var(--winv-preview-border));cursor:pointer;transition:background-color var(--winv-preview-motion),border-color var(--winv-preview-motion)}',
         '.winv-preview-editor button:first-child{margin-left:0}',
+        '.winv-preview-editor .winv-preview-clear{margin-right:auto}',
+        'body[dir=rtl] .winv-preview-editor .winv-preview-clear{margin-left:auto}',
         '.winv-preview-editor button:hover{background:var(--input-button-fill-color-hover,var(--input-button-fill-color-default,transparent))}',
         '.winv-preview-editor button:active{background:var(--input-button-fill-color-pressed,var(--input-button-fill-color-default,transparent))}',
         '.winv-preview-editor button:focus{outline:var(--winv-preview-focus) solid var(--winv-preview-foreground);outline-offset:var(--winv-preview-focus)}',
@@ -563,7 +571,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         'body[dir=rtl] .winv-preview-editor button:first-child{margin-right:0}',
         '@media (prefers-reduced-motion:reduce){.winv-preview-editor button{transition:none}}',
         '.animations-disabled .winv-preview-editor button{transition:none}',
-        '@media (-ms-high-contrast:active){.clipboard-history-items-list .winv-preview-editing .winv-preview-edit-cell{background:Window}.clipboard-history-items-list .winv-preview-editor input.winv-preview-menu-input{background:Window;color:WindowText;border-color:WindowText}.winv-preview-editor button{background:ButtonFace;color:ButtonText;border-color:ButtonText}.winv-preview-editor .winv-preview-save{background:Highlight;color:HighlightText}.winv-preview-editor button:focus{outline-color:Highlight}}',
+        '@media (-ms-high-contrast:active){.clipboard-history-items-list .winv-preview-editing .winv-preview-edit-cell{background:Window}.winv-preview-editor .winv-preview-field{background:Window;border-color:WindowText}.clipboard-history-items-list .winv-preview-editor input.winv-preview-menu-input{background:Window;color:WindowText}.winv-preview-editor button{background:ButtonFace;color:ButtonText;border-color:ButtonText}.winv-preview-editor .winv-preview-save{background:Highlight;color:HighlightText}.winv-preview-editor button:focus{outline-color:Highlight}}',
         // "Clear all" keeps pinned items, so in the pinned view it would seem to
         // do nothing while it erases everything else.
         '.winv-pinned-mode > .category-header-action:not(.winv-pinned-action){display:none!important}',
@@ -637,6 +645,9 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
   // Neither clipboard text nor a text-derived identifier is ever stored.
   var previewStoragePrefix = 'winv-panel-tweaks.preview.';
   S.previewLabels = S.previewLabels || Object.create(null);
+  // Rows whose label is temporarily set aside to show the original text.
+  S.previewRevealed = S.previewRevealed || Object.create(null);
+  function isPreviewRevealed(id) { return !!S.previewRevealed[previewCacheKey(id)]; }
   function previewCacheKey(id) { return 'id:' + id; }
   function previewStorageKey(id) { return previewStoragePrefix + encodeURIComponent(id); }
   function getPreviewLabel(id) {
@@ -654,6 +665,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
   }
   function setPreviewLabel(id, label) {
     var cacheKey = previewCacheKey(id);
+    delete S.previewRevealed[cacheKey];
     if (label) {
       S.previewLabels[cacheKey] = label;
       try { window.localStorage.setItem(previewStorageKey(id), label); }
@@ -713,6 +725,12 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     Object.keys(removed).forEach(function (id) { setPreviewLabel(id, ''); });
     if (S.previewEditor && !ids[previewCacheKey(S.previewEditor.id)]) S.previewEditor.close();
   }
+  function showPreviewDisplay(li, id) {
+    var label = getPreviewLabel(id);
+    if (label && !isPreviewRevealed(id)) updatePreviewDisplay(li, label);
+    else clearPreviewDisplay(li);
+  }
+
   function clearPreviewDisplay(li) {
     if (!li) return;
     li.classList.remove('winv-has-preview-label');
@@ -811,6 +829,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     var palette = previewInputPalette(editor), restoreNativeColors = null;
     function paintColors() {
       input.style.backgroundColor = previewColorCss(palette.background);
+      if (input.parentNode && input.parentNode.classList.contains('winv-preview-field')) input.parentNode.style.backgroundColor = input.style.backgroundColor;
       input.style.color = input.classList.contains('winv-native-text') ? 'transparent' : previewColorCss(palette.foreground);
     }
     paintColors();
@@ -925,7 +944,13 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         return call('startDelegationAsync', [target, 7]);
       }).then(function () {
         if (!closed && owns() && ko.isObservable(d.shouldHtmlDelegationTargetHideText)) {
-          function hideText(hide) { input.classList.toggle('winv-native-text', !!hide); paintColors(); }
+          function hideText(hide) {
+            input.classList.toggle('winv-native-text', !!hide); paintColors();
+            // The native textbox does not receive the HTML selection, and EdgeHTML
+            // paints selected text even when it is transparent. Collapse it so
+            // only the native text shows and typing continues after the label.
+            if (hide) { try { input.setSelectionRange(input.value.length, input.value.length); } catch (e) {} }
+          }
           hideText(d.shouldHtmlDelegationTargetHideText());
           subs.push(d.shouldHtmlDelegationTargetHideText.subscribe(hideText));
         }
@@ -1026,17 +1051,28 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     var save = button('Save', function () {
       var label = input.value.replace(/^\s+|\s+$/g, '');
       setPreviewLabel(id, label);
-      if (label) updatePreviewDisplay(li, label);
-      else clearPreviewDisplay(li);
+      showPreviewDisplay(li, id);
       closePreviewEditor(li);
       refreshPreviewMenu(li, id, label || null);
     }, 'winv-preview-save');
+    var clear = currentLabel ? button('Clear', function () {
+      setPreviewLabel(id, '');
+      clearPreviewDisplay(li);
+      closePreviewEditor(li);
+      refreshPreviewMenu(li, id, null);
+    }, 'winv-preview-clear') : null;
     var cancel = button('Cancel', function () { closePreviewEditor(li); }, 'winv-preview-cancel');
     S.previewEditorSerial = (S.previewEditorSerial || 0) + 1;
     input.id = 'winv-preview-editor-input-' + S.previewEditorSerial;
+    if (clear) buttons.appendChild(clear);
     buttons.appendChild(save);
     buttons.appendChild(cancel);
-    editor.appendChild(input);
+    var field = document.createElement('div');
+    field.className = 'winv-preview-field';
+    field.appendChild(input);
+    input.addEventListener('focus', function () { field.classList.add('winv-preview-field-focus'); });
+    input.addEventListener('blur', function () { field.classList.remove('winv-preview-field-focus'); });
+    editor.appendChild(field);
     editor.appendChild(buttons);
     // Only the Set/Edit cell opens the full-width form. Opening the native menu
     // does not create or focus a textbox, or request native text delegation.
@@ -1118,11 +1154,12 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     var secondary = li.querySelector('.clipboard-history-items-list-item-actions-secondary-view');
     var existing = secondary && secondary.querySelector('.winv-preview-menu-actions');
     var currentLabel = label || '';
+    var menuKey = currentLabel + (label && isPreviewRevealed(id) ? '|revealed' : '');
     if (!secondary) {
       restorePreviewActionCount(li);
       return;
     }
-    if (existing && (existing.__winvPreviewLabel === currentLabel ||
+    if (existing && (existing.__winvPreviewLabel === menuKey ||
         S.previewEditor && S.previewEditor.group === existing)) {
       updatePreviewActionCount(li, secondary, true);
       return;
@@ -1159,14 +1196,26 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       });
       return c;
     }
-    var group = cell('\uE8EC', label ? 'Edit preview label' : 'Set preview label', 'winv-preview-edit-cell', function () {
+    var group = cell('\uE70F', label ? 'Edit preview label' : 'Set preview label', 'winv-preview-edit-cell', function () {
       openPreviewEditor(li, id, getPreviewLabel(id), group);
     });
-    group.__winvPreviewLabel = currentLabel;
+    group.__winvPreviewLabel = menuKey;
     secondary.appendChild(group);
-    if (label) secondary.appendChild(cell('\uE75C', 'Remove preview label', 'winv-preview-clear-cell', function () {
-      setPreviewLabel(id, ''); clearPreviewDisplay(li); refreshPreviewMenu(li, id, null);
-    }));
+    if (label) {
+      var revealed = isPreviewRevealed(id);
+      secondary.appendChild(cell(revealed ? '\uED1A' : '\uE890', revealed ? 'Show preview label' : 'Show original text',
+        'winv-preview-reveal-cell', function () {
+          var key = previewCacheKey(id);
+          if (revealed) delete S.previewRevealed[key]; else S.previewRevealed[key] = true;
+          showPreviewDisplay(li, id);
+          refreshPreviewMenu(li, id, label);
+          // Close the menu like a native action, so the row shows the result.
+          var item = ko.dataFor(li);
+          if (item && typeof item.hideSecondaryViewAsync === 'function') {
+            try { Promise.resolve(item.hideSecondaryViewAsync()).catch(function () {}); } catch (e) {}
+          }
+        }));
+    }
     updatePreviewActionCount(li, secondary, true);
   }
 
@@ -1204,10 +1253,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         restorePreviewActionCount(li);
         return;
       }
-      var label = getPreviewLabel(id);
-      if (label) updatePreviewDisplay(li, label);
-      else clearPreviewDisplay(li);
-      refreshPreviewMenu(li, id, label);
+      showPreviewDisplay(li, id);
+      refreshPreviewMenu(li, id, getPreviewLabel(id));
     });
   }
 
