@@ -30,23 +30,27 @@ window.runPreviewTests = function () {
     return labels;
   }
   function script(settings) {
-    settings = Object.assign({}, settings, { labels: activeFixture && settings.pinnedView ? nativeLabels(activeFixture.storage) : {} });
+    // Native adds labels and the bridge token only on the known panel page.
+    settings = Object.assign({}, settings);
+    if (activeFixture && settings.pinnedView && !settings.foreignPage) {
+      settings.labels = nativeLabels(activeFixture.storage); settings.labelToken = 'test-token';
+    }
+    delete settings.foreignPage;
     return window.eval(scalingAssets.script.replace('%CONFIG%', JSON.stringify(settings)));
   }
   // Called by the C++ host after a real, canceled FrameNavigationStarting event.
   // Only the Windhawk value store is synthetic; transport remains EdgeHTML.
   window.__winvTestPreviewStoreMessage = function (payload) {
     var request = JSON.parse(payload), f = activeFixture;
-    if (!f) return;
+    if (!f || request.token !== 'test-token') return;
     f.storeMessages = f.storeMessages || []; f.storeMessages.push(request);
     if (f.dropStore) return;
     if (f.holdStoreOp === request.op) { f.heldStore = f.heldStore || []; f.heldStore.push(payload); return; }
     var ok = !f.failStore;
-    if (ok && (request.op === 'set' || request.op === 'import')) {
+    if (ok && request.op === 'set') {
       var key = storageKey(request.id);
-      if (request.label) {
-        if (request.op !== 'import' || f.storage.getItem(key) === null) f.storage.setItem(key, request.label);
-      } else f.storage.removeItem(key);
+      if (request.label) f.storage.setItem(key, request.label);
+      else f.storage.removeItem(key);
     } else if (ok && request.op === 'clear') {
       Object.keys(f.storage.values).forEach(function (key) {
         if (key.indexOf('winv-panel-tweaks.preview.') === 0) f.storage.removeItem(key);
@@ -54,7 +58,7 @@ window.runPreviewTests = function () {
     }
     if (window.__winvPanelTweaks && window.__winvPanelTweaks.previewStoreResult) {
       window.__winvPanelTweaks.previewStoreResult({ request: request.request, session: request.session, ok: ok,
-        label: f.storage.getItem(storageKey(request.id)), labels: nativeLabels(f.storage) });
+        labels: nativeLabels(f.storage) });
     }
   };
   function memoryStorage() {
@@ -760,10 +764,14 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('production origin guard rejects a foreign page before exposing saved labels', function (f) {
-    f.storage.setItem(storageKey('private-label'), 'Synthetic secret label');
-    assert(script(Object.assign({}, config, { requirePanelOrigin: true })) === 'unsupported', 'foreign origin installed a production snapshot');
-    assert(!window.__winvPanelTweaks, 'foreign origin received the configuration or labels');
+  test('without native label config, labels are off and the other tweaks still install', function (f) {
+    var entry = f.add('foreign-page');
+    assert(script(Object.assign({}, config, { foreignPage: true })) === 'installed', 'other tweaks did not install');
+    return settle().then(function () { return openMenu(entry); }).then(function () {
+      assert(window.__winvPanelTweaks && window.__winvPanelTweaks.pinnedPass, 'pinned view was not installed');
+      assert(!editCell(entry) && !label(entry), 'labels appeared without native label config');
+      assert(!(f.storeMessages || []).length && !document.querySelector('.winv-preview-store-frame'), 'page sent label messages without a token');
+    });
   });
 
   test('saving a pending value again waits for its native acknowledgement', function (f) {
@@ -781,24 +789,6 @@ window.runPreviewTests = function () {
       assert(entry.row.querySelector('input') && entry.row.querySelector('[role=alert]').textContent && f.storage.length === 0, 'rejected shared write looked successful');
       f.failStore = false; entry.row.querySelector('.winv-preview-save').click(); return settle();
     }).then(function () { assert(!entry.row.querySelector('input') && label(entry) === 'Pending label', 'pending save could not be retried'); });
-  });
-
-  ['unpin', 'delete'].forEach(function (action) {
-    test(action + ' during a pending legacy import persists the final deletion', function (f) {
-      var entry = f.add('pending-import-' + action), legacy = window.localStorage;
-      legacy.setItem(storageKey(entry.item.id), 'Old imported label'); f.holdStoreOp = 'import';
-      return install().then(function () {
-        assert(f.heldStore && f.heldStore.length === 1, 'legacy import did not wait for native acknowledgement');
-        if (action === 'unpin') entry.item.isPinned(false);
-        else { f.list.items.remove(entry.item); ko.removeNode(entry.row); }
-        return settle();
-      }).then(function () {
-        assert(legacy.getItem(storageKey(entry.item.id)) === 'Old imported label', 'legacy copy was removed before final state persisted');
-        f.holdStoreOp = null; window.__winvTestPreviewStoreMessage(f.heldStore.shift()); return settle().then(settle);
-      }).then(function () {
-        assert(f.storage.length === 0 && legacy.length === 0 && !window.__winvPanelTweaks.previewLabels['id:' + entry.item.id], 'pending import resurrected deleted metadata');
-      });
-    });
   });
 
   test('disable stops queued writes before the transport handler can be detached', function (f) {
@@ -851,48 +841,6 @@ window.runPreviewTests = function () {
       window.__winvPanelTweaks.previewStoreResult({ session: request.session, request: request.request, ok: true });
       return settle();
     }).then(function () { assert(!entry.row.querySelector('input') && label(entry) === 'Current draft', 'matching acknowledgement did not finish'); });
-  });
-
-  test('legacy labels migrate to native storage before old keys are removed', function (f) {
-    var entry = f.add('legacy/id'), legacy = window.localStorage;
-    legacy.setItem(storageKey(entry.item.id), 'Migrated label'); legacy.setItem('unrelated-setting', 'preserve');
-    legacy.setItem = function () { throw new Error('New localStorage writes are forbidden'); };
-    return install().then(settle).then(function () {
-      assert(f.storage.getItem(storageKey(entry.item.id)) === 'Migrated label' && label(entry) === 'Migrated label', 'legacy label did not reach native storage');
-      assert(legacy.getItem(storageKey(entry.item.id)) === null && legacy.getItem('unrelated-setting') === 'preserve', 'migration left its key or removed unrelated data');
-      return save(entry, 'Native-only edit');
-    }).then(function () { assert(f.storage.getItem(storageKey(entry.item.id)) === 'Native-only edit' && legacy.length === 1, 'editing used legacy storage'); });
-  });
-
-  test('migration preserves a newer native label', function (f) {
-    var entry = f.add('legacy-conflict'), legacy = window.localStorage;
-    f.storage.setItem(storageKey(entry.item.id), 'New native label');
-    legacy.setItem(storageKey(entry.item.id), 'Old legacy label');
-    return install().then(settle).then(function () {
-      assert(label(entry) === 'New native label' && f.storage.getItem(storageKey(entry.item.id)) === 'New native label', 'migration overwrote a newer native label');
-      assert(legacy.length === 0, 'acknowledged legacy duplicate remained on disk');
-    });
-  });
-
-  test('failed native handshake leaves legacy labels available for a later retry', function (f) {
-    var entry = f.add('legacy-failure'), legacy = window.localStorage;
-    legacy.setItem(storageKey(entry.item.id), 'Not migrated yet'); f.failStore = true;
-    return install().then(function () {
-      assert(legacy.getItem(storageKey(entry.item.id)) === 'Not migrated yet' && f.storage.length === 0, 'failed migration erased the only label');
-      f.failStore = false; return install();
-    }).then(settle).then(function () {
-      assert(label(entry) === 'Not migrated yet' && legacy.length === 0, 'migration retry failed');
-    });
-  });
-
-  test('authoritative empty history cannot be undone by queued migration', function (f) {
-    var legacy = window.localStorage;
-    legacy.setItem(storageKey('old-empty-item'), 'Old label');
-    f.owner.updateViewListBinding(7, {}, [{ items: [], status: 2 }], [], {});
-    return install().then(settle).then(function () {
-      assert(f.storage.length === 0 && legacy.length === 0 && Object.keys(window.__winvPanelTweaks.previewLabels).length === 0,
-        'migration restored metadata after authoritative empty history');
-    });
   });
 
   test('unpinned rows without labels cause no repeated native writes', function (f) {

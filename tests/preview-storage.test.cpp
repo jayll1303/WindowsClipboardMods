@@ -167,6 +167,7 @@ void CheckUnrelated(Values const& unrelated) {
 wj::JsonObject Request(std::wstring_view op = L"hello", int serial = 1,
                        std::wstring_view session = L"test-session") {
     wj::JsonObject request;
+    request.Insert(L"token", wj::JsonValue::CreateStringValue(L"test-token"));
     request.Insert(L"session", wj::JsonValue::CreateStringValue(session));
     request.Insert(L"request", wj::JsonValue::CreateNumberValue(serial));
     request.Insert(L"op", wj::JsonValue::CreateStringValue(op));
@@ -228,6 +229,7 @@ std::vector<Result> results;
 void Reset() {
     storage = {};
     g_previewStoragePrefix = L"test-user.";
+    g_previewToken = L"test-token";
 }
 
 void Test(std::string name, std::function<void()> const& body) {
@@ -477,18 +479,6 @@ void ValidationTests() {
         Check(parsed.GetNamedString(L"key\"\\\u2028\u2029") == text,
               "Escaping changed the JSON key or value");
     });
-    Test("importOnly fills missing IDs without overwriting newer native labels", [] {
-        Seed(0, L"native", L"newer");
-        Check(WritePreviewLabel(L"native", L"legacy", true), "Existing-label import failed");
-        Check(WritePreviewLabel(L"legacy", L"imported", true), "Missing-label import failed");
-        Check(WritePreviewLabel(L"legacy", L"stale retry", true), "Repeated import failed");
-        CheckLabels({{L"native", L"newer"}, {L"legacy", L"imported"}});
-    });
-    Test("empty import cannot remove a newer native label", [] {
-        Seed(0, L"native", L"newer");
-        Check(WritePreviewLabel(L"native", L"", true), "Empty import did not complete as a no-op");
-        CheckLabels({{L"native", L"newer"}});
-    });
 }
 
 void MessageTests() {
@@ -547,30 +537,23 @@ void MessageTests() {
         Check(labels.Size() == 1 && labels.GetNamedString(L"special\"\\\u2028") == L"\u7b7e\u540d\u2029",
               "Hello did not return the persisted labels");
     });
-    Test("set import delete and clear messages acknowledge persisted results", [] {
+    Test("set delete and clear messages acknowledge persisted results", [] {
         auto unrelated = SeedUnrelated();
         auto request = Request(L"set", 2);
         WithLabel(request, L"id", L"native");
-        Check(Reply(request, true).GetNamedString(L"label") == L"native",
-              "Save reply did not return the committed label");
+        Reply(request, true);
         CheckLabels({{L"id", L"native"}});
         request = Request(L"set", 3);
         WithLabel(request, L"id", L"native edit");
-        Check(Reply(request, true).GetNamedString(L"label") == L"native edit",
-              "Edit reply did not return the new committed label");
-        request = Request(L"import", 4);
-        WithLabel(request, L"id", L"legacy");
-        Check(Reply(request, true).GetNamedString(L"label") == L"native edit",
-              "Import conflict reply returned a stale label instead of native metadata");
+        Reply(request, true);
         CheckLabels({{L"id", L"native edit"}});
-        WithLabel(request, L"imported", L"legacy");
-        Check(Reply(request, true).GetNamedString(L"label") == L"legacy",
-              "Import reply did not return the imported committed label");
+        request = Request(L"set", 4);
+        WithLabel(request, L"other", L"second");
+        Reply(request, true);
         request = Request(L"set", 5);
         WithLabel(request, L"id", L"");
-        Check(Reply(request, true).GetNamedString(L"label").empty(),
-              "Deletion reply still returned a saved label");
-        CheckLabels({{L"imported", L"legacy"}});
+        Reply(request, true);
+        CheckLabels({{L"other", L"second"}});
         Reply(Request(L"clear", 6), true);
         CheckLabels({});
         CheckUnrelated(unrelated);
@@ -612,8 +595,20 @@ void MessageTests() {
     Test("unknown operation is ignored without touching storage", [] {
         Seed(0, L"keep", L"safe");
         Ignored(Message(Request(L"unknown")));
+        Ignored(Message(Request(L"import")));
     });
-    for (auto field : {L"session", L"request", L"op", L"id", L"label"}) {
+    Test("message with another token is ignored", [] {
+        Seed(0, L"keep", L"safe");
+        auto request = Request(L"clear");
+        request.Insert(L"token", wj::JsonValue::CreateStringValue(L"other-token"));
+        Ignored(Message(request));
+    });
+    Test("messages are ignored before a script was injected", [] {
+        Seed(0, L"keep", L"safe");
+        g_previewToken.clear();
+        Ignored(Message(Request(L"clear")));
+    });
+    for (auto field : {L"token", L"session", L"request", L"op", L"id", L"label"}) {
         Test("missing required message field ignored " + winrt::to_string(field), [field] {
             auto request = Request(L"set");
             WithLabel(request, L"id", L"label");
