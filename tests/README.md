@@ -42,8 +42,8 @@ Preview persistence uses the production native `Wh_*Value` path, tested with
 in-memory Windhawk API replacements in `preview-storage.test.cpp`. Values are
 namespaced by Windows user SID; history IDs are stored inside bounded records,
 never used as value names. Native tests exercise reload, account isolation,
-capacity, deletion, failure/retry, input validation, JSON escaping, and migration
-without overwriting a newer native label.
+capacity, deletion, failure/retry, input validation, JSON escaping, and the
+per-injection bridge token: a message without the current token is ignored.
 
 The page sends messages by navigating a hidden iframe to `about:blank#...`;
 the tracked WebView cancels it in `FrameNavigationStarting`. The panel's own
@@ -56,11 +56,10 @@ messages, malformed-message cancellation, no main-document navigation or
 `beforeunload`, and preservation of the document, draft, selection and focus.
 No label is put in a network URL.
 
-New regression cases cover failed Save/Clear with successful retry, migration
-of old mod-prefixed `localStorage` keys only after native acknowledgement,
-preservation of unrelated keys/newer native labels, failed migration retry,
-empty-history cleanup during migration, missing/stale acknowledgements, and avoiding repeated writes for
-unlabeled rows. Production never writes new labels to `localStorage`.
+New regression cases cover failed Save/Clear with successful retry,
+missing/stale acknowledgements, avoiding repeated writes for unlabeled rows, and
+a page without native label config: labels stay off and send nothing, while the
+other tweaks still install. The page never reads or writes `localStorage`.
 
 The installed `ClipboardHistoryDataSource.fetchAsync` reports
 `ClipboardHistoryEmpty=2` after an empty native fetch. Its
@@ -205,7 +204,7 @@ the native operation on the original history item.
 - Ten additional render tests check the native baseline, repeat installs,
   live changes to either setting, width-only changes, newly rendered rows,
   resetting to 100%, and disabling the mod.
-- 133 defined asynchronous preview scenarios retain the original 19 label,
+- 127 defined asynchronous preview scenarios retain the original 19 label,
   persistence, cleanup and failure-handling cases; add 16 native delegation,
   keyboard, composition and teardown cases; cover 45 menu/editor geometry
   combinations; add nine native rectangle/replacement regressions; and add 12
@@ -214,8 +213,8 @@ the native operation on the original history item.
   plus four icon-only menu layout regressions, four menu-cell/native-focus
   regressions, four full-width editor/theme cases, and three set/edit/remove
   flow cases (single-painted Edit text, empty Save, show original), plus Clear in the
-  editor by click and by keyboard, fourteen native persistence/migration
-  regression scenarios, and one bulk empty-and-refill of the same items array
+  editor by click and by keyboard, native persistence regression
+  scenarios, one labels-off case for an unknown page, and one bulk empty-and-refill of the same items array
   that must keep labels.
 - Assertions measure card dimensions, rendered glyphs, line spacing and action
   button height. They also check that item scaling leaves card width, the
