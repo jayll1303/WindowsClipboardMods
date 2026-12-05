@@ -78,7 +78,7 @@ int wmain(int argc, wchar_t** argv) {
         host.view = Await(host.process.CreateWebViewControlAsync(
             reinterpret_cast<int64_t>(host.window), {0, 0, 1080, 850}));
 
-        auto storageBridge = host.view.NavigationStarting(winrt::auto_revoke,
+        auto storageBridge = host.view.FrameNavigationStarting(winrt::auto_revoke,
             [&](auto const& sender, auto const& args) {
                 if (!args.Uri()) return;
                 auto absolute = args.Uri().AbsoluteUri();

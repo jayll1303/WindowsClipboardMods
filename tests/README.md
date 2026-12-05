@@ -45,13 +45,16 @@ never used as value names. Native tests exercise reload, account isolation,
 capacity, deletion, failure/retry, input validation, JSON escaping, and migration
 without overwriting a newer native label.
 
-The page sends messages through `about:blank` navigations that the tracked
-WebView cancels before navigation. This avoids the HTTPS manifest permissions
-required by `ScriptNotify`. The main fixture uses real EdgeHTML navigation and
-acknowledgement delivery with a synthetic value store. The separate
-`preview-bridge.test.cpp` checks Unicode round trips, repeated messages,
-malformed-message cancellation, and preservation of the document, draft,
-selection and focus. No label is put in a network URL.
+The page sends messages by navigating a hidden iframe to `about:blank#...`;
+the tracked WebView cancels it in `FrameNavigationStarting`. The panel's own
+document never navigates: a top-level navigation blanked the live panel, which
+the synthetic host did not reproduce. This also avoids the HTTPS manifest
+permissions required by `ScriptNotify`. The main fixture uses real EdgeHTML
+frame navigation and acknowledgement delivery with a synthetic value store. The
+separate `preview-bridge.test.cpp` checks Unicode round trips, repeated
+messages, malformed-message cancellation, no main-document navigation or
+`beforeunload`, and preservation of the document, draft, selection and focus.
+No label is put in a network URL.
 
 New regression cases cover failed Save/Clear with successful retry, migration
 of old mod-prefixed `localStorage` keys only after native acknowledgement,

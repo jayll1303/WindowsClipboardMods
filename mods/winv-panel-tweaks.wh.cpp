@@ -697,9 +697,10 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       var timer = setTimeout(function () { delete storeRequests[serial]; resolve({ ok: false }); }, 2000);
       storeRequests[serial] = function (reply) { clearTimeout(timer); resolve(reply); };
       try {
-        // This navigation is canceled by the tracked WebView before it starts.
-        // The fragment carries the payload; no label is sent over the network.
-        window.location.href = 'about:blank#winv-panel-tweaks.preview:' + encodeURIComponent(JSON.stringify({
+        // A hidden frame carries the message, so the panel's own document never
+        // starts a navigation. The tracked WebView cancels the frame navigation;
+        // the fragment carries the payload, and nothing goes over the network.
+        storeFrame().src = 'about:blank#winv-panel-tweaks.preview:' + encodeURIComponent(JSON.stringify({
           session: storeSession, request: serial, op: op, id: id || '', label: label || ''
         }));
       } catch (e) {
@@ -714,8 +715,22 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     var finish = storeRequests[reply.request]; delete storeRequests[reply.request]; finish(reply);
   };
   var receiveStoreResult = S.previewStoreResult;
+  function storeFrame() {
+    if (!S.previewStoreFrame || !document.documentElement.contains(S.previewStoreFrame)) {
+      var frame = document.createElement('iframe');
+      frame.className = 'winv-preview-store-frame';
+      frame.setAttribute('aria-hidden', 'true');
+      frame.tabIndex = -1;
+      frame.style.display = 'none';
+      (document.body || document.documentElement).appendChild(frame);
+      S.previewStoreFrame = frame;
+    }
+    return S.previewStoreFrame;
+  }
   function stopPreviewStore() {
     storeDisposed = true;
+    if (S.previewStoreFrame && S.previewStoreFrame.parentNode) S.previewStoreFrame.parentNode.removeChild(S.previewStoreFrame);
+    S.previewStoreFrame = null;
     Object.keys(storeRequests).forEach(function (serial) { storeRequests[serial]({ ok: false }); });
     storeRequests = Object.create(null);
     if (S.previewStoreResult === receiveStoreResult) delete S.previewStoreResult;
@@ -1827,8 +1842,9 @@ void TrackPanelWebView(void* pageAbi) {
     }
 
     // ScriptNotify is permission-gated for the panel's HTTPS document. A
-    // canceled about:blank navigation needs no manifest changes or network I/O.
-    g_previewNavigationToken = webView.NavigationStarting(
+    // canceled about:blank navigation in a hidden frame needs no manifest
+    // changes or network I/O, and never navigates the panel's own document.
+    g_previewNavigationToken = webView.FrameNavigationStarting(
         [](wuxc::WebView const& sender,
            wuxc::WebViewNavigationStartingEventArgs const& args) {
             if (!args.Uri()) return;
@@ -1895,7 +1911,7 @@ void WINAPI ReleaseWebViewOnPanelThread(PVOID param) {
 
 void WINAPI RevokePreviewBridgeOnPanelThread(PVOID) {
     if (auto webView = g_webView.get()) {
-        try { webView.NavigationStarting(g_previewNavigationToken); }
+        try { webView.FrameNavigationStarting(g_previewNavigationToken); }
         catch (...) { Wh_Log(L"Preview bridge revoke error %08X", winrt::to_hresult()); }
     }
     g_webView = nullptr;
