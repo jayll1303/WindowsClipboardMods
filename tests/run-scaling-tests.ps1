@@ -23,7 +23,7 @@ $settingsExe = Join-Path $artifacts 'scaling-settings.exe'
 $settingsResults = Join-Path $artifacts 'settings-results.json'
 & $Compiler @compilerFlags `
     -I $artifacts (Join-Path $PSScriptRoot 'scaling-settings.test.cpp') -o $settingsExe `
-    -lole32 -loleaut32 -lruntimeobject -lshcore -lshell32
+    -lole32 -loleaut32 -lruntimeobject -lshcore -lshell32 -ladvapi32
 if ($LASTEXITCODE -ne 0) { throw "Native settings test compilation failed ($LASTEXITCODE)" }
 & $settingsExe $settingsResults
 if ($LASTEXITCODE -ne 0) { throw "Native settings tests failed ($LASTEXITCODE). Artifacts: $artifacts" }
@@ -32,6 +32,22 @@ foreach ($case in $native.configs) {
     $case.config = [regex]::Replace($case.config, '([,{])(\w+):', '$1"$2":') | ConvertFrom-Json
 }
 Write-Output "Native settings: $($native.passed) passed"
+
+# Native label storage (fake Windhawk values) and the about:blank bridge.
+$storageExe = Join-Path $artifacts 'preview-storage.exe'
+& $Compiler @compilerFlags `
+    -I $artifacts (Join-Path $PSScriptRoot 'preview-storage.test.cpp') -o $storageExe `
+    -lole32 -loleaut32 -lruntimeobject -lshcore -lshell32 -ladvapi32
+if ($LASTEXITCODE -ne 0) { throw "Native preview storage test compilation failed ($LASTEXITCODE)" }
+& $storageExe (Join-Path $artifacts 'preview-storage-results.json') | Select-Object -Last 1
+if ($LASTEXITCODE -ne 0) { throw "Native preview storage tests failed ($LASTEXITCODE). Artifacts: $artifacts" }
+$bridgeExe = Join-Path $artifacts 'preview-bridge.exe'
+& $Compiler @compilerFlags -municode `
+    (Join-Path $PSScriptRoot 'preview-bridge.test.cpp') -o $bridgeExe -lole32 -loleaut32 -lruntimeobject -luser32
+if ($LASTEXITCODE -ne 0) { throw "Preview bridge test compilation failed ($LASTEXITCODE)" }
+$bridge = & $bridgeExe (Join-Path $artifacts 'preview-bridge-results.json') | Select-Object -Last 1 | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0) { throw "Preview bridge tests failed ($LASTEXITCODE): $($bridge.error). Artifacts: $artifacts" }
+Write-Output "Preview bridge: $($bridge.passed) passed, $($bridge.failed) failed"
 
 # Read Microsoft's assets at test time; do not vendor Windows package contents.
 Add-Type -AssemblyName System.IO.Compression.FileSystem

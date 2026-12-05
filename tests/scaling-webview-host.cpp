@@ -78,6 +78,18 @@ int wmain(int argc, wchar_t** argv) {
         host.view = Await(host.process.CreateWebViewControlAsync(
             reinterpret_cast<int64_t>(host.window), {0, 0, 1080, 850}));
 
+        auto storageBridge = host.view.NavigationStarting(winrt::auto_revoke,
+            [&](auto const& sender, auto const& args) {
+                if (!args.Uri()) return;
+                auto absolute = args.Uri().AbsoluteUri();
+                std::wstring_view uri(absolute);
+                constexpr std::wstring_view prefix = L"about:blank#winv-panel-tweaks.preview:";
+                if (!uri.starts_with(prefix)) return;
+                args.Cancel(true);
+                auto payload = wf::Uri::UnescapeComponent(uri.substr(prefix.size()));
+                sender.InvokeScriptAsync(L"__winvTestPreviewStoreMessage", {payload});
+            });
+
         std::ifstream input(std::filesystem::path(argv[1]), std::ios::binary);
         if (!input) throw std::runtime_error("Cannot open HTML fixture");
         const std::string html((std::istreambuf_iterator<char>(input)), {});
