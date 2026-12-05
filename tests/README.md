@@ -21,9 +21,11 @@ It never accesses clipboard content, installs hooks, or changes Windhawk state.
 
 The same synthetic WebView run also executes `tests/preview.test.js`. It checks
 that a pinned row's action menu keeps the native actions and adds icon cells:
-one that sets or edits a label (opening a full-width editor with the saved
-label selected) and, once a label exists, one that removes it in one click;
-that saving an empty field also removes the label; that a shown label carries
+one that sets or edits a label (opening a full-width editor that shows the saved
+label once, with no HTML selection painted under Windows' native text) and, once a label exists, one that swaps between the label and
+the original text and closes the menu; that Clear in the editor, or saving an
+empty field, removes the label; that the input has no padding or border of its
+own, so Windows' native textbox draws its text where the HTML text would be; that a shown label carries
 a tag marker and is clamped to the native three-line text box;
 that duplicate text remains independent by Windows history-item ID; that only
 pinned text preview rows get the cells; that unpinning or removing an item clears its
@@ -171,7 +173,7 @@ the native operation on the original history item.
 - Ten additional render tests check the native baseline, repeat installs,
   live changes to either setting, width-only changes, newly rendered rows,
   resetting to 100%, and disabling the mod.
-- 116 defined asynchronous preview scenarios retain the original 19 label,
+- 118 defined asynchronous preview scenarios retain the original 19 label,
   persistence, cleanup and failure-handling cases; add 16 native delegation,
   keyboard, composition and teardown cases; cover 45 menu/editor geometry
   combinations; add nine native rectangle/replacement regressions; and add 12
@@ -179,7 +181,8 @@ the native operation on the original history item.
   five partial snapshots, two initialization paths and four final outcomes),
   plus four icon-only menu layout regressions, four menu-cell/native-focus
   regressions, four full-width editor/theme cases, and three set/edit/remove
-  flow cases (one-click Remove, preselected Edit, empty Save).
+  flow cases (single-painted Edit text, empty Save, show original), plus Clear in the
+  editor by click and by keyboard.
 - Assertions measure card dimensions, rendered glyphs, line spacing and action
   button height. They also check that item scaling leaves card width, the
   header and emoji unchanged. Text is synthetic.

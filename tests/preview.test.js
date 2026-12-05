@@ -235,7 +235,8 @@ window.runPreviewTests = function () {
         previewType: ko.observable(kind === 'image' ? 3 : kind === 'none' ? 1 : 2),
         secondaryShown: ko.observable(false), nativeCount: ko.observable(2), nativeTextLabels: ko.observable(true), selected: 0,
         nativeActions: ko.observableArray(['Paste as Text', 'Delete']), nativeActionsClicked: 0,
-        handleSelectionAsync: function () { this.selected++; }
+        handleSelectionAsync: function () { this.selected++; },
+        hideSecondaryViewAsync: function () { this.hidden++; this.secondaryShown(false); return Promise.resolve(); }, hidden: 0
       });
       var li = document.createElement('li');
       li.className = 'expanded-view-list-item clipboard-history-items-list-item';
@@ -340,7 +341,10 @@ window.runPreviewTests = function () {
   function install() { assert(script(config) === 'installed', 'preview script did not install'); return settle(); }
   function openMenu(entry) { entry.row.querySelector('.native-more').click(); return settle(); }
   function editCell(entry) { return entry.row.querySelector('.winv-preview-edit-cell'); }
-  function clearCell(entry) { return entry.row.querySelector('.winv-preview-clear-cell'); }
+  function revealCell(entry) { return entry.row.querySelector('.winv-preview-reveal-cell'); }
+  function nativeTextShown(entry) {
+    return getComputedStyle(entry.row.querySelector('.clipboard-history-items-list-item-text')).display !== 'none';
+  }
   function openEditor(entry) {
     return openMenu(entry).then(function () {
       var action = editCell(entry);
@@ -424,7 +428,7 @@ window.runPreviewTests = function () {
       var edit = editCell(entry);
       assert(edit && edit.getAttribute('aria-label') === 'Set preview label' && edit.getAttribute('data-tooltip') === 'Set preview label',
         'unset item has no Set preview cell');
-      assert(!clearCell(entry), 'unset item offers Remove');
+      assert(!revealCell(entry), 'unset item offers Show original text');
       assert(edit.querySelector('.clipboard-history-items-list-item-action-icon'), 'Set cell is not a native-style icon cell');
       assert(!entry.row.querySelector('input') && !entry.row.querySelector('.winv-preview-editor') && f.native.stats.starts === 0,
         'opening ellipsis created/focused a textbox');
@@ -447,32 +451,62 @@ window.runPreviewTests = function () {
       assert(marker.content && marker.content !== 'none' && /Fluent|MDL2/.test(marker.fontFamily), 'label has no tag marker in the icon font');
       assert(getComputedStyle(shown).overflow === 'hidden' &&
         shown.getBoundingClientRect().height <= parseFloat(getComputedStyle(shown).lineHeight) * 3 + 1, 'label is not clamped to the native three-line text box');
-      assert(editCell(entry).getAttribute('aria-label') === 'Edit preview label' && clearCell(entry) &&
-        clearCell(entry).getAttribute('aria-label') === 'Remove preview label', 'saved preview does not offer Edit and Remove cells');
+      assert(editCell(entry).getAttribute('aria-label') === 'Edit preview label' && revealCell(entry) &&
+        revealCell(entry).getAttribute('aria-label') === 'Show original text', 'saved preview does not offer Edit and Show original cells');
       restored(f); originalIntact(entry);
     });
   });
 
-  test('saved preview exposes Edit and Remove cells and removing returns to Set without opening a textbox', function (f) {
-    var entry = f.add('preview-clear');
+  test('the eye cell shows the original text, closes the menu and toggles back to the label', function (f) {
+    var entry = f.add('preview-reveal');
     f.storage.setItem(storageKey(entry.item.id), 'Saved preview');
     return install().then(function () { return openMenu(entry); }).then(function () {
-      assert(editCell(entry).getAttribute('aria-label') === 'Edit preview label' && clearCell(entry), 'saved preview cells missing');
-      clearCell(entry).click(); return settle();
+      assert(label(entry) === 'Saved preview' && !nativeTextShown(entry), 'saved label is not shown');
+      revealCell(entry).click(); return settle();
     }).then(function () {
-      assert(!label(entry) && f.storage.length === 0 && !entry.row.querySelector('input') && f.native.stats.starts === 0,
-        'Remove left metadata or started text editing');
-      assert(editCell(entry).getAttribute('aria-label') === 'Set preview label' && !clearCell(entry), 'removed preview did not return to Set');
+      assert(!label(entry) && nativeTextShown(entry), 'eye did not show the original text');
+      assert(entry.item.hidden === 1 && !entry.item.secondaryShown() && entry.item.selected === 0, 'eye did not close the menu like a native action, or pasted');
+      assert(f.storage.getItem(storageKey(entry.item.id)) === 'Saved preview' && !entry.row.querySelector('input') && f.native.stats.starts === 0,
+        'showing the original changed metadata or started text editing');
+      return openMenu(entry);
+    }).then(function () {
+      assert(revealCell(entry).getAttribute('aria-label') === 'Show preview label', 'revealed row does not offer to show the label again');
+      revealCell(entry).click(); return settle();
+    }).then(function () {
+      assert(label(entry) === 'Saved preview' && !nativeTextShown(entry), 'eye did not restore the label');
       restored(f); originalIntact(entry);
     });
   });
 
-  test('editing opens with the saved label selected so typing replaces it', function (f) {
-    var entry = f.add('preview-edit-selected');
+  test('Clear inside the editor removes the label and returns the menu to Set', function (f) {
+    var entry = f.add('preview-clear');
+    f.storage.setItem(storageKey(entry.item.id), 'Saved preview');
+    return install().then(function () { return openEditor(entry); }).then(function () {
+      var clear = entry.row.querySelector('.winv-preview-editor .winv-preview-clear');
+      assert(clear && clear.textContent === 'Clear', 'editor for a saved label has no Clear');
+      visibleInRow(entry, clear);
+      clear.click(); return settle();
+    }).then(function () {
+      assert(!label(entry) && f.storage.length === 0 && !entry.row.querySelector('.winv-preview-editor') && nativeTextShown(entry),
+        'Clear left metadata or the editor');
+      assert(editCell(entry).getAttribute('aria-label') === 'Set preview label' && !revealCell(entry), 'cleared preview did not return to Set');
+      return openEditor(entry);
+    }).then(function () {
+      assert(!entry.row.querySelector('.winv-preview-editor .winv-preview-clear'), 'editor for an unset label offers Clear');
+      f.native.press('Escape'); return settle();
+    }).then(function () {
+      restored(f); originalIntact(entry);
+    });
+  });
+
+  test('editing under native text shows the saved label once, with no HTML selection painted', function (f) {
+    var entry = f.add('preview-edit-selection');
     f.storage.setItem(storageKey(entry.item.id), 'Old label');
     return install().then(function () { return openEditor(entry); }).then(function (input) {
-      assert(input.value === 'Old label' && input.selectionStart === 0 && input.selectionEnd === 'Old label'.length,
-        'Edit did not preselect the saved label');
+      assert(input.value === 'Old label' && input.classList.contains('winv-native-text'), 'native textbox did not take over the saved label');
+      // EdgeHTML paints selected text over the native textbox even when the text is transparent.
+      assert(input.selectionStart === 'Old label'.length && input.selectionEnd === 'Old label'.length,
+        'HTML selection stays painted under the native text');
       assert(!entry.row.querySelector('.winv-preview-editor-heading') && input.getAttribute('aria-label'), 'editor kept a redundant heading or lost its accessible name');
     });
   });
@@ -525,7 +559,13 @@ window.runPreviewTests = function () {
             assert(getComputedStyle(action).display === 'none', 'native paste/delete actions still occupy the active editor');
           });
           assert(group.getBoundingClientRect().width >= entry.row.getBoundingClientRect().width - 1, 'active editor cell does not span the card');
-          assert(input.getBoundingClientRect().width >= entry.row.getBoundingClientRect().width - 40, 'active label input is still confined to a menu column');
+          assert(input.parentNode.getBoundingClientRect().width >= entry.row.getBoundingClientRect().width - 40, 'active label field is still confined to a menu column');
+          // Windows draws its native textbox over the input's border box with its own
+          // text inset. Like the native search box, the input itself has no padding or border.
+          var inputStyle = getComputedStyle(input);
+          ['paddingLeft', 'paddingTop', 'borderLeftWidth', 'borderTopWidth'].forEach(function (key) {
+            assert(parseFloat(inputStyle[key]) === 0, 'input ' + key + ' offsets the native text from the HTML text');
+          });
           var save = entry.row.querySelector('.winv-preview-save');
           var cancel = Array.prototype.filter.call(entry.row.querySelectorAll('.winv-preview-editor button'), function (button) { return button.textContent === 'Cancel'; })[0];
           assert(getComputedStyle(save).backgroundColor === colors['--system-accent-color'] &&
@@ -610,7 +650,7 @@ window.runPreviewTests = function () {
       assert(content.getBoundingClientRect().left < entry.row.getBoundingClientRect().left - 100,
         'fixture did not reproduce the native displaced content pane');
       var controls = entry.row.querySelectorAll('.winv-preview-editor input,.winv-preview-editor button');
-      assert(controls.length === 3, 'expected input, Save and Cancel');
+      assert(controls.length === 4, 'expected input, Clear, Save and Cancel');
       Array.prototype.forEach.call(controls, function (control) { visibleInRow(entry, control); });
       samples.push({ name: 'floating editor', rowHeight: entry.row.getBoundingClientRect().height,
         inputWidth: controls[0].getBoundingClientRect().width, visibleControls: controls.length });
@@ -624,7 +664,9 @@ window.runPreviewTests = function () {
       assert(!label(second), 'first label leaked to duplicate'); return save(second, 'Second');
     }).then(function () { return save(first, 'Edited'); }).then(function () {
       assert(label(first) === 'Edited' && label(second) === 'Second', 'editing affected the other ID');
-      clearCell(second).click(); return settle();
+      return openEditor(second);
+    }).then(function () {
+      second.row.querySelector('.winv-preview-clear').click(); return settle();
     }).then(function () {
       assert(!label(second) && label(first) === 'Edited', 'clear affected wrong ID');
       assert(f.storage.getItem(storageKey(first.item.id)) === 'Edited' && f.storage.length === 1, 'storage is not exact-ID metadata');
@@ -792,6 +834,16 @@ window.runPreviewTests = function () {
     });
   });
 
+  test('keyboard Enter on Clear clears instead of saving typed text', function (f) {
+    var entry = f.add('keyboard-clear');
+    return install().then(function () { return save(entry, 'Clear me'); }).then(function () { return openEditor(entry); }).then(function (input) {
+      return type(input, 'Must not save');
+    }).then(function () { return enter(entry.row.querySelector('.winv-preview-clear')); }).then(function () {
+      assert(!label(entry) && f.storage.length === 0 && !entry.row.querySelector('.winv-preview-editor'), 'keyboard Clear saved or left metadata');
+      originalIntact(entry);
+    });
+  });
+
   test('saving an empty field removes the label', function (f) {
     var entry = f.add('keyboard-empty-clear');
     return install().then(function () { return save(entry, 'Clear me'); }).then(function () { return openEditor(entry); }).then(function (input) {
@@ -872,9 +924,9 @@ window.runPreviewTests = function () {
     f.storage.setItem(storageKey(entry.item.id), 'Existing');
     return install().then(function () { return openEditor(entry); }).then(function (input) {
       var controls = Array.prototype.slice.call(entry.row.querySelectorAll('.winv-preview-editor input,.winv-preview-editor button'));
-      assert(document.activeElement === input && controls.length === 3, 'unexpected initial editor focus');
+      assert(document.activeElement === input && controls.length === 4, 'unexpected initial editor focus');
       f.native.press('Tab', true);
-      assert(document.activeElement === controls[2], 'Shift+Tab did not wrap to Cancel');
+      assert(document.activeElement === controls[3], 'Shift+Tab did not wrap to Cancel');
       f.native.press('Tab');
       assert(document.activeElement === input, 'Tab did not wrap back to input');
       for (var index = 1; index <= controls.length * 2; index++) {
@@ -1157,8 +1209,8 @@ window.runPreviewTests = function () {
       }).then(function () {
         assert(entry.row.querySelector('.winv-preview-editor input') === input && document.activeElement === focused,
           'initialization replaced the editor or focused control');
-        assert(focused.classList.contains('winv-preview-save'), 'Tab from the input did not reach Save');
-        alignedNativeBox(f, input); f.native.press('Enter'); return settle();
+        assert(focused.classList.contains('winv-preview-clear'), 'Tab from the input did not reach Clear');
+        alignedNativeBox(f, input); f.native.press('Tab'); f.native.press('Enter'); return settle();
       }).then(function () {
         assert(label(entry) === 'Draft through initialization' &&
           f.storage.getItem(storageKey(entry.item.id)) === 'Draft through initialization', 'retained draft could not be saved');
@@ -1205,7 +1257,7 @@ window.runPreviewTests = function () {
       entry.item.isPinUnpinInProgress(true);
       originalRow = entry.row;
       f.native.press('Tab'); focusedButton = document.activeElement;
-      assert(focusedButton.classList.contains('winv-preview-save'), 'native Tab did not focus Save before replacement');
+      assert(focusedButton.classList.contains('winv-preview-clear'), 'native Tab did not focus Clear before replacement');
       var diff = f.list.getDiff({ datasource: 7, items: [refreshedItem(entry, true)] });
       assert(diff.status === 1 && diff.changedItemInfo.oldItem === entry.item, 'native getDiff did not detect pending-unpin change');
       f.list.applyDiff(diff);
@@ -1229,7 +1281,8 @@ window.runPreviewTests = function () {
       assert(document.activeElement === focusedButton, 'failed unpin changed the focused editor button');
       samples.push({ name: 'native retained replacement', records: records.map(function (record) { return record.status; }),
         sameObject: true, rowReplaced: true, editorNodeRetained: true, focusRetained: true, failedUnpinPreserved: true });
-      assert(document.activeElement.classList.contains('winv-preview-save'), 'focus left Save after replacement');
+      f.native.press('Tab');
+      assert(document.activeElement.classList.contains('winv-preview-save'), 'native Tab did not reach Save after replacement');
       f.native.press('Enter'); return settle();
     }).then(function () {
       assert(label(entry) === 'Draft survives failed unpin' && f.storage.getItem(storageKey(entry.item.id)) === 'Draft survives failed unpin',
@@ -1342,14 +1395,14 @@ window.runPreviewTests = function () {
                 visibleInRow(entry, text);
               });
               var custom = secondary.querySelectorAll('.winv-preview-menu-actions');
-              assert(custom.length === 2, 'edit/remove custom cells missing');
+              assert(custom.length === 2, 'edit/reveal custom cells missing');
               Array.prototype.forEach.call(custom, function (control) { visibleInRow(entry, control); });
               cells[0].click();
               assert(entry.item.nativeActionsClicked === 1 && entry.item.selected === 0, 'native action hit pasted the row');
               custom[0].click(); return settle();
             }).then(function () {
               var controls = entry.row.querySelectorAll('.winv-preview-editor input,.winv-preview-editor button');
-              assert(controls.length === 3, 'matrix editor controls missing');
+              assert(controls.length === 4, 'matrix editor controls missing');
               // EdgeHTML normalizes a single-line input's nowrap to pre.
               var inputStyle = getComputedStyle(controls[0]);
               assert(['nowrap', 'pre'].indexOf(inputStyle.whiteSpace) >= 0 && inputStyle.wordBreak === 'normal',
