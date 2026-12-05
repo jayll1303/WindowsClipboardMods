@@ -11,6 +11,8 @@ Windows' legacy EdgeHTML WebView, the same rendering engine as the Win+V panel.
 It reads the clipboard panel's installed `app.appx` for its real CSS, Knockout
 and `ViewDimensionsProvider`. These Microsoft assets are not copied into git.
 If the package layout changes, extraction fails rather than using fallback CSS.
+The runner also builds and runs `preview-storage.test.cpp` and
+`preview-bridge.test.cpp`.
 
 `-Compiler`, `-Package` and `-Source` can override the detected paths. Results,
 the generated HTML fixture and a screenshot are saved in a unique directory
@@ -32,8 +34,30 @@ pinned text preview rows get the cells; that unpinning or removing an item clear
 label; that transient empty/partial-list reloads preserve labels while exact
 Knockout `arrayChange` removals, complete full-list refreshes and authoritative
 empty-history messages clean up deleted IDs; that closing/reopening restores
-labels from storage; and that unavailable bindings/storage fail soft. The fixture
+labels from Windhawk's native configuration snapshot; and that unavailable
+bindings fail soft and failed native writes keep the editor draft for retry. The fixture
 uses synthetic IDs, text and image rows and never calls a clipboard API.
+
+Preview persistence uses the production native `Wh_*Value` path, tested with
+in-memory Windhawk API replacements in `preview-storage.test.cpp`. Values are
+namespaced by Windows user SID; history IDs are stored inside bounded records,
+never used as value names. Native tests exercise reload, account isolation,
+capacity, deletion, failure/retry, input validation, JSON escaping, and migration
+without overwriting a newer native label.
+
+The page sends messages through `about:blank` navigations that the tracked
+WebView cancels before navigation. This avoids the HTTPS manifest permissions
+required by `ScriptNotify`. The main fixture uses real EdgeHTML navigation and
+acknowledgement delivery with a synthetic value store. The separate
+`preview-bridge.test.cpp` checks Unicode round trips, repeated messages,
+malformed-message cancellation, and preservation of the document, draft,
+selection and focus. No label is put in a network URL.
+
+New regression cases cover failed Save/Clear with successful retry, migration
+of old mod-prefixed `localStorage` keys only after native acknowledgement,
+preservation of unrelated keys/newer native labels, failed migration retry,
+empty-history cleanup during migration, missing/stale acknowledgements, and avoiding repeated writes for
+unlabeled rows. Production never writes new labels to `localStorage`.
 
 The installed `ClipboardHistoryDataSource.fetchAsync` reports
 `ClipboardHistoryEmpty=2` after an empty native fetch. Its
@@ -178,7 +202,7 @@ the native operation on the original history item.
 - Ten additional render tests check the native baseline, repeat installs,
   live changes to either setting, width-only changes, newly rendered rows,
   resetting to 100%, and disabling the mod.
-- 118 defined asynchronous preview scenarios retain the original 19 label,
+- 133 defined asynchronous preview scenarios retain the original 19 label,
   persistence, cleanup and failure-handling cases; add 16 native delegation,
   keyboard, composition and teardown cases; cover 45 menu/editor geometry
   combinations; add nine native rectangle/replacement regressions; and add 12
@@ -187,7 +211,9 @@ the native operation on the original history item.
   plus four icon-only menu layout regressions, four menu-cell/native-focus
   regressions, four full-width editor/theme cases, and three set/edit/remove
   flow cases (single-painted Edit text, empty Save, show original), plus Clear in the
-  editor by click and by keyboard.
+  editor by click and by keyboard, fourteen native persistence/migration
+  regression scenarios, and one bulk empty-and-refill of the same items array
+  that must keep labels.
 - Assertions measure card dimensions, rendered glyphs, line spacing and action
   button height. They also check that item scaling leaves card width, the
   header and emoji unchanged. Text is synthetic.
@@ -212,7 +238,9 @@ The card width follows the panel width in all cases. Panel height percentage
 is not exactly the content scale: the native 32-DIP title row and collapsed
 area must be excluded before computing that scale.
 
-These tests exercise production settings/script and real EdgeHTML layout on
-synthetic DOM. They do not inject into TextInputHost, test native panel hooks,
+These tests exercise production settings/script, native storage logic with fake
+Windhawk values, and real EdgeHTML layout/navigation on synthetic DOM. They do
+not verify the live XAML panel's bridge origin or Windhawk storage permissions,
+inject into TextInputHost, test native panel hooks,
 exercise actual paste/delete operations, or test private browser clipboard
 history. Those behaviors still require live Windhawk testing.

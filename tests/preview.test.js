@@ -5,6 +5,7 @@ window.runPreviewTests = function () {
   'use strict';
   var tests = [], errors = [], samples = [], sequence = Promise.resolve();
   var savedStorage = Object.getOwnPropertyDescriptor(window, 'localStorage');
+  var activeFixture;
   var root = ko.dataFor(document.getElementById('navigation-menu-container'));
   var savedExpandedView = root.expandedViewModel;
   var savedDelegation = root.delegationModel;
@@ -21,9 +22,41 @@ window.runPreviewTests = function () {
   })();
   function turn() { return new Promise(function (resolve) { setTimeout(resolve, 20); }); }
   function settle() { return turn().then(turn).then(turn); }
+  function nativeLabels(storage) {
+    var labels = {};
+    Object.keys(storage.values).forEach(function (key) {
+      if (key.indexOf('winv-panel-tweaks.preview.') === 0) labels[decodeURIComponent(key.substring('winv-panel-tweaks.preview.'.length))] = storage.values[key];
+    });
+    return labels;
+  }
   function script(settings) {
+    settings = Object.assign({}, settings, { labels: activeFixture && settings.pinnedView ? nativeLabels(activeFixture.storage) : {} });
     return window.eval(scalingAssets.script.replace('%CONFIG%', JSON.stringify(settings)));
   }
+  // Called by the C++ host after a real, canceled NavigationStarting event.
+  // Only the Windhawk value store is synthetic; transport remains EdgeHTML.
+  window.__winvTestPreviewStoreMessage = function (payload) {
+    var request = JSON.parse(payload), f = activeFixture;
+    if (!f) return;
+    f.storeMessages = f.storeMessages || []; f.storeMessages.push(request);
+    if (f.dropStore) return;
+    if (f.holdStoreOp === request.op) { f.heldStore = f.heldStore || []; f.heldStore.push(payload); return; }
+    var ok = !f.failStore;
+    if (ok && (request.op === 'set' || request.op === 'import')) {
+      var key = storageKey(request.id);
+      if (request.label) {
+        if (request.op !== 'import' || f.storage.getItem(key) === null) f.storage.setItem(key, request.label);
+      } else f.storage.removeItem(key);
+    } else if (ok && request.op === 'clear') {
+      Object.keys(f.storage.values).forEach(function (key) {
+        if (key.indexOf('winv-panel-tweaks.preview.') === 0) f.storage.removeItem(key);
+      });
+    }
+    if (window.__winvPanelTweaks && window.__winvPanelTweaks.previewStoreResult) {
+      window.__winvPanelTweaks.previewStoreResult({ request: request.request, session: request.session, ok: ok,
+        label: f.storage.getItem(storageKey(request.id)), labels: nativeLabels(f.storage) });
+    }
+  };
   function memoryStorage() {
     var values = Object.create(null);
     return {
@@ -216,7 +249,7 @@ window.runPreviewTests = function () {
     var native = nativeHost();
     root.delegationModel = native.model;
     root.expandedViewModel = owner;
-    Object.defineProperty(window, 'localStorage', { configurable: true, value: storage });
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: memoryStorage() });
     ko.applyBindings(list, header);
     var viewSub = owner.viewLists.subscribe(function (views) {
       ko.cleanNode(header);
@@ -261,7 +294,7 @@ window.runPreviewTests = function () {
       var entry = { item: item, row: li, markup: markup, original: item.label(), originalSelection: item.handleSelectionAsync };
       entries.push(entry); return entry;
     }
-    return { host: host, list: list, owner: owner, native: native, add: add, storage: storage,
+    return activeFixture = { host: host, list: list, owner: owner, native: native, add: add, storage: storage,
       enableNativeTemplate: function (entry) {
         // Same template/foreach/afterRender contract as the installed history
         // list, including its real Knockout arrayChange subscription and DOM.
@@ -322,6 +355,7 @@ window.runPreviewTests = function () {
     script(scalingAssets.restore);
     return Promise.resolve(fixture && fixture.native.model.__winvPreviewPending).then(function () {
       if (fixture) fixture.dispose();
+      activeFixture = null;
       root.expandedViewModel = savedExpandedView;
       root.delegationModel = savedDelegation;
       if (savedStorage) Object.defineProperty(window, 'localStorage', savedStorage);
@@ -710,6 +744,166 @@ window.runPreviewTests = function () {
     });
   });
 
+  test('native write failure keeps the editor draft and a retry persists it', function (f) {
+    var entry = f.add('failed-save'), input;
+    return install().then(function () { return openEditor(entry); }).then(function (field) {
+      input = field; return type(input, 'Retry this draft');
+    }).then(function () {
+      f.failStore = true; entry.row.querySelector('.winv-preview-save').click(); return settle();
+    }).then(function () {
+      assert(entry.row.querySelector('input') === input && input.value === 'Retry this draft', 'failed save lost the editor/draft');
+      assert(entry.row.querySelector('[role=alert]').textContent && !label(entry) && f.storage.length === 0, 'failed save looked successful');
+      f.failStore = false; entry.row.querySelector('.winv-preview-save').click(); return settle();
+    }).then(function () {
+      assert(!entry.row.querySelector('input') && label(entry) === 'Retry this draft', 'retry did not close the saved editor');
+      assert(f.storage.getItem(storageKey(entry.item.id)) === 'Retry this draft', 'retry did not reach native storage');
+    });
+  });
+
+  test('production origin guard rejects a foreign page before exposing saved labels', function (f) {
+    f.storage.setItem(storageKey('private-label'), 'Synthetic secret label');
+    assert(script(Object.assign({}, config, { requirePanelOrigin: true })) === 'unsupported', 'foreign origin installed a production snapshot');
+    assert(!window.__winvPanelTweaks, 'foreign origin received the configuration or labels');
+  });
+
+  test('saving a pending value again waits for its native acknowledgement', function (f) {
+    var entry = f.add('pending-save');
+    return install().then(function () { f.holdStoreOp = 'set'; return save(entry, 'Pending label'); }).then(function () {
+      assert(f.heldStore.length === 1 && entry.row.querySelector('input'), 'write was not held pending');
+      entry.row.querySelector('.winv-preview-cancel').click(); return settle();
+    }).then(function () { return openEditor(entry); }).then(function () {
+      entry.row.querySelector('.winv-preview-save').click(); return settle();
+    }).then(function () {
+      assert(entry.row.querySelector('input') && entry.row.querySelector('.winv-preview-save').disabled, 'optimistic value falsely counted as saved');
+      f.holdStoreOp = null; f.failStore = true;
+      window.__winvTestPreviewStoreMessage(f.heldStore.shift()); return settle();
+    }).then(function () {
+      assert(entry.row.querySelector('input') && entry.row.querySelector('[role=alert]').textContent && f.storage.length === 0, 'rejected shared write looked successful');
+      f.failStore = false; entry.row.querySelector('.winv-preview-save').click(); return settle();
+    }).then(function () { assert(!entry.row.querySelector('input') && label(entry) === 'Pending label', 'pending save could not be retried'); });
+  });
+
+  ['unpin', 'delete'].forEach(function (action) {
+    test(action + ' during a pending legacy import persists the final deletion', function (f) {
+      var entry = f.add('pending-import-' + action), legacy = window.localStorage;
+      legacy.setItem(storageKey(entry.item.id), 'Old imported label'); f.holdStoreOp = 'import';
+      return install().then(function () {
+        assert(f.heldStore && f.heldStore.length === 1, 'legacy import did not wait for native acknowledgement');
+        if (action === 'unpin') entry.item.isPinned(false);
+        else { f.list.items.remove(entry.item); ko.removeNode(entry.row); }
+        return settle();
+      }).then(function () {
+        assert(legacy.getItem(storageKey(entry.item.id)) === 'Old imported label', 'legacy copy was removed before final state persisted');
+        f.holdStoreOp = null; window.__winvTestPreviewStoreMessage(f.heldStore.shift()); return settle().then(settle);
+      }).then(function () {
+        assert(f.storage.length === 0 && legacy.length === 0 && !window.__winvPanelTweaks.previewLabels['id:' + entry.item.id], 'pending import resurrected deleted metadata');
+      });
+    });
+  });
+
+  test('disable stops queued writes before the transport handler can be detached', function (f) {
+    var entry = f.add('queued-disable'), documentBefore = document;
+    return install().then(function () { return openEditor(entry); }).then(function (input) { return type(input, 'Pending draft'); }).then(function () {
+      var before = f.storeMessages.length;
+      entry.row.querySelector('.winv-preview-save').click();
+      window.__winvPanelTweaks.previewStoreStop();
+      script(scalingAssets.restore);
+      return settle().then(function () {
+        assert(f.storeMessages.length === before && !window.__winvPanelTweaks && document === documentBefore, 'disposed queue sent a late navigation');
+      });
+    });
+  });
+
+  test('native clear failure preserves the saved label and can be retried', function (f) {
+    var entry = f.add('failed-clear'); f.storage.setItem(storageKey(entry.item.id), 'Keep until deleted');
+    return install().then(function () { return openEditor(entry); }).then(function () {
+      f.failStore = true; entry.row.querySelector('.winv-preview-clear').click(); return settle();
+    }).then(function () {
+      assert(entry.row.querySelector('input') && f.storage.getItem(storageKey(entry.item.id)) === 'Keep until deleted', 'failed Clear lost saved metadata');
+      f.failStore = false; entry.row.querySelector('.winv-preview-clear').click(); return settle();
+    }).then(function () { assert(!entry.row.querySelector('input') && !label(entry) && f.storage.length === 0, 'Clear retry did not persist removal'); });
+  });
+
+  test('missing native acknowledgement times out without losing the editor draft', function (f) {
+    var entry = f.add('missing-ack');
+    return install().then(function () { return openEditor(entry); }).then(function (input) { return type(input, 'Unsaved draft'); }).then(function () {
+      f.dropStore = true; entry.row.querySelector('.winv-preview-save').click();
+      return new Promise(function (resolve) { setTimeout(resolve, 2200); });
+    }).then(function () {
+      var input = entry.row.querySelector('input');
+      assert(input && input.value === 'Unsaved draft' && entry.row.querySelector('[role=alert]').textContent, 'timeout lost the draft or hid failure');
+      assert(!entry.row.querySelector('.winv-preview-save').disabled && f.storage.length === 0, 'timeout prevented retry or falsely persisted');
+    });
+  });
+
+  test('an acknowledgement from another installation cannot finish this save', function (f) {
+    var entry = f.add('stale-ack'), request;
+    return install().then(function () { return openEditor(entry); }).then(function (input) { return type(input, 'Current draft'); }).then(function () {
+      f.dropStore = true; entry.row.querySelector('.winv-preview-save').click(); return settle();
+    }).then(function () {
+      request = f.storeMessages[f.storeMessages.length - 1];
+      window.__winvPanelTweaks.previewStoreResult({ session: 'older-installation', request: request.request, ok: true });
+      return settle();
+    }).then(function () {
+      assert(entry.row.querySelector('input') && entry.row.querySelector('.winv-preview-save').disabled, 'stale acknowledgement finished the current save');
+      f.storage.setItem(storageKey(entry.item.id), 'Current draft');
+      window.__winvPanelTweaks.previewStoreResult({ session: request.session, request: request.request, ok: true });
+      return settle();
+    }).then(function () { assert(!entry.row.querySelector('input') && label(entry) === 'Current draft', 'matching acknowledgement did not finish'); });
+  });
+
+  test('legacy labels migrate to native storage before old keys are removed', function (f) {
+    var entry = f.add('legacy/id'), legacy = window.localStorage;
+    legacy.setItem(storageKey(entry.item.id), 'Migrated label'); legacy.setItem('unrelated-setting', 'preserve');
+    legacy.setItem = function () { throw new Error('New localStorage writes are forbidden'); };
+    return install().then(settle).then(function () {
+      assert(f.storage.getItem(storageKey(entry.item.id)) === 'Migrated label' && label(entry) === 'Migrated label', 'legacy label did not reach native storage');
+      assert(legacy.getItem(storageKey(entry.item.id)) === null && legacy.getItem('unrelated-setting') === 'preserve', 'migration left its key or removed unrelated data');
+      return save(entry, 'Native-only edit');
+    }).then(function () { assert(f.storage.getItem(storageKey(entry.item.id)) === 'Native-only edit' && legacy.length === 1, 'editing used legacy storage'); });
+  });
+
+  test('migration preserves a newer native label', function (f) {
+    var entry = f.add('legacy-conflict'), legacy = window.localStorage;
+    f.storage.setItem(storageKey(entry.item.id), 'New native label');
+    legacy.setItem(storageKey(entry.item.id), 'Old legacy label');
+    return install().then(settle).then(function () {
+      assert(label(entry) === 'New native label' && f.storage.getItem(storageKey(entry.item.id)) === 'New native label', 'migration overwrote a newer native label');
+      assert(legacy.length === 0, 'acknowledged legacy duplicate remained on disk');
+    });
+  });
+
+  test('failed native handshake leaves legacy labels available for a later retry', function (f) {
+    var entry = f.add('legacy-failure'), legacy = window.localStorage;
+    legacy.setItem(storageKey(entry.item.id), 'Not migrated yet'); f.failStore = true;
+    return install().then(function () {
+      assert(legacy.getItem(storageKey(entry.item.id)) === 'Not migrated yet' && f.storage.length === 0, 'failed migration erased the only label');
+      f.failStore = false; return install();
+    }).then(settle).then(function () {
+      assert(label(entry) === 'Not migrated yet' && legacy.length === 0, 'migration retry failed');
+    });
+  });
+
+  test('authoritative empty history cannot be undone by queued migration', function (f) {
+    var legacy = window.localStorage;
+    legacy.setItem(storageKey('old-empty-item'), 'Old label');
+    f.owner.updateViewListBinding(7, {}, [{ items: [], status: 2 }], [], {});
+    return install().then(settle).then(function () {
+      assert(f.storage.length === 0 && legacy.length === 0 && Object.keys(window.__winvPanelTweaks.previewLabels).length === 0,
+        'migration restored metadata after authoritative empty history');
+    });
+  });
+
+  test('unpinned rows without labels cause no repeated native writes', function (f) {
+    f.add('never-labeled', 'Unpinned original', false);
+    return install().then(function () {
+      var writes = f.storeMessages.filter(function (request) { return request.op === 'set'; }).length;
+      window.__winvPanelTweaks.pinnedPass(); return settle().then(function () {
+        assert(writes === 0 && f.storeMessages.filter(function (request) { return request.op === 'set'; }).length === 0, 'unlabeled rows repeatedly wrote native storage');
+      });
+    });
+  });
+
   test('unpin while editing closes the editor, clears storage and restores native preview', function (f) {
     var entry = f.add('unpin');
     return install().then(function () { return save(entry, 'Temporary'); }).then(function () { return openEditor(entry); }).then(function () {
@@ -737,6 +931,18 @@ window.runPreviewTests = function () {
     return install().then(function () { return save(entry, 'Final'); }).then(function () {
       f.list.items.remove(entry.item); ko.removeNode(entry.row); return settle();
     }).then(function () { assert(f.storage.length === 0, 'final array deletion left metadata'); });
+  });
+
+  test('emptying and refilling the same items array keeps labels', function (f) {
+    var first = f.add('refill-a'), second = f.add('refill-b');
+    return install().then(function () { return save(first, 'First'); }).then(function () { return save(second, 'Second'); }).then(function () {
+      f.list.items([]); return settle();
+    }).then(function () {
+      assert(f.storage.length === 2, 'bulk-emptied array erased labels');
+      f.list.items([first.item, second.item]); return settle();
+    }).then(function () {
+      assert(f.storage.length === 2 && label(first) === 'First' && label(second) === 'Second', 'refilled array lost labels');
+    });
   });
 
   test('installed final-item list-to-message replacement clears authoritative empty history', function (f) {
@@ -876,13 +1082,13 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('storage failures keep editing in memory and authoritative empty cleanup fails soft', function (f) {
+  test('blocked legacy storage does not affect native persistence or empty cleanup', function (f) {
     var entry = f.add('no-storage');
     Object.defineProperty(window, 'localStorage', { configurable: true, get: function () { throw new Error('Synthetic storage unavailable'); } });
-    return install().then(function () { return save(entry, 'In-memory label'); }).then(function () {
-      assert(label(entry) === 'In-memory label', 'storage failure broke editing');
+    return install().then(function () { return save(entry, 'Native label'); }).then(function () {
+      assert(label(entry) === 'Native label' && f.storage.getItem(storageKey(entry.item.id)) === 'Native label', 'blocked legacy storage broke native persistence');
       f.owner.updateViewListBinding(7, {}, [{ items: [], status: 2 }], [], {}); return settle();
-    }).then(function () { assert(!label(entry), 'empty history did not clear in-memory metadata'); });
+    }).then(function () { assert(!label(entry) && f.storage.length === 0, 'empty history did not clear native metadata'); });
   });
 
   function restored(f) {
