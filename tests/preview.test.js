@@ -1353,12 +1353,16 @@ window.runPreviewTests = function () {
             Array.prototype.forEach.call(secondary.querySelectorAll('.clipboard-history-items-list-item-action-separator'), function (separator) {
               assert(getComputedStyle(separator).display === 'none', 'native separator still consumes a menu grid track');
             });
-            var rowHeight = entry.row.getBoundingClientRect().height;
-            Array.prototype.forEach.call(secondary.querySelectorAll('.clipboard-history-items-list-item-action'), function (cell) {
+            var rowHeight = entry.row.getBoundingClientRect().height, allCells = secondary.querySelectorAll('.clipboard-history-items-list-item-action');
+            var rows = {};
+            Array.prototype.forEach.call(allCells, function (cell) { rows[Math.round(cell.getBoundingClientRect().top)] = true; });
+            var rowCount = Object.keys(rows).length;
+            Array.prototype.forEach.call(allCells, function (cell) {
               visibleInRow(entry, cell);
-              assert(cell.getBoundingClientRect().height >= rowHeight - 1, 'icon-only action collapsed to a thin strip at the top of the card');
+              assert(cell.getBoundingClientRect().height >= rowHeight / rowCount - 1, 'icon-only action collapsed to a thin strip at the top of the card');
             });
             visibleInRow(entry, secondary.querySelector('.winv-preview-edit-cell'));
+            visibleInRow(entry, entry.row.querySelector('.native-more'));
             samples.push({ name: 'native icon-only menu', nativeActions: nativeCount, itemScale: itemScale,
               rowHeight: rowHeight, actionHeight: secondary.querySelector('.clipboard-history-items-list-item-action').getBoundingClientRect().height });
           });
@@ -1390,6 +1394,8 @@ window.runPreviewTests = function () {
               });
               var cells = secondary.querySelectorAll('.clipboard-history-items-list-item-action');
               assert(cells.length === nativeCount + 2, 'native actions or custom cells missing');
+              // Like Windows, the open menu leaves the content strip with "..." to close it.
+              visibleInRow(entry, entry.row.querySelector('.native-more'));
               Array.prototype.forEach.call(cells, function (cell) { visibleInRow(entry, cell); });
               Array.prototype.forEach.call(secondary.querySelectorAll('.clipboard-history-items-list-item-action-textlabel'), function (text) {
                 visibleInRow(entry, text);

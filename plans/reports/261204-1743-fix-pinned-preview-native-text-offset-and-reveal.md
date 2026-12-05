@@ -69,3 +69,21 @@ passes with it: 71 + 130 + 118 cases, no failures.
 
 The vertical position of the native text inside the field is still unverified in
 the live panel.
+
+## Follow-up 2026-12-05: keep the "..." button while the menu is open
+
+The live panel showed that, once the menu was open, the mod's full-width menu
+covered the content's "..." button, so there was no way back. Windows itself
+gives the menu 81 scaled pixels per action and pushes the full-width content
+left, so the content's action column stays visible.
+
+The menu now keeps that native layout. Its width is capped at
+`100% - strip - 16px` (scaled). The strip is the content's "..." column plus its
+border, measured in JS when the menu opens (`--winv-preview-strip`), so it holds
+at any item scale. The cells share the remaining width, and wrap onto another
+row only below 40 scaled pixels each. The editor still takes the full card,
+since Cancel and Escape close it.
+
+The geometry matrix and the icon-only cases now check that "..." stays
+visible and hittable at 180/327/410/540 px and 50–200% item scale. Result:
+71 + 130 + 118 cases, no failures.
