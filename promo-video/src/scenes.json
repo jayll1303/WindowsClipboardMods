@@ -5,8 +5,11 @@
     "title": 4,
     "height": 12,
     "width": 7,
+    "itemScale": 11,
     "tabs": 13,
-    "scale": 4,
+    "pinned": 11,
+    "labels": 14,
+    "privateCopy": 10,
     "install": 6,
     "outro": 5
   },
@@ -14,6 +17,8 @@
     "hook": 4,
     "taller": 8,
     "tabs": 6,
+    "pinned": 9,
+    "privateCopy": 6,
     "title": 5,
     "howto": 5
   }

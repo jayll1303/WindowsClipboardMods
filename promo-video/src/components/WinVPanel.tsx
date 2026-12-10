@@ -14,6 +14,8 @@ const palettes = {
     button: 'rgba(255,255,255,0.08)',
     scrollbar: 'rgba(255,255,255,0.3)',
     accent: '#4cc2ff',
+    inputBg: 'rgba(20,20,24,0.92)',
+    menuBg: 'rgba(46,46,52,0.98)',
   },
   light: {
     panel: 'rgba(249,249,249,0.98)',
@@ -25,22 +27,47 @@ const palettes = {
     button: 'rgba(0,0,0,0.05)',
     scrollbar: 'rgba(0,0,0,0.3)',
     accent: '#005fb8',
+    inputBg: '#f3f3f3',
+    menuBg: '#ffffff',
   },
 };
 type Palette = (typeof palettes)['dark'];
 
+export type ClipboardItemSpec = {
+  text: string;
+  pinned?: boolean;
+  label?: string;
+  showOriginal?: boolean;
+  /** 0..1 slide progress for opening the "..." secondary action tiles. */
+  menuProgress?: number;
+  highlightPencil?: number;
+  highlightEye?: number;
+  editing?: boolean;
+  draftLabel?: string;
+  /** 0..1 entrance animation for newly copied items (e.g. private browser copy). */
+  enter?: number;
+  /** Subtle badge pill (e.g. "Incognito") for demo clarity. */
+  sourceBadge?: string;
+};
+
 // A recreation of the Windows 11 Win+V panel, in display-scaled pixels.
-// `tabVisibility` maps each tab to 0 (hidden) .. 1 (shown) so tabs can animate
-// out. `contentScale` scales the content inside, for the "scale content with
-// the panel" option.
 export type WinVPanelProps = {
   width: number;
   height: number;
   view?: 'clipboard' | 'emoji';
   tabVisibility?: Partial<Record<TabId, number>>;
   contentScale?: number;
+  /** Scales clipboard item text, buttons and height independently (0.5..2.0). */
+  itemScale?: number;
   highlightTabs?: number;
   highlightList?: number;
+  /** Shows the "Pinned" button next to "Clear all". */
+  showPinnedButton?: boolean;
+  /** When true, hides "Clear all", highlights "Pinned", and shows only pinned items. */
+  pinnedOnly?: boolean;
+  highlightPinnedButton?: number;
+  /** Optional custom clipboard entries; defaults to sample clipboardItems. */
+  items?: ClipboardItemSpec[];
 };
 
 const ROW_TITLE = 32;
@@ -81,54 +108,363 @@ const TabGlyph: React.FC<{id: TabId}> = ({id}) => {
   }
 };
 
-const ClipboardCard: React.FC<{text: string; selected: boolean; color: Palette}> = ({
-  text,
-  selected,
-  color,
-}) => (
-  <div
-    style={{
-      height: CARD_HEIGHT,
-      flexShrink: 0,
-      borderRadius: 6,
-      background: color.card,
-      border: selected ? `2px solid ${color.selected}` : `1px solid ${color.cardBorder}`,
-      boxSizing: 'border-box',
-      padding: '10px 12px',
-      display: 'flex',
-      gap: 8,
-    }}
-  >
+const ClipboardCard: React.FC<{
+  item: ClipboardItemSpec;
+  selected: boolean;
+  color: Palette;
+  itemScale: number;
+}> = ({item, selected, color, itemScale}) => {
+  const h = CARD_HEIGHT * itemScale;
+  const enter = item.enter ?? 1;
+  const showLabel = Boolean(item.label) && !item.showOriginal;
+  const mp = item.editing ? 0 : Math.max(0, Math.min(1, item.menuProgress ?? 0));
+  const menuOpen = mp > 0.01;
+  const actionCount = item.label ? 4 : 3;
+  // Mirrors real Windows 11 Win+V: action cells slide in smoothly from the right
+  // and push the card content left while leaving a strip with "..." and pin visible.
+  const tileWidth = Math.round((item.label ? 56 : 66) * itemScale);
+  const actionsWidth = actionCount * tileWidth * mp;
+
+  return (
     <div
       style={{
-        flex: 1,
-        fontSize: 13,
-        lineHeight: '18px',
-        color: color.text,
-        overflow: 'hidden',
-        display: '-webkit-box',
-        WebkitLineClamp: 2,
-        WebkitBoxOrient: 'vertical',
-      }}
-    >
-      {text}
-    </div>
-    <div
-      style={{
+        height: item.editing ? Math.round(92 * itemScale) : h * enter,
+        opacity: enter,
+        transform: `translateY(${(1 - enter) * -14}px)`,
+        flexShrink: 0,
+        borderRadius: 6,
+        background: menuOpen ? 'transparent' : color.card,
+        border:
+          selected && !menuOpen
+            ? `2px solid ${color.selected}`
+            : menuOpen
+              ? 'none'
+              : `1px solid ${color.cardBorder}`,
+        boxSizing: 'border-box',
+        padding: item.editing
+          ? `${Math.round(10 * itemScale)}px ${Math.round(12 * itemScale)}px`
+          : menuOpen
+            ? 0
+            : `${Math.round(10 * itemScale)}px ${Math.round(12 * itemScale)}px`,
         display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        fontFamily: font.icons,
-        fontSize: 12,
-        color: color.textDim,
+        gap: menuOpen ? Math.round(4 * itemScale * mp) : Math.round(8 * itemScale),
+        position: 'relative',
+        overflow: 'hidden',
       }}
     >
-      <span>{''}</span>
-      <span>{''}</span>
+      {item.editing ? (
+        <div
+          style={{
+            flex: 1,
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            gap: Math.round(8 * itemScale),
+          }}
+        >
+          {/* Fluent textbox with 2px accent bottom focus bar */}
+          <div
+            style={{
+              background: color.inputBg,
+              border: `1px solid ${color.cardBorder}`,
+              borderBottom: `2px solid ${color.accent}`,
+              borderRadius: 4,
+              height: Math.round(30 * itemScale),
+              padding: `0 ${Math.round(8 * itemScale)}px`,
+              fontSize: 13 * itemScale,
+              color: color.text,
+              display: 'flex',
+              alignItems: 'center',
+            }}
+          >
+            <span>{item.draftLabel ?? ''}</span>
+            <span
+              style={{
+                display: 'inline-block',
+                width: 1.5,
+                height: 14 * itemScale,
+                background: color.accent,
+                marginLeft: 1,
+              }}
+            />
+          </div>
+          {/* Button row: Clear on far left (if existing), Cancel + Save on right */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'flex-end',
+              gap: Math.round(6 * itemScale),
+              fontSize: 11 * itemScale,
+            }}
+          >
+            <span
+              style={{
+                marginRight: 'auto',
+                padding: `${Math.round(4 * itemScale)}px ${Math.round(10 * itemScale)}px`,
+                borderRadius: 4,
+                background: color.button,
+                border: `1px solid ${color.cardBorder}`,
+                color: color.textDim,
+              }}
+            >
+              Clear
+            </span>
+            <span
+              style={{
+                padding: `${Math.round(4 * itemScale)}px ${Math.round(10 * itemScale)}px`,
+                borderRadius: 4,
+                background: color.button,
+                border: `1px solid ${color.cardBorder}`,
+                color: color.text,
+              }}
+            >
+              Cancel
+            </span>
+            <span
+              style={{
+                padding: `${Math.round(4 * itemScale)}px ${Math.round(12 * itemScale)}px`,
+                borderRadius: 4,
+                background: color.accent,
+                color: '#ffffff',
+                fontWeight: 600,
+              }}
+            >
+              Save
+            </span>
+          </div>
+        </div>
+      ) : menuOpen ? (
+        <>
+          {/* Left slid-over card strip with clipped text + "..." and pin icon */}
+          <div
+            style={{
+              flex: 1,
+              minWidth: 0,
+              height: '100%',
+              borderRadius: 6,
+              background: color.card,
+              border: `1px solid ${color.cardBorder}`,
+              boxSizing: 'border-box',
+              padding: `${Math.round(10 * itemScale)}px ${Math.round(10 * itemScale)}px`,
+              display: 'flex',
+              alignItems: 'stretch',
+              gap: Math.round(6 * itemScale),
+              overflow: 'hidden',
+            }}
+          >
+            <div
+              style={{
+                flex: 1,
+                minWidth: 0,
+                fontSize: 13 * itemScale,
+                lineHeight: `${18 * itemScale}px`,
+                color: color.text,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'flex-end',
+              }}
+            >
+              {showLabel ? item.label : item.text}
+            </div>
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                fontFamily: font.icons,
+                fontSize: 12 * itemScale,
+                color: color.textDim,
+                flexShrink: 0,
+              }}
+            >
+              <span>{''}</span>
+              <span style={{color: item.pinned ? color.accent : color.textDim}}>
+                {item.pinned ? '' : ''}
+              </span>
+            </div>
+          </div>
+
+          {/* Square full-height secondary action tiles sliding smoothly in from the right */}
+          <div
+            style={{
+              width: actionsWidth,
+              flexShrink: 0,
+              height: '100%',
+              display: 'flex',
+              gap: Math.round(3 * itemScale),
+              opacity: Math.min(1, mp * 1.4),
+              transform: `translateX(${(1 - mp) * 20}px)`,
+              overflow: 'hidden',
+            }}
+          >
+            {/* Native: Paste as text */}
+            <div
+              style={{
+                flex: 1,
+                borderRadius: 6,
+                background: color.card,
+                border:
+                  !item.highlightPencil && !item.highlightEye
+                    ? `2px solid ${color.selected}`
+                    : `1px solid ${color.cardBorder}`,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontFamily: font.icons,
+                fontSize: 16 * itemScale,
+                color: color.text,
+              }}
+            >
+              {''}
+            </div>
+            {/* Native: Delete */}
+            <div
+              style={{
+                flex: 1,
+                borderRadius: 6,
+                background: color.card,
+                border: `1px solid ${color.cardBorder}`,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontFamily: font.icons,
+                fontSize: 16 * itemScale,
+                color: color.text,
+              }}
+            >
+              {''}
+            </div>
+            {/* Mod action: Pencil (Label / Edit label) */}
+            <div
+              style={{
+                flex: 1,
+                borderRadius: 6,
+                background: item.highlightPencil ? `${color.accent}24` : color.card,
+                border: item.highlightPencil
+                  ? `2px solid ${color.accent}`
+                  : `1px solid ${color.cardBorder}`,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontFamily: font.icons,
+                fontSize: 16 * itemScale,
+                color: item.highlightPencil ? color.accent : color.text,
+              }}
+            >
+              {''}
+            </div>
+            {/* Mod action: Eye (Reveal / Mask original text — only when labeled) */}
+            {item.label ? (
+              <div
+                style={{
+                  flex: 1,
+                  borderRadius: 6,
+                  background: item.highlightEye ? `${color.accent}24` : color.card,
+                  border: item.highlightEye
+                    ? `2px solid ${color.accent}`
+                    : `1px solid ${color.cardBorder}`,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontFamily: font.icons,
+                  fontSize: 16 * itemScale,
+                  color: item.highlightEye ? color.accent : color.text,
+                }}
+              >
+                {''}
+              </div>
+            ) : null}
+          </div>
+        </>
+      ) : (
+        <>
+          <div
+            style={{
+              flex: 1,
+              fontSize: 13 * itemScale,
+              lineHeight: `${18 * itemScale}px`,
+              color: color.text,
+              overflow: 'hidden',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+            }}
+          >
+            {showLabel ? (
+              <div
+                style={{
+                  overflow: 'hidden',
+                  display: '-webkit-box',
+                  WebkitLineClamp: 2,
+                  WebkitBoxOrient: 'vertical',
+                }}
+              >
+                <span
+                  style={{
+                    fontFamily: font.icons,
+                    fontSize: 12 * itemScale,
+                    color: color.textDim,
+                    marginRight: Math.round(6 * itemScale),
+                  }}
+                >
+                  {''}
+                </span>
+                <span>{item.label}</span>
+              </div>
+            ) : (
+              <div
+                style={{
+                  overflow: 'hidden',
+                  display: '-webkit-box',
+                  WebkitLineClamp: 2,
+                  WebkitBoxOrient: 'vertical',
+                }}
+              >
+                {item.text}
+              </div>
+            )}
+            {item.sourceBadge ? (
+              <span
+                style={{
+                  alignSelf: 'flex-start',
+                  fontSize: 10 * itemScale,
+                  fontWeight: 600,
+                  padding: '1px 6px',
+                  borderRadius: 4,
+                  background: `${color.accent}24`,
+                  border: `1px solid ${color.accent}77`,
+                  color: color.accent,
+                }}
+              >
+                {item.sourceBadge}
+              </span>
+            ) : null}
+          </div>
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              fontFamily: font.icons,
+              fontSize: 12 * itemScale,
+              color: color.textDim,
+            }}
+          >
+            <span>{''}</span>
+            <span style={{color: item.pinned ? color.accent : color.textDim}}>
+              {item.pinned ? '' : ''}
+            </span>
+          </div>
+        </>
+      )}
     </div>
-  </div>
-);
+  );
+};
 
 export const WinVPanel: React.FC<WinVPanelProps> = ({
   width,
@@ -136,8 +472,13 @@ export const WinVPanel: React.FC<WinVPanelProps> = ({
   view = 'clipboard',
   tabVisibility = {},
   contentScale = 1,
+  itemScale = 1,
   highlightTabs = 0,
   highlightList = 0,
+  showPinnedButton = false,
+  pinnedOnly = false,
+  highlightPinnedButton = 0,
+  items,
 }) => {
   const theme = useTheme();
   const color = palettes[theme.panelMode];
@@ -145,6 +486,11 @@ export const WinVPanel: React.FC<WinVPanelProps> = ({
   const innerHeight = height / contentScale;
   const listHeight = innerHeight - ROW_TITLE - ROW_TABS - ROW_HEADER;
   const selectedTab: TabId = view === 'emoji' ? 'emoji' : 'clipboard';
+
+  const resolvedItems: ClipboardItemSpec[] = items
+    ? items
+    : clipboardItems.map((text, i) => ({text, pinned: i === 1 || i === 4 || i === 7}));
+  const visibleItems = pinnedOnly ? resolvedItems.filter((it) => it.pinned) : resolvedItems;
 
   return (
     <div
@@ -248,16 +594,40 @@ export const WinVPanel: React.FC<WinVPanelProps> = ({
         >
           <span style={{fontSize: 14}}>{view === 'emoji' ? 'Most used' : 'Clipboard'}</span>
           {view === 'clipboard' ? (
-            <span
-              style={{
-                fontSize: 12,
-                padding: '4px 10px',
-                borderRadius: 4,
-                background: color.button,
-              }}
-            >
-              Clear all
-            </span>
+            <div style={{display: 'flex', alignItems: 'center', gap: 6}}>
+              {showPinnedButton ? (
+                <span
+                  style={{
+                    fontSize: 12,
+                    padding: '4px 10px',
+                    borderRadius: 4,
+                    background: pinnedOnly ? color.accent : color.button,
+                    border: highlightPinnedButton && !pinnedOnly
+                      ? `1.5px solid ${color.accent}`
+                      : '1.5px solid transparent',
+                    color: pinnedOnly ? (theme.panelMode === 'dark' ? '#0b1018' : '#ffffff') : color.text,
+                    fontWeight: pinnedOnly ? 600 : 400,
+                    boxShadow: highlightPinnedButton
+                      ? `0 0 ${16 * highlightPinnedButton}px ${color.accent}`
+                      : undefined,
+                  }}
+                >
+                  Pinned
+                </span>
+              ) : null}
+              {!pinnedOnly ? (
+                <span
+                  style={{
+                    fontSize: 12,
+                    padding: '4px 10px',
+                    borderRadius: 4,
+                    background: color.button,
+                  }}
+                >
+                  Clear all
+                </span>
+              ) : null}
+            </div>
           ) : null}
         </div>
 
@@ -274,9 +644,15 @@ export const WinVPanel: React.FC<WinVPanelProps> = ({
           }}
         >
           {view === 'clipboard' ? (
-            <div style={{display: 'flex', flexDirection: 'column', gap: CARD_GAP}}>
-              {clipboardItems.map((text, i) => (
-                <ClipboardCard key={i} text={text} selected={i === 0} color={color} />
+            <div style={{display: 'flex', flexDirection: 'column', gap: Math.round(CARD_GAP * itemScale)}}>
+              {visibleItems.map((item, i) => (
+                <ClipboardCard
+                  key={i}
+                  item={item}
+                  selected={i === 0}
+                  color={color}
+                  itemScale={itemScale}
+                />
               ))}
             </div>
           ) : (
@@ -322,9 +698,12 @@ export const WinVPanel: React.FC<WinVPanelProps> = ({
   );
 };
 
-// How many clipboard cards are fully visible at a given panel height.
-export const visibleCards = (height: number) =>
-  Math.floor((height - ROW_TITLE - ROW_TABS - ROW_HEADER + CARD_GAP) / (CARD_HEIGHT + CARD_GAP));
+// How many clipboard cards are fully visible at a given panel height & item scale.
+export const visibleCards = (height: number, itemScale = 1) =>
+  Math.floor(
+    (height - ROW_TITLE - ROW_TABS - ROW_HEADER + CARD_GAP * itemScale) /
+      ((CARD_HEIGHT + CARD_GAP) * itemScale),
+  );
 
 // How many emoji fit in one row at a given panel width.
 export const emojiPerRow = (width: number) => Math.floor((width - 32) / 41);

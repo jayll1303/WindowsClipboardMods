@@ -6,7 +6,8 @@ import {Theme, useTheme} from '../themes';
 // the row being changed.
 export type SettingRow =
   | {kind: 'number'; label: string; value: number; active?: boolean}
-  | {kind: 'toggle'; label: string; on: number; active?: boolean};
+  | {kind: 'toggle'; label: string; on: number; active?: boolean}
+  | {kind: 'text'; label: string; value: string; active?: boolean};
 
 const Toggle: React.FC<{on: number; theme: Theme}> = ({on, theme}) => (
   <div
@@ -85,6 +86,21 @@ export const SettingsCard: React.FC<{rows: SettingRow[]; width?: number}> = ({
               }}
             >
               {Math.round(row.value)}
+            </span>
+          ) : row.kind === 'text' ? (
+            <span
+              style={{
+                minWidth: 86,
+                textAlign: 'right',
+                padding: '4px 10px',
+                borderBottom: `2px solid ${row.active ? theme.accent : theme.textDim}`,
+                fontFamily: 'ui-monospace, Consolas, monospace',
+                fontWeight: 700,
+                fontSize: 13,
+                color: row.active ? theme.accent : theme.text,
+              }}
+            >
+              {row.value}
             </span>
           ) : (
             <Toggle on={row.on} theme={theme} />
