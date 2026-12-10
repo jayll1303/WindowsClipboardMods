@@ -7,14 +7,20 @@
     "width": 7.73,
     "tabs": 12.65,
     "scale": 4.63,
-    "install": 8.3,
-    "outro": 4.97
+    "install": 8.45,
+    "outro": 4.97,
+    "itemScale": 11.6,
+    "pinned": 9.82,
+    "labels": 14.45,
+    "privateCopy": 11.6
   },
   "short": {
     "hook": 3.63,
-    "taller": 4.38,
-    "tabs": 2.63,
+    "taller": 5.55,
+    "tabs": 2.5,
     "title": 4,
-    "howto": 2.13
+    "howto": 2.13,
+    "pinned": 7.33,
+    "privateCopy": 5.9
   }
 }

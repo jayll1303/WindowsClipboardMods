@@ -7,15 +7,20 @@
     "title": "Meet Win plus V Panel Tweaks, a free mod for Windhawk.",
     "height": "Set the panel height to two hundred percent, and you see seven entries instead of three. The items keep their normal size. The panel just shows more of your history.",
     "width": "Width works too. A wider panel fits more emoji in every row. Both go from fifty to three hundred percent.",
+    "itemScale": "Want even more rows, or bigger cards? Adjust clipboard item size from fifty to two hundred percent without changing the panel width, or scale all content with one switch.",
     "tabs": "Never use the GIF tab? Hide it. Hide kaomoji, symbols, even emoji, until only the clipboard is left. Changes apply right away, and turning the mod off brings every tab back.",
-    "scale": "Prefer bigger items? One switch scales the content with the panel.",
-    "install": "Install Windhawk from windhawk dot net, search for Win plus V Panel Tweaks, click install, and set the size you like.",
+    "pinned": "Need your pinned clips fast? Click the Pinned button next to Clear all, or press Win plus Alt plus V from anywhere to open only your pinned items.",
+    "labels": "You can even label any pinned text item. Open its menu, tap the pencil icon, and type a custom label to mask the preview. Tap the eye icon to peek at the original, while pasting always uses the full text.",
+    "privateCopy": "Copying from Chrome Incognito or Edge InPrivate? Turn on one optional switch to include those copies in your local Win plus V history, without touching cloud sync.",
+    "install": "Install Windhawk from windhawk dot net, search for Win plus V Panel Tweaks, click install, and set it up the way you like.",
     "outro": "It's free and open source. Like and subscribe for more Windows tweaks."
   },
   "short": {
     "hook": "Win plus V only shows three clipboard items?",
-    "taller": "Make the panel taller. Same size items, way more history.",
-    "tabs": "And hide the tabs you never use.",
+    "taller": "Make the panel taller, and scale clipboard items down to fit way more history.",
+    "tabs": "Hide the tabs you never use.",
+    "pinned": "Jump straight to pinned clips with Win plus Alt plus V, and add custom labels to mask sensitive previews.",
+    "privateCopy": "You can even keep Chrome Incognito and Edge InPrivate copies in your local history.",
     "title": "It's Win plus V Panel Tweaks, a free Windhawk mod.",
     "howto": "Search for it in Windhawk."
   }
