@@ -1,0 +1,854 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+
+const MOD_PATH = path.resolve(
+  path.dirname(new URL(import.meta.url).pathname),
+  '../mods/winv-panel-tweaks.wh.cpp'
+);
+
+const modSource = fs.readFileSync(MOD_PATH, 'utf8');
+
+function extractRawJs(varName) {
+  const re = new RegExp(`${varName}[\\s\\S]*?LR"JS\\(([\\s\\S]*?)\\)JS"`);
+  const match = modSource.match(re);
+  assert.ok(match, `Could not extract JS template for ${varName}`);
+  return match[1];
+}
+
+const kScriptTemplate = extractRawJs('kScriptTemplate');
+const panelOpenPrefix = extractRawJs('PanelOpenScript');
+const kRestoreMatch = modSource.match(
+  /kRestorePageConfig\[\]\s*=\s*([\s\S]*?);/
+);
+assert.ok(kRestoreMatch, 'Could not extract kRestorePageConfig');
+const kRestorePageConfig = [...kRestoreMatch[1].matchAll(/L"([^"]*)"/g)]
+  .map((m) => m[1])
+  .join('');
+
+// Minimal DOM + Knockout harness mimicking EdgeHTML WebView for unit testing.
+function createMockEnv(itemsSpec) {
+  class ClassList {
+    constructor(el) {
+      this.el = el;
+    }
+    _list() {
+      return (this.el.className || '').split(/\s+/).filter(Boolean);
+    }
+    contains(c) {
+      return this._list().includes(c);
+    }
+    add(c) {
+      const l = this._list();
+      if (!l.includes(c)) l.push(c);
+      this.el.className = l.join(' ');
+    }
+    remove(c) {
+      this.el.className = this._list()
+        .filter((x) => x !== c)
+        .join(' ');
+    }
+    toggle(c) {
+      if (this.contains(c)) {
+        this.remove(c);
+        return false;
+      }
+      this.add(c);
+      return true;
+    }
+  }
+
+  class MockElement {
+    constructor(tagName) {
+      this.tagName = tagName.toUpperCase();
+      this.nodeType = 1;
+      this.id = '';
+      this.className = '';
+      this.classList = new ClassList(this);
+      this.attributes = new Map();
+      this.children = [];
+      this.parentNode = null;
+      this.style = {};
+      this.value = '';
+      this.type = '';
+      this._textContent = '';
+      this.listeners = new Map();
+      this.clickCount = 0;
+      this.selected = false;
+      this._visible = true;
+    }
+    get firstChild() {
+      return this.children[0] || null;
+    }
+    get nextSibling() {
+      if (!this.parentNode) return null;
+      const idx = this.parentNode.children.indexOf(this);
+      return idx >= 0 ? this.parentNode.children[idx + 1] || null : null;
+    }
+    get textContent() {
+      if (this.children.length === 0) return this._textContent;
+      return (
+        this._textContent +
+        this.children.map((c) => c.textContent).join('')
+      );
+    }
+    set textContent(v) {
+      this._textContent = String(v);
+      this.children = [];
+    }
+    setAttribute(k, v) {
+      const val = String(v);
+      this.attributes.set(k, val);
+      if (k === 'id') this.id = val;
+      if (k === 'class') this.className = val;
+    }
+    getAttribute(k) {
+      if (k === 'id' && this.id) return this.id;
+      if (k === 'class' && this.className) return this.className;
+      return this.attributes.has(k) ? this.attributes.get(k) : null;
+    }
+    hasAttribute(k) {
+      return this.getAttribute(k) !== null;
+    }
+    removeAttribute(k) {
+      this.attributes.delete(k);
+      if (k === 'id') this.id = '';
+      if (k === 'class') this.className = '';
+    }
+    appendChild(child) {
+      if (child.parentNode) child.parentNode.removeChild(child);
+      child.parentNode = this;
+      this.children.push(child);
+      return child;
+    }
+    insertBefore(child, ref) {
+      if (child.parentNode) child.parentNode.removeChild(child);
+      child.parentNode = this;
+      if (!ref) {
+        this.children.push(child);
+        return child;
+      }
+      const idx = this.children.indexOf(ref);
+      if (idx < 0) this.children.push(child);
+      else this.children.splice(idx, 0, child);
+      return child;
+    }
+    removeChild(child) {
+      const idx = this.children.indexOf(child);
+      if (idx >= 0) {
+        this.children.splice(idx, 1);
+        child.parentNode = null;
+      }
+      return child;
+    }
+    contains(other) {
+      let cur = other;
+      while (cur) {
+        if (cur === this) return true;
+        cur = cur.parentNode;
+      }
+      return false;
+    }
+    addEventListener(type, fn, capture = false) {
+      const key = `${type}:${!!capture}`;
+      if (!this.listeners.has(key)) this.listeners.set(key, []);
+      this.listeners.get(key).push(fn);
+    }
+    removeEventListener(type, fn, capture = false) {
+      const key = `${type}:${!!capture}`;
+      if (!this.listeners.has(key)) return;
+      this.listeners.set(
+        key,
+        this.listeners.get(key).filter((f) => f !== fn)
+      );
+    }
+    dispatchEvent(event) {
+      event.target = event.target || this;
+      // Walk capture from document down to this, then bubble from this up.
+      const pathNodes = [];
+      let cur = this;
+      while (cur) {
+        pathNodes.unshift(cur);
+        cur = cur.parentNode;
+      }
+      // Capture phase
+      for (const node of pathNodes) {
+        if (event._stopped) break;
+        const fns = node.listeners.get(`${event.type}:true`) || [];
+        for (const fn of [...fns]) {
+          fn(event);
+        }
+      }
+      // Target / bubble phase
+      for (let i = pathNodes.length - 1; i >= 0; i--) {
+        if (event._stopped) break;
+        const node = pathNodes[i];
+        const fns = node.listeners.get(`${event.type}:false`) || [];
+        for (const fn of [...fns]) {
+          fn(event);
+        }
+      }
+      return !event.defaultPrevented;
+    }
+    focus() {
+      doc.activeElement = this;
+    }
+    select() {
+      this.selected = true;
+    }
+    click() {
+      this.clickCount += 1;
+      const evt = createEvent('click', this);
+      this.dispatchEvent(evt);
+    }
+    getClientRects() {
+      let cur = this;
+      while (cur && cur.nodeType === 1) {
+        if (!cur._visible || (cur.style && cur.style.display === 'none')) {
+          return [];
+        }
+        cur = cur.parentNode;
+      }
+      return [{ width: 300, height: 40 }];
+    }
+    matches(selector) {
+      return selector
+        .split(',')
+        .map((s) => s.trim())
+        .some((part) => matchSimpleSelector(this, part));
+    }
+    closest(selector) {
+      let cur = this;
+      while (cur && cur.nodeType === 1) {
+        if (cur.matches(selector)) return cur;
+        cur = cur.parentNode;
+      }
+      return null;
+    }
+    querySelectorAll(selector) {
+      const results = [];
+      const walk = (node) => {
+        for (const child of node.children) {
+          if (child.matches(selector)) results.push(child);
+          walk(child);
+        }
+      };
+      walk(this);
+      return results;
+    }
+    querySelector(selector) {
+      return this.querySelectorAll(selector)[0] || null;
+    }
+  }
+
+  function matchSingleToken(el, token) {
+    if (!el || el.nodeType !== 1) return false;
+    // Split tag, classes, attributes
+    const tagMatch = token.match(/^([a-zA-Z0-9_-]+)/);
+    if (tagMatch && el.tagName !== tagMatch[1].toUpperCase()) return false;
+    for (const cls of token.matchAll(/\.([a-zA-Z0-9_-]+)/g)) {
+      if (!el.classList.contains(cls[1])) return false;
+    }
+    for (const attr of token.matchAll(/\[([a-zA-Z0-9_-]+)(?:="([^"]*)")?\]/g)) {
+      const actual = el.getAttribute(attr[1]);
+      if (actual === null) return false;
+      if (attr[2] !== undefined && actual !== attr[2]) return false;
+    }
+    return true;
+  }
+
+  function matchSimpleSelector(el, sel) {
+    const parts = sel.trim().split(/\s+/);
+    if (!matchSingleToken(el, parts[parts.length - 1])) return false;
+    let cur = el.parentNode;
+    for (let i = parts.length - 2; i >= 0; i--) {
+      while (cur && cur.nodeType === 1 && !matchSingleToken(cur, parts[i])) {
+        cur = cur.parentNode;
+      }
+      if (!cur || cur.nodeType !== 1) return false;
+      cur = cur.parentNode;
+    }
+    return true;
+  }
+
+  function createEvent(type, target, props = {}) {
+    return Object.assign(
+      {
+        type,
+        target,
+        defaultPrevented: false,
+        _stopped: false,
+        preventDefault() {
+          this.defaultPrevented = true;
+        },
+        stopPropagation() {
+          this._stopped = true;
+        },
+      },
+      props
+    );
+  }
+
+  // Minimal Knockout observable mock
+  function observable(initial) {
+    let value = initial;
+    const subs = [];
+    const fn = function (...args) {
+      if (args.length === 0) return value;
+      value = args[0];
+      for (const s of [...subs]) s(value);
+      return fn;
+    };
+    fn.peek = () => value;
+    fn.subscribe = (cb) => {
+      subs.push(cb);
+      return {
+        dispose() {
+          const i = subs.indexOf(cb);
+          if (i >= 0) subs.splice(i, 1);
+        },
+      };
+    };
+    fn._isObservable = true;
+    fn._isWriteable = true;
+    return fn;
+  }
+
+  const koData = new WeakMap();
+  const koCtx = new WeakMap();
+  const ko = {
+    isObservable: (x) => !!(x && x._isObservable),
+    isWriteableObservable: (x) => !!(x && x._isWriteable),
+    unwrap: (x) => (x && x._isObservable ? x() : x),
+    computed: (fn) => {
+      fn();
+      return { dispose() {} };
+    },
+    dataFor: (el) => koData.get(el),
+    contextFor: (el) => koCtx.get(el),
+  };
+
+  // Document root
+  const doc = new MockElement('document');
+  doc.nodeType = 9;
+  doc.head = new MockElement('head');
+  doc.body = new MockElement('body');
+  doc.documentElement = doc;
+  doc.appendChild(doc.head);
+  doc.appendChild(doc.body);
+  doc.activeElement = null;
+  doc.createElement = (tag) => new MockElement(tag);
+  doc.getElementById = (id) => {
+    const walk = (n) => {
+      for (const c of n.children) {
+        if (c.id === id) return c;
+        const found = walk(c);
+        if (found) return found;
+      }
+      return null;
+    };
+    return walk(doc);
+  };
+
+  // Navigation menu + root VM
+  const navContainer = doc.createElement('div');
+  navContainer.id = 'navigation-menu-container';
+  doc.body.appendChild(navContainer);
+
+  const navItems = [
+    { id: observable('recent'), shouldBeHidden: observable(false) },
+    { id: observable('gif/1'), shouldBeHidden: observable(false) },
+    { id: observable('clipboard'), shouldBeHidden: observable(false) },
+  ];
+  const rootVm = {
+    navigationMenuViewModel: { navigationMenuItems: observable(navItems) },
+    viewDimensionsProvider: Object.create({
+      onContainerViewSizeInfoUpdated(info) {
+        return info;
+      },
+    }),
+  };
+  koData.set(navContainer, rootVm);
+
+  // Clipboard header + list
+  const header = doc.createElement('div');
+  header.className = 'category-header-container';
+  const label = doc.createElement('div');
+  label.className = 'category-header-text';
+  label.textContent = 'Clipboard';
+  header.appendChild(label);
+  doc.body.appendChild(header);
+
+  const ul = doc.createElement('ul');
+  doc.body.appendChild(ul);
+
+  const koItems = [];
+  const itemElements = [];
+  for (const spec of itemsSpec) {
+    const vmItem = { isPinned: observable(!!spec.pinned) };
+    koItems.push(vmItem);
+    const li = doc.createElement('li');
+    li.setAttribute('ux-test-class', 'expanded-view-list-item');
+    li.setAttribute('tabindex', '0');
+    const textDiv = doc.createElement('div');
+    textDiv.textContent = spec.text;
+    const btn = doc.createElement('button');
+    btn.setAttribute('tabindex', '0');
+    li.appendChild(textDiv);
+    li.appendChild(btn);
+    koData.set(li, vmItem);
+    ul.appendChild(li);
+    itemElements.push(li);
+  }
+
+  const evl = {
+    config: { header: { template: 'clipboard-history-list-header-template' } },
+    items: observable(koItems),
+  };
+  koCtx.set(header, { expandedViewList: evl, $data: evl });
+
+  // Fake MutationObserver
+  class MockMutationObserver {
+    constructor(cb) {
+      this.cb = cb;
+      this.connected = false;
+    }
+    observe() {
+      this.connected = true;
+    }
+    disconnect() {
+      this.connected = false;
+    }
+  }
+
+  const win = {
+    document: doc,
+    ko,
+    MutationObserver: MockMutationObserver,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    Date,
+    Object,
+    Array,
+    String,
+    parseInt,
+  };
+  win.window = win;
+
+  const context = vm.createContext(win);
+
+  function runScript(configJs) {
+    const code = kScriptTemplate.replace('%CONFIG%', configJs);
+    return vm.runInContext(code, context);
+  }
+
+  function runPanelOpen(pinnedOnly) {
+    const code = `${panelOpenPrefix}${pinnedOnly ? 'true' : 'false'})`;
+    return vm.runInContext(code, context);
+  }
+
+  function flushPass() {
+    if (win.__winvPanelTweaks && win.__winvPanelTweaks.runPassSync) {
+      win.__winvPanelTweaks.runPassSync();
+    }
+  }
+
+  return {
+    win,
+    doc,
+    header,
+    itemElements,
+    koItems,
+    createEvent,
+    runScript,
+    runPanelOpen,
+    flushPass,
+  };
+}
+
+test('injected JS is ES5-compatible for EdgeHTML', () => {
+  const sample = kScriptTemplate.replace(
+    '%CONFIG%',
+    '{hidden:[],keepScale:false,contentWidth:360,contentHeight:368,pinnedView:true,pinnedButton:true,clipboardSearch:true,quickPaste:true}'
+  );
+  // Must parse cleanly
+  assert.doesNotThrow(() => new Function(sample));
+  assert.doesNotThrow(() => new Function(`${panelOpenPrefix}false)`));
+
+  // No ES6+ syntax forbidden in legacy EdgeHTML
+  const combined = sample + '\n' + panelOpenPrefix;
+  assert.equal(/\bconst\s+/.test(combined), false, 'Found const in ES5 script');
+  assert.equal(/\blet\s+/.test(combined), false, 'Found let in ES5 script');
+  assert.equal(/=>/.test(combined), false, 'Found arrow function in ES5 script');
+  assert.equal(/\?\./.test(combined), false, 'Found optional chaining in ES5 script');
+  assert.equal(/\?\?/.test(combined), false, 'Found nullish coalescing in ES5 script');
+  assert.equal(/`/.test(combined), false, 'Found template literal in ES5 script');
+});
+
+test('search filters case-insensitively, composes with Pinned, and re-indexes badges 1-9', () => {
+  const items = Array.from({ length: 11 }, (_, i) => ({
+    text: i === 0 ? 'git rebase -i HEAD~3' : i === 2 ? 'GIT status' : `item number ${i + 1}`,
+    pinned: i === 2 || i === 5,
+  }));
+  const env = createMockEnv(items);
+
+  const status = env.runScript(
+    '{hidden:[],keepScale:false,contentWidth:360,contentHeight:368,pinnedView:true,pinnedButton:true,clipboardSearch:true,quickPaste:true}'
+  );
+  assert.equal(status, 'installed');
+  env.flushPass();
+
+  // First 9 items have data-winv-index 1..9; 10th and 11th do not.
+  for (let i = 0; i < 9; i++) {
+    assert.equal(env.itemElements[i].getAttribute('data-winv-index'), String(i + 1));
+  }
+  assert.equal(env.itemElements[9].getAttribute('data-winv-index'), null);
+  assert.equal(env.itemElements[10].getAttribute('data-winv-index'), null);
+
+  // Filter with "git"
+  const input = env.header.querySelector('.winv-search-input');
+  assert.ok(input, 'Search input should exist');
+  input.value = 'git';
+  input.dispatchEvent(env.createEvent('input', input));
+  env.flushPass();
+
+  // Items 0 and 2 match -> badges 1 and 2; all others hidden and lose tabindex & index
+  assert.equal(env.itemElements[0].hasAttribute('data-winv-hidden'), false);
+  assert.equal(env.itemElements[0].getAttribute('data-winv-index'), '1');
+  assert.equal(env.itemElements[1].hasAttribute('data-winv-hidden'), true);
+  assert.equal(env.itemElements[1].getAttribute('tabindex'), null);
+  assert.equal(env.itemElements[1].getAttribute('data-winv-tabindex'), '0');
+  assert.equal(env.itemElements[1].getAttribute('data-winv-index'), null);
+  assert.equal(env.itemElements[2].hasAttribute('data-winv-hidden'), false);
+  assert.equal(env.itemElements[2].getAttribute('data-winv-index'), '2');
+
+  // Combine with Pinned view -> only item 2 (pinned AND matches "git") remains as badge 1
+  const pinnedBtn = env.header.querySelector('.winv-pinned-action button');
+  pinnedBtn.click();
+  env.flushPass();
+  assert.equal(env.itemElements[0].hasAttribute('data-winv-hidden'), true);
+  assert.equal(env.itemElements[2].hasAttribute('data-winv-hidden'), false);
+  assert.equal(env.itemElements[2].getAttribute('data-winv-index'), '1');
+
+  // Non-matching query shows "No matching items"
+  input.value = 'zzzz-not-found';
+  input.dispatchEvent(env.createEvent('input', input));
+  env.flushPass();
+  const empty = env.header.querySelector('.winv-pinned-empty');
+  assert.ok(empty);
+  assert.equal(empty.textContent, 'No matching items');
+
+  // Esc clears query and restores pinned items
+  const esc1 = env.createEvent('keydown', input, { keyCode: 27, key: 'Escape' });
+  input.dispatchEvent(esc1);
+  env.flushPass();
+  assert.equal(esc1.defaultPrevented, true);
+  assert.equal(input.value, '');
+  assert.equal(env.itemElements[2].hasAttribute('data-winv-hidden'), false);
+  assert.equal(env.itemElements[5].hasAttribute('data-winv-hidden'), false);
+
+  // Second Esc when empty does NOT preventDefault (lets Windows close panel)
+  const esc2 = env.createEvent('keydown', input, { keyCode: 27, key: 'Escape' });
+  input.dispatchEvent(esc2);
+  assert.equal(esc2.defaultPrevented, false);
+});
+
+test('keyboard UX: Enter pastes 1st match, Down focuses list, Ctrl+F / slash returns to search, Alt+1..9 quick-pastes', () => {
+  const env = createMockEnv([
+    { text: 'alpha', pinned: false },
+    { text: 'beta', pinned: false },
+    { text: 'gamma', pinned: true },
+  ]);
+  env.runScript(
+    '{hidden:[],keepScale:false,contentWidth:360,contentHeight:368,pinnedView:true,pinnedButton:true,clipboardSearch:true,quickPaste:true}'
+  );
+  env.flushPass();
+
+  const input = env.header.querySelector('.winv-search-input');
+
+  // Filter to "beta" + Enter -> pastes item 1 (index 1 in original array, 0 in visible)
+  input.value = 'beta';
+  input.dispatchEvent(env.createEvent('input', input));
+  env.flushPass();
+
+  const enterEvt = env.createEvent('keydown', input, { keyCode: 13, key: 'Enter' });
+  input.dispatchEvent(enterEvt);
+  assert.equal(enterEvt.defaultPrevented, true);
+  assert.equal(env.itemElements[1].clickCount, 1);
+
+  // Clear filter, test Down arrow moves focus to first item
+  input.value = '';
+  input.dispatchEvent(env.createEvent('input', input));
+  env.flushPass();
+
+  const downEvt = env.createEvent('keydown', input, { keyCode: 40, key: 'ArrowDown' });
+  input.dispatchEvent(downEvt);
+  assert.equal(env.doc.activeElement, env.itemElements[0]);
+
+  // '/' from list jumps focus back to search input
+  const slashEvt = env.createEvent('keydown', env.itemElements[0], { keyCode: 191, key: '/' });
+  env.itemElements[0].dispatchEvent(slashEvt);
+  assert.equal(slashEvt.defaultPrevented, true);
+  assert.equal(env.doc.activeElement, input);
+
+  // Ctrl+F from list jumps focus back to search input
+  env.itemElements[1].focus();
+  const ctrlF = env.createEvent('keydown', env.itemElements[1], {
+    ctrlKey: true,
+    keyCode: 70,
+    key: 'f',
+  });
+  env.itemElements[1].dispatchEvent(ctrlF);
+  assert.equal(ctrlF.defaultPrevented, true);
+  assert.equal(env.doc.activeElement, input);
+
+  // Alt+3 (top row) from inside search input pastes 3rd visible item ('gamma')
+  const alt3 = env.createEvent('keydown', input, { altKey: true, keyCode: 51, key: '3' });
+  input.dispatchEvent(alt3);
+  assert.equal(alt3.defaultPrevented, true);
+  assert.equal(env.itemElements[2].clickCount, 1);
+
+  // Alt+2 (Numpad) from list pastes 2nd visible item ('beta')
+  const altNum2 = env.createEvent('keydown', env.itemElements[0], { altKey: true, keyCode: 98, key: '2' });
+  env.itemElements[0].dispatchEvent(altNum2);
+  assert.equal(altNum2.defaultPrevented, true);
+  assert.equal(env.itemElements[1].clickCount, 2);
+
+  // Alt+9 out of range does nothing
+  const alt9 = env.createEvent('keydown', input, { altKey: true, keyCode: 57, key: '9' });
+  input.dispatchEvent(alt9);
+  assert.equal(alt9.defaultPrevented, false);
+});
+
+test('PanelOpenScript resets query & auto-focuses search only when Clipboard view is visible', () => {
+  const env = createMockEnv([
+    { text: 'first', pinned: false },
+    { text: 'second', pinned: true },
+  ]);
+  env.runScript(
+    '{hidden:[],keepScale:false,contentWidth:360,contentHeight:368,pinnedView:true,pinnedButton:true,clipboardSearch:true,quickPaste:true}'
+  );
+  env.flushPass();
+
+  const input = env.header.querySelector('.winv-search-input');
+  input.value = 'old-query';
+  input.dispatchEvent(env.createEvent('input', input));
+  env.flushPass();
+
+  // Simulate reopening Win+V -> clears query and focuses search
+  env.itemElements[0].focus();
+  env.runPanelOpen(false);
+  env.flushPass();
+  assert.equal(input.value, '');
+  assert.equal(env.doc.activeElement, input);
+
+  // Simulate Emoji tab (Clipboard header hidden) -> does NOT steal focus or fire Alt+1
+  env.header._visible = false;
+  const emojiEl = env.doc.createElement('div');
+  env.doc.body.appendChild(emojiEl);
+  emojiEl.focus();
+  env.runPanelOpen(false);
+  env.flushPass();
+  assert.equal(env.doc.activeElement, emojiEl);
+
+  const alt1Hidden = env.createEvent('keydown', emojiEl, { altKey: true, keyCode: 49, key: '1' });
+  emojiEl.dispatchEvent(alt1Hidden);
+  assert.equal(alt1Hidden.defaultPrevented, false);
+  assert.equal(env.itemElements[0].clickCount, 0);
+});
+
+test('kRestorePageConfig cleanly removes search box, badges, styles, listeners, and restores tabindex', () => {
+  const env = createMockEnv([
+    { text: 'one', pinned: false },
+    { text: 'two', pinned: true },
+  ]);
+  env.runScript(
+    '{hidden:["gif"],keepScale:false,contentWidth:360,contentHeight:368,pinnedView:true,pinnedButton:true,clipboardSearch:true,quickPaste:true}'
+  );
+  env.flushPass();
+
+  const input = env.header.querySelector('.winv-search-input');
+  input.value = 'two';
+  input.dispatchEvent(env.createEvent('input', input));
+  env.flushPass();
+  assert.equal(env.itemElements[0].hasAttribute('data-winv-hidden'), true);
+  assert.equal(env.itemElements[1].getAttribute('data-winv-index'), '1');
+
+  // Unload / restore
+  const restoreStatus = env.runScript(kRestorePageConfig);
+  assert.equal(restoreStatus, 'removed');
+  assert.equal(env.win.__winvPanelTweaks, undefined);
+  assert.equal(env.header.querySelector('.winv-search-wrap'), null);
+  assert.equal(env.header.querySelector('.winv-pinned-action'), null);
+  assert.equal(env.doc.getElementById('winv-panel-tweaks-pinned-style'), null);
+  assert.equal(env.itemElements[0].hasAttribute('data-winv-hidden'), false);
+  assert.equal(env.itemElements[0].getAttribute('tabindex'), '0');
+  assert.equal(env.itemElements[1].getAttribute('data-winv-index'), null);
+
+  // Alt+1 listener was disposed
+  const alt1 = env.createEvent('keydown', env.doc.body, { altKey: true, keyCode: 49, key: '1' });
+  env.doc.body.dispatchEvent(alt1);
+  assert.equal(alt1.defaultPrevented, false);
+  assert.equal(env.itemElements[0].clickCount, 0);
+});
+
+test('fast typing + Enter / Alt+1 works synchronously without waiting for async pass', () => {
+  const env = createMockEnv([
+    { text: 'first alpha', pinned: false },
+    { text: 'second beta', pinned: false },
+    { text: 'third gamma', pinned: false },
+  ]);
+  env.runScript(
+    '{hidden:[],keepScale:false,contentWidth:360,contentHeight:368,pinnedView:true,pinnedButton:true,clipboardSearch:true,quickPaste:true}'
+  );
+  env.flushPass();
+
+  const input = env.header.querySelector('.winv-search-input');
+
+  // Type "gamma" and IMMEDIATELY press Enter without flushPass()
+  input.value = 'gamma';
+  input.dispatchEvent(env.createEvent('input', input));
+  const enterEvt = env.createEvent('keydown', input, { keyCode: 13, key: 'Enter' });
+  input.dispatchEvent(enterEvt);
+  assert.equal(enterEvt.defaultPrevented, true);
+  assert.equal(env.itemElements[2].clickCount, 1);
+  assert.equal(env.itemElements[0].clickCount, 0);
+
+  // Type "beta" and IMMEDIATELY press Alt+1 without flushPass()
+  input.value = 'beta';
+  input.dispatchEvent(env.createEvent('input', input));
+  const alt1 = env.createEvent('keydown', input, { altKey: true, keyCode: 49, key: '1' });
+  input.dispatchEvent(alt1);
+  assert.equal(alt1.defaultPrevented, true);
+  assert.equal(env.itemElements[1].clickCount, 1);
+
+  // Clicking clear button restores all items synchronously and keeps focus on input
+  const clearBtn = env.header.querySelector('.winv-search-clear');
+  clearBtn.click();
+  assert.equal(input.value, '');
+  assert.equal(env.doc.activeElement, input);
+  assert.equal(env.itemElements[0].hasAttribute('data-winv-hidden'), false);
+  assert.equal(env.itemElements[2].hasAttribute('data-winv-hidden'), false);
+});
+
+test('Shift+/ (?), slash inside input, and AltGr do not hijack shortcuts', () => {
+  const env = createMockEnv([
+    { text: 'alpha', pinned: false },
+    { text: 'beta', pinned: false },
+  ]);
+  env.runScript(
+    '{hidden:[],keepScale:false,contentWidth:360,contentHeight:368,pinnedView:true,pinnedButton:true,clipboardSearch:true,quickPaste:true}'
+  );
+  env.flushPass();
+
+  const input = env.header.querySelector('.winv-search-input');
+  env.itemElements[0].focus();
+
+  // Shift+/ ('?') should NOT steal focus to search
+  const questionMark = env.createEvent('keydown', env.itemElements[0], {
+    shiftKey: true,
+    keyCode: 191,
+    key: '?',
+  });
+  env.itemElements[0].dispatchEvent(questionMark);
+  assert.equal(questionMark.defaultPrevented, false);
+  assert.equal(env.doc.activeElement, env.itemElements[0]);
+
+  // '/' typed inside search input should NOT select/hijack the input
+  input.focus();
+  input.selected = false;
+  const slashInInput = env.createEvent('keydown', input, { keyCode: 191, key: '/' });
+  input.dispatchEvent(slashInInput);
+  assert.equal(slashInInput.defaultPrevented, false);
+  assert.equal(input.selected, false);
+
+  // AltGr (ctrlKey + altKey + 1) should NOT trigger quick-paste
+  const altGr1 = env.createEvent('keydown', input, {
+    ctrlKey: true,
+    altKey: true,
+    keyCode: 49,
+    key: '1',
+  });
+  input.dispatchEvent(altGr1);
+  assert.equal(altGr1.defaultPrevented, false);
+  assert.equal(env.itemElements[0].clickCount, 0);
+});
+
+test('focusSearch expires after 250ms and cancels immediately on mousedown or Tab', async () => {
+  const env = createMockEnv([
+    { text: 'alpha', pinned: false },
+    { text: 'beta', pinned: true },
+  ]);
+  env.runScript(
+    '{hidden:[],keepScale:false,contentWidth:360,contentHeight:368,pinnedView:true,pinnedButton:true,clipboardSearch:true,quickPaste:true}'
+  );
+  env.flushPass();
+
+  const input = env.header.querySelector('.winv-search-input');
+
+  // Open panel -> focusSearch is true, then wait >300ms -> focusSearch must clear to false
+  env.runPanelOpen(false);
+  env.flushPass();
+  assert.equal(env.doc.activeElement, input);
+  await new Promise((r) => setTimeout(r, 320));
+  assert.equal(env.win.__winvPanelTweaks.focusSearch, false);
+
+  // Focusing another element and running pass() later must NOT yank focus back to search
+  env.itemElements[0].focus();
+  env.flushPass();
+  assert.equal(env.doc.activeElement, env.itemElements[0]);
+
+  // mousedown outside searchInput immediately cancels focusSearch
+  env.runPanelOpen(false);
+  env.flushPass();
+  assert.equal(env.win.__winvPanelTweaks.focusSearch, true);
+  env.itemElements[0].dispatchEvent(env.createEvent('mousedown', env.itemElements[0]));
+  assert.equal(env.win.__winvPanelTweaks.focusSearch, false);
+
+  // Tab keydown immediately cancels focusSearch
+  env.runPanelOpen(false);
+  env.flushPass();
+  assert.equal(env.win.__winvPanelTweaks.focusSearch, true);
+  input.dispatchEvent(env.createEvent('keydown', input, { keyCode: 9, key: 'Tab' }));
+  assert.equal(env.win.__winvPanelTweaks.focusSearch, false);
+});
+
+test('live settings toggles cleanly disable clipboardSearch or quickPaste without duplicating listeners', () => {
+  const env = createMockEnv([
+    { text: 'alpha', pinned: false },
+    { text: 'beta', pinned: true },
+  ]);
+  env.runScript(
+    '{hidden:[],keepScale:false,contentWidth:360,contentHeight:368,pinnedView:true,pinnedButton:true,clipboardSearch:true,quickPaste:true}'
+  );
+  env.flushPass();
+
+  // Disable clipboardSearch while keeping pinnedView & quickPaste
+  env.runScript(
+    '{hidden:[],keepScale:false,contentWidth:360,contentHeight:368,pinnedView:true,pinnedButton:true,clipboardSearch:false,quickPaste:true}'
+  );
+  env.flushPass();
+  assert.equal(env.header.querySelector('.winv-search-wrap'), null);
+  assert.equal(env.itemElements[0].getAttribute('data-winv-index'), '1');
+
+  // Alt+1 should fire exactly once (no duplicated keydown listeners across re-runs)
+  const alt1 = env.createEvent('keydown', env.doc.body, { altKey: true, keyCode: 49, key: '1' });
+  env.doc.body.dispatchEvent(alt1);
+  assert.equal(env.itemElements[0].clickCount, 1);
+
+  // Disable quickPaste while keeping clipboardSearch
+  env.runScript(
+    '{hidden:[],keepScale:false,contentWidth:360,contentHeight:368,pinnedView:true,pinnedButton:true,clipboardSearch:true,quickPaste:false}'
+  );
+  env.flushPass();
+  assert.ok(env.header.querySelector('.winv-search-wrap'));
+  assert.equal(env.itemElements[0].getAttribute('data-winv-index'), null);
+  const alt1Off = env.createEvent('keydown', env.doc.body, { altKey: true, keyCode: 49, key: '1' });
+  env.doc.body.dispatchEvent(alt1Off);
+  assert.equal(alt1Off.defaultPrevented, false);
+  assert.equal(env.itemElements[0].clickCount, 1);
+});
