@@ -399,12 +399,13 @@ function createMockEnv(itemsSpec) {
       return Promise.resolve();
     },
     isDelegationStartedExpectedState() {
-      return !!this._delegationStarted;
+      return !!this._delegationStarted && !!this.isSearchBoxVisible();
     },
   };
   const delegationModel = Object.create(delegationProto);
   delegationModel.keyEventNotificationListeners = keyEventNotificationListeners;
   delegationModel.shouldHtmlDelegationTargetHideText = observable(false);
+  delegationModel.isSearchBoxVisible = observable(false);
   // Mirrors Windows binding this.onKeyNotified.bind(this) at construction time.
   const boundOnKeyNotified = delegationModel.onKeyNotified.bind(delegationModel);
   const rootVm = {
@@ -936,6 +937,8 @@ test('DelegationModel keyEventNotificationListeners defers Alt+1..9 until Alt re
   assert.equal(env.stopRequests.length, 1);
   assert.ok(env.delegationModel.htmlDelegationTarget);
   assert.equal(env.delegationModel.htmlDelegationTarget.htmlTextBox, input);
+  assert.equal(env.delegationModel.isSearchBoxVisible(), true);
+  assert.equal(env.delegationModel.isDelegationStartedExpectedState(), true);
 
   // Native delegation updating htmlTextBinding filters the list live
   env.delegationModel.htmlDelegationTarget.htmlTextBinding('second');
@@ -943,9 +946,10 @@ test('DelegationModel keyEventNotificationListeners defers Alt+1..9 until Alt re
   assert.equal(env.itemElements[1].hasAttribute('data-winv-hidden'), false);
   assert.equal(env.itemElements[1].getAttribute('data-winv-index'), '1');
 
-  // Restore stops delegation, removes listener, and deletes keyNotificationStopRequested override
+  // Restore stops delegation, resets isSearchBoxVisible, removes listener, and deletes override
   env.runScript(kRestorePageConfig);
   assert.equal(env.delegationModel.keyEventNotificationListeners().length, 0);
   assert.equal(env.delegationModel.htmlDelegationTarget, null);
+  assert.equal(env.delegationModel.isSearchBoxVisible(), false);
   assert.equal(Object.prototype.hasOwnProperty.call(env.delegationModel, 'keyNotificationStopRequested'), false);
 });

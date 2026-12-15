@@ -402,12 +402,16 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
 
   function stopSearchDelegation() {
     var dm = S.delegationModel;
-    if (dm && S.delegationTarget && dm.htmlDelegationTarget === S.delegationTarget &&
-        typeof dm.stopDelegationAsync === 'function') {
+    var wasMine = !!(dm && S.delegationTarget && dm.htmlDelegationTarget === S.delegationTarget);
+    if (wasMine && typeof dm.stopDelegationAsync === 'function') {
       try {
         var p = dm.stopDelegationAsync(0);
         if (p && typeof p.catch === 'function') p.catch(function () {});
       } catch (err) {}
+    }
+    if (S.forcedSearchBoxVisible && dm && typeof dm.isSearchBoxVisible === 'function') {
+      S.forcedSearchBoxVisible = false;
+      if (wasMine) dm.isSearchBoxVisible(false);
     }
     if (S.searchInput && S.searchInput.classList) {
       S.searchInput.classList.remove('winv-search-input-hide-text');
@@ -437,12 +441,17 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     if (S.queryObs.peek ? S.queryObs.peek() !== S.query : S.queryObs() !== S.query) {
       S.queryObs(S.query || '');
     }
+    if (typeof dm.isSearchBoxVisible === 'function' && !dm.isSearchBoxVisible()) {
+      dm.isSearchBoxVisible(true);
+      S.forcedSearchBoxVisible = true;
+    }
     var alreadyActive = S.delegationTarget &&
       dm.htmlDelegationTarget === S.delegationTarget &&
       S.delegationTarget.htmlTextBox === input &&
       typeof dm.isDelegationStartedExpectedState === 'function' &&
       dm.isDelegationStartedExpectedState();
     if (alreadyActive) return;
+    if (input.classList) input.classList.remove('winv-search-input-hide-text');
     S.delegationTarget = { htmlTextBinding: S.queryObs, htmlTextBox: input };
     try {
       var p = dm.startDelegationAsync(S.delegationTarget, 0);
@@ -540,8 +549,15 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         var s = window.__winvPanelTweaks;
         if (!s || !s.searchInput || !s.searchInput.classList) return;
         var mine = s.delegationTarget && dm.htmlDelegationTarget === s.delegationTarget;
-        if (mine && hide) s.searchInput.classList.add('winv-search-input-hide-text');
-        else s.searchInput.classList.remove('winv-search-input-hide-text');
+        if (mine && hide) {
+          s.searchInput.classList.add('winv-search-input-hide-text');
+          if (typeof s.searchInput.setSelectionRange === 'function') {
+            var len = (s.searchInput.value || '').length;
+            try { s.searchInput.setSelectionRange(len, len); } catch (err) {}
+          }
+        } else {
+          s.searchInput.classList.remove('winv-search-input-hide-text');
+        }
       });
     }
 
@@ -661,8 +677,9 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       '.winv-search-wrap::before{content:"\\e721";font-family:"Segoe Fluent Icons","Segoe MDL2 Assets",sans-serif;font-size:calc(13px * var(--expanded-view-scale-ratio, 1));line-height:1;color:var(--foreground-secondary-rest-color, currentColor);opacity:.8;margin-right:calc(8px * var(--expanded-view-scale-ratio, 1));flex:0 0 auto;pointer-events:none}',
       'body[dir=rtl] .winv-search-wrap::before{margin-right:0;margin-left:calc(8px * var(--expanded-view-scale-ratio, 1))}',
       '.winv-search-wrap.winv-search-focused{border-bottom-color:var(--system-accent-color);box-shadow:inset 0 calc(-1px * var(--expanded-view-scale-ratio, 1)) 0 0 var(--system-accent-color)}',
-      '.winv-search-input{box-sizing:border-box;flex:1 1 auto;min-width:0;width:100%;height:100%;padding:0;border:0;background:transparent;color:var(--foreground-primary-rest-color, inherit);font-family:"Segoe UI Variable","Segoe UI Variable Text","Segoe UI",sans-serif;font-size:calc(13px * var(--expanded-view-scale-ratio, 1));outline:none}',
-      '.winv-search-input.winv-search-input-hide-text{color:transparent}',
+      '.winv-search-input{box-sizing:border-box;flex:1 1 auto;min-width:0;width:100%;height:auto;max-height:100%;padding:0;margin:0;border:0;border-radius:0;background:transparent;color:var(--foreground-primary-rest-color, inherit);font-family:"Segoe UI Variable","Segoe UI Variable Text","Segoe UI",sans-serif;font-size:calc(14px * var(--expanded-view-scale-ratio, 1));line-height:normal;outline:none;box-shadow:none}',
+      '.winv-search-input.winv-search-input-hide-text{color:transparent;caret-color:transparent}',
+      '.winv-search-input.winv-search-input-hide-text::selection{color:transparent;background:transparent}',
       '.winv-search-input::-ms-input-placeholder{color:var(--search-box-placeholder, rgba(128,128,128,0.75))}',
       '.winv-search-input::placeholder{color:var(--search-box-placeholder, rgba(128,128,128,0.75))}',
       '.winv-search-input::-ms-clear{display:none}',
@@ -688,8 +705,11 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         focusTimer = 0;
         var s = window.__winvPanelTweaks;
         if (!s || !s.focusSearch) return;
-        if (s.searchInput && isElementVisible(s.clipboardHeader) && document.activeElement !== s.searchInput && typeof s.searchInput.focus === 'function') {
-          s.searchInput.focus();
+        if (s.searchInput && isElementVisible(s.clipboardHeader)) {
+          if (document.activeElement !== s.searchInput && typeof s.searchInput.focus === 'function') {
+            s.searchInput.focus();
+          }
+          startSearchDelegation(s.searchInput);
         }
         if (Date.now() < (s.focusSearchUntil || 0)) {
           armFocusRetry();
