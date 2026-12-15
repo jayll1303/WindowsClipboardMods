@@ -19,6 +19,18 @@ the generated HTML fixture and a screenshot are saved in a unique directory
 under `%LOCALAPPDATA%\Temp\opencode`. The runner closes its own WebView process.
 It never accesses clipboard content, installs hooks, or changes Windhawk state.
 
+Run the standalone script checks with Node.js.
+
+```powershell
+node --test tests\winv-panel-script.test.mjs
+```
+
+This suite extracts the injected scripts from the production C++ source and
+checks EdgeHTML-compatible syntax, clipboard search and keyboard behavior,
+settings changes, cleanup, native delegation, and preview editing
+in a minimal mock DOM. The tests use synthetic items and events. They run
+without starting EdgeHTML or accessing Windhawk or the live clipboard.
+
 ## Preview-label coverage
 
 The same synthetic WebView run also executes `tests/preview.test.js`. It checks
@@ -204,7 +216,7 @@ the native operation on the original history item.
 - Ten additional render tests check the native baseline, repeat installs,
   live changes to either setting, width-only changes, newly rendered rows,
   resetting to 100%, and disabling the mod.
-- 127 defined asynchronous preview scenarios retain the original 19 label,
+- 132 defined asynchronous preview scenarios retain the original 19 label,
   persistence, cleanup and failure-handling cases; add 16 native delegation,
   keyboard, composition and teardown cases; cover 45 menu/editor geometry
   combinations; add nine native rectangle/replacement regressions; and add 12
@@ -215,7 +227,9 @@ the native operation on the original history item.
   flow cases (single-painted Edit text, empty Save, show original), plus Clear in the
   editor by click and by keyboard, native persistence regression
   scenarios, one labels-off case for an unknown page, and one bulk empty-and-refill of the same items array
-  that must keep labels.
+  that must keep labels. Five clipboard search cases check Escape in the
+  search box and results, delayed preview text, Escape after Ctrl+F, and
+  quick-paste when filtering, hiding the panel or editing a label.
 - Assertions measure card dimensions, rendered glyphs, line spacing and action
   button height. They also check that item scaling leaves card width, the
   header and emoji unchanged. Text is synthetic.
