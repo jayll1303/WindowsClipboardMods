@@ -71,7 +71,14 @@ function createMockEnv(itemsSpec) {
       this.attributes = new Map();
       this.children = [];
       this.parentNode = null;
-      this.style = {};
+      this.style = {
+        setProperty(k, v) {
+          this[k] = v;
+        },
+        removeProperty(k) {
+          delete this[k];
+        },
+      };
       this.value = '';
       this.type = '';
       this._textContent = '';
@@ -953,3 +960,56 @@ test('DelegationModel keyEventNotificationListeners defers Alt+1..9 until Alt re
   assert.equal(env.delegationModel.isSearchBoxVisible(), false);
   assert.equal(Object.prototype.hasOwnProperty.call(env.delegationModel, 'keyNotificationStopRequested'), false);
 });
+
+test('v1.3.0 previewEditor coexistence: Search delegation and Alt+1..9 yield while editing a preview label', () => {
+  const env = createMockEnv([
+    { text: 'secret token', pinned: true },
+    { text: 'second entry', pinned: false },
+  ]);
+  env.runScript(
+    '{hidden:[],keepScale:false,contentWidth:360,contentHeight:368,itemScale:100,pinnedView:true,pinnedButton:true,clipboardSearch:true,quickPaste:true}'
+  );
+  env.flushPass();
+
+  const input = env.header.querySelector('.winv-search-input');
+  const editorEl = env.doc.createElement('div');
+  const editorInput = env.doc.createElement('input');
+  editorEl.appendChild(editorInput);
+  env.itemElements[0].appendChild(editorEl);
+  editorInput.focus();
+
+  // Simulate active v1.3.0 previewEditor session
+  env.win.__winvPanelTweaks.previewEditor = {
+    row: env.itemElements[0],
+    element: editorEl,
+    reattach: () => true,
+    close: () => {
+      env.win.__winvPanelTweaks.previewEditor = null;
+    },
+    checkPosition: () => {},
+  };
+
+  // pass() must NOT steal focus or start search delegation while previewEditor is active
+  env.win.__winvPanelTweaks.focusSearch = true;
+  env.flushPass();
+  assert.equal(env.doc.activeElement, editorInput);
+
+  // Alt+1 and Ctrl+F via DOM keydown and DelegationModel must NOT trigger while previewEditor is active
+  const alt1 = env.createEvent('keydown', editorInput, { altKey: true, keyCode: 49, key: '1' });
+  editorInput.dispatchEvent(alt1);
+  assert.equal(alt1.defaultPrevented, false);
+  assert.equal(env.itemElements[0].clickCount, 0);
+
+  const ctrlF = env.createEvent('keydown', editorInput, { ctrlKey: true, keyCode: 70, key: 'f' });
+  editorInput.dispatchEvent(ctrlF);
+  assert.equal(ctrlF.defaultPrevented, false);
+  assert.equal(env.doc.activeElement, editorInput);
+
+  const dmListeners = env.delegationModel.keyEventNotificationListeners();
+  assert.equal(dmListeners.length, 1);
+  dmListeners[0].onKeyEventNotified({ virtualKey: 49, modifierFlags: 64, isKeyDown: true });
+  dmListeners[0].onKeyEventNotified({ virtualKey: 18, modifierFlags: 0, isKeyDown: false });
+  assert.equal(env.itemElements[0].clickCount, 0);
+  assert.notEqual(env.doc.activeElement, input);
+});
+

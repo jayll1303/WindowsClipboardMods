@@ -1,0 +1,220 @@
+param(
+    [string]$Compiler = "$env:ProgramFiles\Windhawk\Compiler\bin\clang++.exe",
+    [string]$Package = "$env:WINDIR\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\WindowsInternal.ComposableShell.Experiences.SuggestionUIUndocked\app.appx",
+    [string]$Source = (Join-Path $PSScriptRoot '..\mods\winv-panel-tweaks.wh.cpp')
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+foreach ($file in @($Compiler, $Package, $Source)) {
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Required file not found: $file" }
+}
+$artifacts = Join-Path $env:LOCALAPPDATA ('Temp\opencode\winv-scaling-' + [guid]::NewGuid().ToString('N'))
+$null = New-Item -ItemType Directory -Path $artifacts -Force
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+$compilerFlags = @('-std=c++23', '-target', 'x86_64-w64-mingw32', '-static',
+    '-DUNICODE', '-D_UNICODE', '-DWINVER=0x0A00', '-D_WIN32_WINNT=0x0A00',
+    '-D_WIN32_IE=0x0A00', '-DNTDDI_VERSION=0x0A000008', '-D__USE_MINGW_ANSI_STDIO=0')
+
+# Exercise LoadSettings itself, then reuse its outputs in the render matrix.
+$resolvedSource = (Resolve-Path -LiteralPath $Source).Path.Replace('\', '/')
+[IO.File]::WriteAllText((Join-Path $artifacts 'mod-under-test.h'), "#include `"$resolvedSource`"", $utf8)
+$settingsExe = Join-Path $artifacts 'scaling-settings.exe'
+$settingsResults = Join-Path $artifacts 'settings-results.json'
+& $Compiler @compilerFlags `
+    -I $artifacts (Join-Path $PSScriptRoot 'scaling-settings.test.cpp') -o $settingsExe `
+    -lole32 -loleaut32 -lruntimeobject -lshcore -lshell32 -ladvapi32
+if ($LASTEXITCODE -ne 0) { throw "Native settings test compilation failed ($LASTEXITCODE)" }
+& $settingsExe $settingsResults
+if ($LASTEXITCODE -ne 0) { throw "Native settings tests failed ($LASTEXITCODE). Artifacts: $artifacts" }
+$native = [IO.File]::ReadAllText($settingsResults) | ConvertFrom-Json
+foreach ($case in $native.configs) {
+    $case.config = [regex]::Replace($case.config, '([,{])(\w+):', '$1"$2":') | ConvertFrom-Json
+}
+Write-Output "Native settings: $($native.passed) passed"
+
+# Native label storage (fake Windhawk values) and the about:blank bridge.
+$storageExe = Join-Path $artifacts 'preview-storage.exe'
+& $Compiler @compilerFlags `
+    -I $artifacts (Join-Path $PSScriptRoot 'preview-storage.test.cpp') -o $storageExe `
+    -lole32 -loleaut32 -lruntimeobject -lshcore -lshell32 -ladvapi32
+if ($LASTEXITCODE -ne 0) { throw "Native preview storage test compilation failed ($LASTEXITCODE)" }
+& $storageExe (Join-Path $artifacts 'preview-storage-results.json') | Select-Object -Last 1
+if ($LASTEXITCODE -ne 0) { throw "Native preview storage tests failed ($LASTEXITCODE). Artifacts: $artifacts" }
+$bridgeExe = Join-Path $artifacts 'preview-bridge.exe'
+& $Compiler @compilerFlags -municode `
+    (Join-Path $PSScriptRoot 'preview-bridge.test.cpp') -o $bridgeExe -lole32 -loleaut32 -lruntimeobject -luser32
+if ($LASTEXITCODE -ne 0) { throw "Preview bridge test compilation failed ($LASTEXITCODE)" }
+$bridge = & $bridgeExe (Join-Path $artifacts 'preview-bridge-results.json') | Select-Object -Last 1 | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0) { throw "Preview bridge tests failed ($LASTEXITCODE): $($bridge.error). Artifacts: $artifacts" }
+Write-Output "Preview bridge: $($bridge.passed) passed, $($bridge.failed) failed"
+
+# Read Microsoft's assets at test time; do not vendor Windows package contents.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = [IO.Compression.ZipFile]::OpenRead($Package)
+function Read-PackageEntry([string]$Name) {
+    $entry = $zip.GetEntry($Name)
+    if (-not $entry) { throw "Required Windows package entry missing: $Name" }
+    $reader = New-Object IO.StreamReader($entry.Open())
+    try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
+}
+try {
+    $css = Read-PackageEntry 'app/WindowsInternal.ComposableShell.Experiences.SuggestionUI.min.css'
+    $windowsJs = Read-PackageEntry 'app/WindowsInternal.ComposableShell.Experiences.SuggestionUI.min.js'
+    $knockout = Read-PackageEntry 'app/node_modules/knockout/build/output/knockout-latest.js'
+} finally { $zip.Dispose() }
+
+# Isolate the actual Windows provider, failing visibly if its packaging changes.
+$providerStart = $windowsJs.IndexOf('class ViewDimensionsProvider{')
+$providerEnd = $windowsJs.IndexOf(',function(e){e.Emoji="Emoji"', [Math]::Max(0, $providerStart))
+if ($providerStart -lt 0 -or $providerEnd -lt 0) { throw 'Windows size-provider extraction needs updating for this package.' }
+$provider = $windowsJs.Substring($providerStart, $providerEnd - $providerStart) + ';'
+
+# Exercise the real final-item list-to-message transition, not a substitute
+# items([]) deletion. The test supplies synthetic message/config dependencies.
+$bindingStart = $windowsJs.IndexOf('updateViewListBinding(e,t,i,n,o){')
+$bindingEnd = $windowsJs.IndexOf('updateViewListBindingWithoutLayoutManager(e,t,i){', [Math]::Max(0, $bindingStart))
+$fullBindingEnd = $windowsJs.IndexOf('getDeferredItemsBindingPriority(e,t){', [Math]::Max(0, $bindingEnd))
+$messageFactoryStart = $windowsJs.IndexOf('static createForMessageViewModel(e,t,i,n){')
+$messageFactoryEnd = $windowsJs.IndexOf('static buildListId(e,t){', [Math]::Max(0, $messageFactoryStart))
+if ($bindingStart -lt 0 -or $bindingEnd -lt 0 -or $fullBindingEnd -lt 0 -or
+    $messageFactoryStart -lt 0 -or $messageFactoryEnd -lt 0 -or
+    $windowsJs.IndexOf('e[e.ClipboardHistoryEmpty=2]="ClipboardHistoryEmpty"') -lt 0 -or
+    $windowsJs.IndexOf('e[e.ClipboardHistory=7]="ClipboardHistory"') -lt 0) {
+    throw 'Windows authoritative-empty binding extraction needs updating for this package.'
+}
+$nativeUpdateViewListBinding = 'function' + $windowsJs.Substring(
+    $bindingStart + 'updateViewListBinding'.Length, $bindingEnd - $bindingStart - 'updateViewListBinding'.Length)
+$nativeUpdateViewListBindingWithoutLayoutManager = 'function' + $windowsJs.Substring(
+    $bindingEnd + 'updateViewListBindingWithoutLayoutManager'.Length,
+    $fullBindingEnd - $bindingEnd - 'updateViewListBindingWithoutLayoutManager'.Length)
+$nativeCreateMessageView = 'function' + $windowsJs.Substring(
+    $messageFactoryStart + 'static createForMessageViewModel'.Length,
+    $messageFactoryEnd - $messageFactoryStart - 'static createForMessageViewModel'.Length)
+
+# Keep the native delegation state machine and keyboard dispatcher intact. Only
+# their bridge/platform dependencies are synthetic in the browser fixture.
+$delegationStart = $windowsJs.IndexOf('class DelegationModel{')
+$delegationEnd = $windowsJs.IndexOf('class NavigationMenuItem{', [Math]::Max(0, $delegationStart))
+$keyboardStart = $windowsJs.IndexOf('class KeyboardEventHandler{')
+$keyboardEnd = $windowsJs.IndexOf('KeyboardEventHandler.overlapMarginRatio=', [Math]::Max(0, $keyboardStart))
+if ($delegationStart -lt 0 -or $delegationEnd -lt 0 -or $keyboardStart -lt 0 -or $keyboardEnd -lt 0 -or
+    $windowsJs.IndexOf('e[e.TextBoxFocusChange=7]="TextBoxFocusChange"') -lt 0 -or
+    $windowsJs.IndexOf('this.isSearchBoxVisible()&&!s()') -lt 0) {
+    throw 'Windows delegation/keyboard extraction needs updating for this package.'
+}
+$nativeDelegationModel = $windowsJs.Substring($delegationStart, $delegationEnd - $delegationStart)
+$nativeKeyboardHandler = $windowsJs.Substring($keyboardStart, $windowsJs.IndexOf(';', $keyboardEnd) + 1 - $keyboardStart)
+
+# Windows recognizes custom controls through its own clickable/focus marker,
+# not through tabindex alone. Keep the installed focus predicate in the tests.
+$clickableAttribute = [regex]::Match($windowsJs, 'CustomClickableAttribute="([^"]+)"')
+$focusPredicate = [regex]::Match($windowsJs,
+    'isElementValidFocusTarget(\(e\)\{return e instanceof HTMLElement[^}]+\})')
+if (-not $clickableAttribute.Success -or -not $focusPredicate.Success) {
+    throw 'Windows clickable/focus contract extraction needs updating for this package.'
+}
+$nativeFocusPredicate = 'function' + $focusPredicate.Groups[1].Value
+
+# Native replacement records are not removals: applyDiff can notify deleted +
+# added for one retained ClipboardHistoryItem. Reuse all of that native path.
+$notifyReplacement = [regex]::Match($windowsJs,
+    'static notifyReplacementInArrayToSubscribers(\(e,t,i,n\)\{.*?"arrayChange"\)\})')
+$diffStart = $windowsJs.IndexOf('getDiff(e){if(e.datasource!==this.config.datasource')
+$applyDiffStart = $windowsJs.IndexOf('applyDiff(e){', [Math]::Max(0, $diffStart))
+$applyDiffEnd = $windowsJs.IndexOf('tryAdjustFocusAfterRemovingItem(e,t){', [Math]::Max(0, $applyDiffStart))
+$historyItemStart = $windowsJs.IndexOf('class ClipboardHistoryItem extends')
+$itemDiffStart = $windowsJs.IndexOf('isModifiedVersionOf(e){', [Math]::Max(0, $historyItemStart))
+$itemDiffEnd = $windowsJs.IndexOf('getReportLabel(){', [Math]::Max(0, $itemDiffStart))
+if (-not $notifyReplacement.Success -or $diffStart -lt 0 -or $applyDiffStart -lt 0 -or $applyDiffEnd -lt 0 -or
+    $historyItemStart -lt 0 -or $itemDiffStart -lt 0 -or $itemDiffEnd -lt 0) {
+    throw 'Windows retained-item replacement extraction needs updating for this package.'
+}
+$nativeNotifyReplacement = 'function' + $notifyReplacement.Groups[1].Value
+$nativeGetDiff = 'function' + $windowsJs.Substring($diffStart + 'getDiff'.Length, $applyDiffStart - $diffStart - 'getDiff'.Length)
+$nativeApplyDiff = 'function' + $windowsJs.Substring($applyDiffStart + 'applyDiff'.Length, $applyDiffEnd - $applyDiffStart - 'applyDiff'.Length)
+$nativeHistoryItemDiffMethods = $windowsJs.Substring($itemDiffStart, $itemDiffEnd - $itemDiffStart)
+
+$sourceText = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $Source))
+$scriptMatch = [regex]::Match($sourceText, '(?s)kScriptTemplate\[\]\s*=\s*LR"JS\((.*?)\)JS";')
+$restoreMatch = [regex]::Match($sourceText, '(?s)kRestorePageConfig\[\]\s*=\s*(.*?);')
+if (-not $scriptMatch.Success -or -not $restoreMatch.Success) { throw 'Could not extract the production page script/config.' }
+$restore = ([regex]::Matches($restoreMatch.Groups[1].Value, 'L"([^"]*)"') | ForEach-Object { $_.Groups[1].Value }) -join ''
+$assets = @{ script = $scriptMatch.Groups[1].Value; configs = $native.configs;
+    nativeUpdateViewListBinding = $nativeUpdateViewListBinding; nativeCreateMessageView = $nativeCreateMessageView;
+    nativeUpdateViewListBindingWithoutLayoutManager = $nativeUpdateViewListBindingWithoutLayoutManager;
+    nativeDelegationModel = $nativeDelegationModel; nativeKeyboardHandler = $nativeKeyboardHandler;
+    nativeClickableAttribute = $clickableAttribute.Groups[1].Value; nativeFocusPredicate = $nativeFocusPredicate;
+    nativeNotifyReplacement = $nativeNotifyReplacement; nativeGetDiff = $nativeGetDiff; nativeApplyDiff = $nativeApplyDiff;
+    nativeHistoryItemDiffMethods = $nativeHistoryItemDiffMethods }
+# The C++ config is a JS object literal, so quote its property names for JSON.
+$restoreJson = [regex]::Replace($restore, '([,{])(\w+):', '$1"$2":')
+$assets.restore = $restoreJson | ConvertFrom-Json
+$assetsJson = ($assets | ConvertTo-Json -Depth 10 -Compress).Replace('</script', '<\/script')
+$testJs = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'scaling.test.js'))
+$previewTestJs = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'preview.test.js'))
+
+$html = @"
+<!doctype html><html><head><meta charset="utf-8">
+<style>$css</style>
+<style id="viewmodel-css-variables">:root{--expanded-view-scale-ratio:1;--debug-text-scale-factor:1}</style>
+<style>html{font-size:16px}body{margin:24px;font-family:Segoe UI,sans-serif;background:white;color:#222}
+#panel{padding:0}.clipboard-history-items-list{width:100%}
+#header{font-size:14px}#emoji{margin-top:16px}</style>
+</head><body>
+<h2 id="summary">Win+V scaling tests</h2>
+<div id="navigation-menu-container"></div>
+<div id="panel" class="suggestion-ui-floating">
+<div id="header" class="category-header-text"><span id="header-sample">Clipboard</span> (synthetic test data)</div>
+<ul class="expanded-view-list clipboard-history-items-list">
+<li id="card" class="expanded-view-list-item clipboard-history-items-list-item" ux-test-class="expanded-view-list-item" tabindex="0">
+<div class="clipboard-history-items-list-item-content">
+<div id="text" class="clipboard-history-items-list-item-text"><span><span id="text-sample">M</span><br><span id="text-second">M</span><br>Test clipboard item, with enough text to exercise line wrapping and card layout.</span></div>
+<ul class="clipboard-history-items-list-item-actions-primary-view">
+<li><button id="more-button" class="clipboard-history-items-list-item-action"><span id="more" class="clipboard-history-items-list-item-action-icon">...</span></button></li>
+</ul></div>
+<ul class="clipboard-history-items-list-item-actions-secondary-view" style="--secondary-view-item-count:2">
+<li class="clipboard-history-items-list-item-action"><span id="paste" class="clipboard-history-items-list-item-action-icon">Paste as Text</span></li>
+<li class="clipboard-history-items-list-item-action"><span class="clipboard-history-items-list-item-action-icon">Delete</span></li>
+</ul></li></ul></div>
+<div class="expanded-view-content-lists"><div id="emoji" class="expanded-view-content-lists-item-font-size-container-emoji"><span id="emoji-sample">Emoji</span> reference</div></div>
+<script>$knockout</script>
+<script>var OfficeOnlineMediaItem={stickerContainerSize:0}; $provider window.TestViewDimensionsProvider=ViewDimensionsProvider;</script>
+<script>var scalingAssets=$assetsJson;</script>
+<script>$testJs</script>
+<script>$previewTestJs</script>
+</body></html>
+"@
+$fixture = Join-Path $artifacts 'fixture.html'
+$results = Join-Path $artifacts 'results.json'
+$preview = Join-Path $artifacts 'preview.bmp'
+$exe = Join-Path $artifacts 'scaling-webview-host.exe'
+[IO.File]::WriteAllText($fixture, $html, $utf8)
+
+& $Compiler @compilerFlags -municode `
+    (Join-Path $PSScriptRoot 'scaling-webview-host.cpp') -o $exe -lole32 -loleaut32 -lruntimeobject -luser32
+if ($LASTEXITCODE -ne 0) { throw "Test host compilation failed ($LASTEXITCODE)" }
+& $exe $fixture $results $preview
+if ($LASTEXITCODE -ne 0) { throw "EdgeHTML tests could not run ($LASTEXITCODE). Artifacts: $artifacts" }
+Add-Type -AssemblyName System.Drawing
+$image = [Drawing.Image]::FromFile($preview)
+try { $image.Save((Join-Path $artifacts 'preview.png'), [Drawing.Imaging.ImageFormat]::Png) }
+finally { $image.Dispose() }
+$report = [IO.File]::ReadAllText($results) | ConvertFrom-Json
+if ($report.PSObject.Properties['fatal']) {
+    throw "EdgeHTML page failure: $($report.fatal). Artifacts: $artifacts"
+}
+Write-Output "Engine: $($report.scaling.engine)"
+Write-Output "Scaling: $($report.scaling.passed) passed, $($report.scaling.failed) failed"
+Write-Output "Preview: $($report.preview.passed) passed, $($report.preview.failed) failed"
+Write-Output "Results: $(($report.scaling.passed + $report.preview.passed)) passed, $(($report.scaling.failed + $report.preview.failed)) failed"
+foreach ($failure in @($report.scaling.tests + $report.preview.tests | Where-Object { -not $_.passed })) {
+    Write-Output "FAIL $($failure.name): $($failure.error)"
+}
+foreach ($pageError in @($report.scaling.errors) + @($report.preview.errors)) {
+    Write-Output "PAGE ERROR: $pageError"
+}
+$report.scaling.samples | Format-Table scaleContent,itemScale,cardWidth,cardHeight,textGlyphHeight -AutoSize
+Write-Output "Artifacts: $artifacts"
+if (($report.scaling.failed + $report.preview.failed) -gt 0 -or
+    @($report.scaling.errors).Count -gt 0 -or @($report.preview.errors).Count -gt 0) { exit 1 }

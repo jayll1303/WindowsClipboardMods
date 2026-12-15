@@ -1,0 +1,248 @@
+# Clipboard panel tests
+
+Run from the repository root on Windows 11 with Windhawk installed:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-scaling-tests.ps1
+```
+
+No npm packages are required. The runner uses Windhawk's bundled compiler and
+Windows' legacy EdgeHTML WebView, the same rendering engine as the Win+V panel.
+It reads the clipboard panel's installed `app.appx` for its real CSS, Knockout
+and `ViewDimensionsProvider`. These Microsoft assets are not copied into git.
+If the package layout changes, extraction fails rather than using fallback CSS.
+The runner also builds and runs `preview-storage.test.cpp` and
+`preview-bridge.test.cpp`.
+
+`-Compiler`, `-Package` and `-Source` can override the detected paths. Results,
+the generated HTML fixture and a screenshot are saved in a unique directory
+under `%LOCALAPPDATA%\Temp\opencode`. The runner closes its own WebView process.
+It never accesses clipboard content, installs hooks, or changes Windhawk state.
+
+## Preview-label coverage
+
+The same synthetic WebView run also executes `tests/preview.test.js`. It checks
+that a pinned row's action menu keeps the native actions and adds icon cells:
+one that sets or edits a label (opening a full-width editor that shows the saved
+label once, with no HTML selection painted under Windows' native text) and, once a label exists, one that swaps between the label and
+the original text and closes the menu; that Clear in the editor, or saving an
+empty field, removes the label; that the input has no padding or border of its
+own, so Windows' native textbox draws its text where the HTML text would be; that a shown label carries
+a tag marker and is clamped to the native three-line text box;
+that duplicate text remains independent by Windows history-item ID; that only
+pinned text preview rows get the cells; that unpinning or removing an item clears its
+label; that transient empty/partial-list reloads preserve labels while exact
+Knockout `arrayChange` removals, complete full-list refreshes and authoritative
+empty-history messages clean up deleted IDs; that closing/reopening restores
+labels from Windhawk's native configuration snapshot; and that unavailable
+bindings fail soft and failed native writes keep the editor draft for retry. The fixture
+uses synthetic IDs, text and image rows and never calls a clipboard API.
+
+Preview persistence uses the production native `Wh_*Value` path, tested with
+in-memory Windhawk API replacements in `preview-storage.test.cpp`. Values are
+namespaced by Windows user SID; history IDs are stored inside bounded records,
+never used as value names. Native tests exercise reload, account isolation,
+capacity, deletion, failure/retry, input validation, JSON escaping, and the
+per-injection bridge token: a message without the current token is ignored.
+
+The page sends messages by navigating a hidden iframe to `about:blank#...`;
+the tracked WebView cancels it in `FrameNavigationStarting`. The panel's own
+document never navigates: a top-level navigation blanked the live panel, which
+the synthetic host did not reproduce. This also avoids the HTTPS manifest
+permissions required by `ScriptNotify`. The main fixture uses real EdgeHTML
+frame navigation and acknowledgement delivery with a synthetic value store. The
+separate `preview-bridge.test.cpp` checks Unicode round trips, repeated
+messages, malformed-message cancellation, no main-document navigation or
+`beforeunload`, and preservation of the document, draft, selection and focus.
+No label is put in a network URL.
+
+New regression cases cover failed Save/Clear with successful retry,
+missing/stale acknowledgements, avoiding repeated writes for unlabeled rows, and
+a page without native label config: labels stay off and send nothing, while the
+other tweaks still install. The page never reads or writes `localStorage`.
+
+The installed `ClipboardHistoryDataSource.fetchAsync` reports
+`ClipboardHistoryEmpty=2` after an empty native fetch. Its
+`ExpandedViewModel.updateViewListBinding` replaces `viewLists` with a
+`messageViewModel` whose `resultStatus` is that status; it leaves the old list's
+`items` array untouched. `createForMessageViewModel` changes its header to the
+generic `category-header-template`, so production checks the retained clipboard
+datasource (`7`) together with the empty status (`2`), clearing preview metadata
+even for IDs from previous openings. Empty `viewLists`, empty replacement lists,
+disabled-history messages and unrelated
+message views preserve metadata. The runner extracts the installed transition
+method and message factory and verifies this replacement with synthetic
+dependencies and no array deletion. It fails visibly if the expected methods or
+enum values change.
+
+Installed `ExpandedViewModel.updateViewListBindingWithoutLayoutManager` also
+replaces `viewLists` when `getDiff` returns `DiffNotSupported=3`, without changing
+the old list's `items` array or emitting its `arrayChange` records. Full-list
+cleanup reconciles cached and stored preview IDs only against one complete,
+nonempty clipboard list with its clipboard header and no message view. Binding
+must be neither deferred nor incremental, the view must not be a category or
+truncated result, and `items` must match `itemsToBind` in length and IDs.
+Transient empty and partial snapshots preserve metadata. A complete snapshot
+clears only absent IDs and closes a deleted item's editor, retaining surviving
+labels and unrelated storage. The runner extracts this installed method and the
+fixture checks that replacement occurs without an old-array notification.
+
+Installed `ExpandedViewListViewModel.getDiff` treats
+`isPinUnpinInProgress` as a modified item even while `isPinned` stays true.
+`applyDiff` calls the clipboard item's `replaceWith` and then
+`notifyReplacementInArrayToSubscribers`, which emits paired deleted/added records
+for that same retained object. Cleanup therefore verifies that the deleted ID
+is absent from the current `list.items()` before erasing metadata or closing an
+editor. The runner extracts/reuses these native methods and the notification
+helper. Tests cover a pending unpin followed by rejection, same-ID object
+replacement, actual removal, and an update that successfully unpins the item.
+The installed-style `template`/`foreach`/`afterRender` binding is exercised too:
+Knockout recreates the row, and the existing editor/input is immediately moved
+to the retained ID's new row. Its draft, focused control, native delegation and button handlers
+survive. Geometry checks still close it if the replacement physically moves it.
+
+A same-ID new object can have its own `previewType` observable starting at
+`PartiallyInitialized=0`. Both array and full-list replacement keep the same
+editor/input, draft, focused control and native delegation through that state.
+On `Text=2`, the final type and native rectangle are checked again; the retained
+draft can still be saved. A final nontext type (`NoPreview=1` or `Image=3`), or
+unpinning, clears metadata and closes the editor. A moved final text row closes
+the editor and releases delegation while preserving the saved label.
+
+The host awaits the preview suite's promise with a 90-second bound (individual
+navigation/script operations retain their 30-second bound) and always
+closes its own WebView. Scenarios yield through real timer/observer turns between
+opening, typing, saving, deleting and unpinning, and check for idle mutation
+loops. Native floating layout and menu-open markup reproduce the displaced
+content pane; geometry and hit tests check that the editor input and all buttons
+remain visible. Disable checks cover the restored native count and menu width.
+
+The runner extracts the full installed `DelegationModel` and document
+`KeyboardEventHandler`. Synthetic native bridges deliver
+`InputDelegationKeyNotified`, `DelegationTextBoxTextChanged`, delegation state,
+edit-buffer focus and composition notifications to their actual callbacks.
+Supported-host typing checks use those notifications to update the editor;
+they do not assign its input value. A control check reproduces the native
+`UnhandledKeyboardInput` collapse before delegation is established.
+
+The runner also extracts Windows' `CustomClickableAttribute` and
+`isElementValidFocusTarget` predicate. Custom menu cells, the editor input and
+editor buttons must pass that real predicate; plain `tabindex` is insufficient.
+Opening a menu shows the icon cells without creating a textbox or requesting
+text delegation. Clicking the set/edit cell opens a full-card editor, Enter
+saves, and Escape restores the saved value. Native actions in that card are hidden only while
+editing and return on save/cancel. Clicking a native action in another card cancels
+the draft and releases delegation before native focus/click handling continues.
+Save and Cancel reuse the clipboard's accent, neutral button, stroke and text
+tokens. Four dark/light cases at 180/410 pixels check the full-width input,
+hidden/restored native actions, theme colors, rounded buttons and hit areas.
+The native delegated HTML text remains transparent so the styled field cannot
+paint a second copy of the native textbox's text.
+
+The editor follows `SearchViewModel`'s contract:
+`startDelegationAsync({htmlTextBinding, htmlTextBox}, 7)` with
+`DelegationEvent.TextBoxFocusChange=7`. The installed expected-state computed
+also requires `isSearchBoxVisible`; the editor temporarily borrows that gate.
+The native path configures/opens the delegation text box, calls
+`startInputDelegation`, acknowledges state/focus, and enters
+`HandlingForDelegationTextBox=2` instead of `HandlingForHtmlOperation=3`.
+Save, Cancel, Escape, unpin, deletion, DOM removal, hide, disable and reinstall
+stop delegation and restore the previous gate/target and keyboard state. Cleanup
+waits are bounded, and unsupported APIs fail soft. Tests also check restoration
+of a previous active text target without changing its text.
+
+Native delegation caches `textBoxPositionAndSize` during configuration; its
+resize/text-scale handlers do not track list scrolling or Pinned filtering.
+While an editor is open, captured document/window scroll events and animation
+frames compare `getTextBoxPositionAndSize()` with that native cache. The panel
+pass also checks after filtering. A moved editor closes and cancels its unsaved
+draft while preserving the saved label and restoring any prior native target.
+It does not reconfigure from the hidden HTML text. Every teardown removes the
+scroll listeners and cancels the frame callback.
+
+Movement tests scroll actual ancestors and the document, and toggle Pinned with
+an unpinned row before the editor. They compare the synthetic native bridge's
+configured rectangle with the HTML input and verify the stale box closes.
+Stable typing/focus and unrelated scrolling keep the editor open. Native color
+conversion uses actual canvas colors, so configuring transparent text cannot
+silently pass. Listener/frame tracking covers all ten teardown paths.
+
+Native key notifications synthesize untrusted DOM events. The editor explicitly
+wraps Tab/Shift+Tab among its own controls and activates the focused button on
+Enter; tests supply no missing browser click or focus default. Escape keyup is
+consumed even after the editor closes so the document handler cannot collapse
+the panel. Native and DOM composition checks preserve IME handling.
+
+Like Windows, the open menu pushes the content left and leaves its strip with
+the "..." button visible, so the menu can be closed again. The strip width is
+measured from the content's own action column. Cells share the remaining width
+and wrap onto another row only when they would be too narrow to hit; the row
+grows only while a custom menu is open. The geometry matrix checks the "..."
+button, every native cell, its text, both custom actions and every editor
+control for visible hit rectangles at panel widths
+180/327/540, item scales 50/75/100/150/200%, and 2/3/4 native actions. The two
+action case includes Paste as Text and Delete with sync unavailable.
+Every combination also verifies that native separators are hidden rather than
+occupying grid tracks. Four additional icon-only cases cover two/four native
+actions at 100/200% item scale without synthetic native text labels. They check
+that action hit areas fill the card height (per wrapped row) instead of
+collapsing into a thin top strip, and that "..." stays visible.
+
+Preview labels are display metadata only. They mask the row's visual preview;
+they do not encrypt or protect clipboard content from Windows or other
+applications that can access clipboard history. Selecting or pasting remains
+the native operation on the original history item.
+
+## Coverage
+
+- 71 native settings cases include the production C++ source with in-memory
+  settings. They check input limits/defaults, `scaleContent` to `keepScale`
+  mapping, and independence of panel dimensions and item size. The resulting
+  production configurations feed the browser tests.
+- 120 render combinations cover six panel sizes, panel scaling on/off,
+  collapsed-view heights of 0 and 24, and item sizes of 50/75/100/150/200%.
+- Ten additional render tests check the native baseline, repeat installs,
+  live changes to either setting, width-only changes, newly rendered rows,
+  resetting to 100%, and disabling the mod.
+- 127 defined asynchronous preview scenarios retain the original 19 label,
+  persistence, cleanup and failure-handling cases; add 16 native delegation,
+  keyboard, composition and teardown cases; cover 45 menu/editor geometry
+  combinations; add nine native rectangle/replacement regressions; and add 12
+  full-list refresh/partial initialization regressions (one full replacement,
+  five partial snapshots, two initialization paths and four final outcomes),
+  plus four icon-only menu layout regressions, four menu-cell/native-focus
+  regressions, four full-width editor/theme cases, and three set/edit/remove
+  flow cases (single-painted Edit text, empty Save, show original), plus Clear in the
+  editor by click and by keyboard, native persistence regression
+  scenarios, one labels-off case for an unknown page, and one bulk empty-and-refill of the same items array
+  that must keep labels.
+- Assertions measure card dimensions, rendered glyphs, line spacing and action
+  button height. They also check that item scaling leaves card width, the
+  header and emoji unchanged. Text is synthetic.
+
+EdgeHTML can return inherited defaults from `getComputedStyle().fontSize` for
+`calc(var(...))` while rendering correctly. Tests therefore use text ranges to
+measure rendered glyphs and line spacing. The fixture baseline is checked
+against fixed-pixel text rendered in the same element context.
+
+## Expected interaction
+
+`Clipboard item size` is a multiplier on the existing panel content scale:
+
+| Scale content with the panel | Clipboard item size | Expected behavior |
+| --- | --- | --- |
+| Off | 100% | Resizing the panel keeps clipboard items at their normal size. |
+| Off | 75% | Items remain at 75% of normal size when the panel is resized. |
+| On | 100% | Items follow Windows' panel content scale. |
+| On | 75% | Items use 75% of Windows' panel content scale. |
+
+The card width follows the panel width in all cases. Panel height percentage
+is not exactly the content scale: the native 32-DIP title row and collapsed
+area must be excluded before computing that scale.
+
+These tests exercise production settings/script, native storage logic with fake
+Windhawk values, and real EdgeHTML layout/navigation on synthetic DOM. They do
+not verify the live XAML panel's bridge origin or Windhawk storage permissions,
+inject into TextInputHost, test native panel hooks,
+exercise actual paste/delete operations, or test private browser clipboard
+history. Those behaviors still require live Windhawk testing.
