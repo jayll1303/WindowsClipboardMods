@@ -26,9 +26,13 @@ node --test tests\winv-panel-script.test.mjs
 ```
 
 This suite extracts the injected scripts from the production C++ source and
-checks EdgeHTML-compatible syntax, clipboard search and keyboard behavior,
-settings changes, cleanup, native delegation, and preview editing
-in a minimal mock DOM. The tests use synthetic items and events. They run
+checks EdgeHTML-compatible syntax, clipboard search, keyboard behavior,
+settings changes, cleanup, native delegation, and preview editing in a
+minimal mock DOM. The default-settings case reads the mod's declared
+defaults and checks that Win+V leaves focus and Down to the native list
+while quick-paste stays available. Separate cases cover search autofocus
+when enabled, focus after unpinning, and multi-digit Alt codes.
+The tests use synthetic items and events. They run
 without starting EdgeHTML or accessing Windhawk or the live clipboard.
 
 ## Preview-label coverage

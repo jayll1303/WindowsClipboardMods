@@ -1111,10 +1111,17 @@ window.runPreviewTests = function () {
 
   test('clipboard search pastes once on Alt release and skips a row filtered out while Alt is held', function (f) {
     var first = f.add('first', 'Apple'), second = f.add('second', 'Banana');
+    var third = f.add('third', 'Orange');
     return installClipboardShortcuts().then(function () {
       f.host.querySelector('.winv-search-input').focus();
       return settle();
     }).then(function () {
+      [96, 98, 99, 99].forEach(function (digit) {
+        f.native.shortcut(digit, true, 64);
+        f.native.shortcut(digit, false, 64);
+      });
+      f.native.shortcut(18, false, 0);
+      assert(first.item.selected + second.item.selected + third.item.selected === 0, 'Alt+0233 pasted a row');
       f.native.shortcut(49, true, 64);
       f.native.shortcut(49, false, 64);
       assert(first.item.selected === 0, 'pasted before Alt release');

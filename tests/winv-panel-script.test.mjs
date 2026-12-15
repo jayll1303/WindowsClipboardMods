@@ -450,6 +450,7 @@ function createMockEnv(itemsSpec) {
     li.setAttribute('ux-test-class', 'expanded-view-list-item');
     li.setAttribute('tabindex', '0');
     const textDiv = doc.createElement('div');
+    textDiv.className = 'clipboard-history-items-list-item-text';
     textDiv.textContent = spec.text;
     const btn = doc.createElement('button');
     btn.setAttribute('tabindex', '0');
@@ -692,6 +693,30 @@ test('keyboard UX: Enter pastes 1st match, Down focuses list, Ctrl+F / slash ret
   assert.equal(alt9.defaultPrevented, false);
 });
 
+test('default settings preserve native row focus and Down while keeping quick-paste available', () => {
+  const env = createMockEnv([{ text: 'first' }, { text: 'second' }]);
+  const defaults = Object.fromEntries(
+    [...modSource.matchAll(/^- (clipboardSearch|quickPaste): (true|false)\s*$/gm)]
+      .map(([, name, value]) => [name, value === 'true'])
+  );
+  assert.deepEqual(defaults, { clipboardSearch: false, quickPaste: true });
+  env.runScript(JSON.stringify({ hidden: [], pinnedView: true, pinnedButton: true, ...defaults }));
+  env.itemElements[0].focus();
+  env.runPanelOpen(false);
+  env.flushPass();
+  assert.equal(env.header.querySelector('.winv-search-input'), null);
+  assert.equal(env.doc.activeElement, env.itemElements[0]);
+  assert.equal(env.delegationCalls.length, 0);
+  const down = env.createEvent('keydown', env.itemElements[0], { keyCode: 40, key: 'ArrowDown' });
+  env.itemElements[0].dispatchEvent(down);
+  assert.equal(down.defaultPrevented, false);
+  assert.equal(down._stopped, false);
+  assert.equal(env.itemElements[1].getAttribute('data-winv-index'), '2');
+  env.boundOnKeyNotified(JSON.stringify({ virtualKey: 50, modifierFlags: 64, isKeyDown: true }));
+  env.boundOnKeyNotified(JSON.stringify({ virtualKey: 18, modifierFlags: 0, isKeyDown: false }));
+  assert.equal(env.itemElements[1].clickCount, 1);
+});
+
 test('PanelOpenScript resets query & auto-focuses search only when Clipboard view is visible', () => {
   const env = createMockEnv([
     { text: 'first', pinned: false },
@@ -727,6 +752,66 @@ test('PanelOpenScript resets query & auto-focuses search only when Clipboard vie
   emojiEl.dispatchEvent(alt1Hidden);
   assert.equal(alt1Hidden.defaultPrevented, false);
   assert.equal(env.itemElements[0].clickCount, 0);
+});
+
+test('search matches a pinned label and its original preview without matching action text', () => {
+  const env = createMockEnv([{ text: 'original', pinned: true }]);
+  const row = env.itemElements[0];
+  const label = env.doc.createElement('div');
+  label.className = 'winv-preview-label';
+  label.textContent = 'alias';
+  row.appendChild(label);
+  row.querySelector('button').textContent = 'Delete';
+  env.runScript('{hidden:[],pinnedView:true,clipboardSearch:true,quickPaste:true}');
+  env.flushPass();
+  const input = env.header.querySelector('.winv-search-input');
+  for (const [query, expected] of [['alias', true], ['original', true], ['Delete', false]]) {
+    input.value = query;
+    input.dispatchEvent(env.createEvent('input', input));
+    assert.equal(row.hasAttribute('data-winv-index'), expected, query);
+  }
+});
+
+test('disabling the mod removes its listener from a plain array without dropping other listeners', () => {
+  const env = createMockEnv([{ text: 'first', pinned: true }]);
+  const other = { onKeyEventNotified() {} };
+  const listeners = [other];
+  env.delegationModel.keyEventNotificationListeners = listeners;
+  env.runScript('{hidden:[],pinnedView:true,clipboardSearch:true,quickPaste:true}');
+  assert.equal(listeners.length, 2);
+  env.runScript(kRestorePageConfig);
+  assert.deepEqual(listeners, [other]);
+});
+
+test('unpinning a focused search result restores focus to a visible pinned row', () => {
+  const env = createMockEnv([{ text: 'first', pinned: true }, { text: 'second', pinned: true }]);
+  env.runScript('{hidden:[],pinnedView:true,pinnedButton:true,clipboardSearch:true,quickPaste:true}');
+  env.flushPass();
+  env.header.querySelector('.winv-pinned-action button').click();
+  env.itemElements[0].focus();
+  env.koItems[0].isPinned(false);
+  env.flushPass();
+  assert.equal(env.doc.activeElement === env.itemElements[1], true);
+});
+
+test('quick-paste ignores multi-digit Alt codes and resets on the next Alt press', () => {
+  const env = createMockEnv([{ text: 'first', pinned: true }, { text: 'second', pinned: true }]);
+  env.runScript('{hidden:[],pinnedView:true,clipboardSearch:true,quickPaste:true}');
+  env.flushPass();
+  const input = env.header.querySelector('.winv-search-input');
+  function altDigits(codes) {
+    for (const keyCode of codes) {
+      input.dispatchEvent(env.createEvent('keydown', input, { keyCode, altKey: true }));
+      input.dispatchEvent(env.createEvent('keyup', input, { keyCode, altKey: true }));
+    }
+    input.dispatchEvent(env.createEvent('keyup', input, { keyCode: 18, key: 'Alt' }));
+  }
+  altDigits([96, 97]);
+  altDigits([97, 98]);
+  altDigits([98, 98]);
+  assert.deepEqual(env.itemElements.map((item) => item.clickCount), [0, 0]);
+  altDigits([98]);
+  assert.deepEqual(env.itemElements.map((item) => item.clickCount), [0, 1]);
 });
 
 test('kRestorePageConfig cleanly removes search box, badges, styles, listeners, and restores tabindex', () => {
