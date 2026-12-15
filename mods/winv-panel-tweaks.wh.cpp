@@ -63,7 +63,7 @@ clears each time the clipboard panel opens:
 - Press **Enter** to paste the first matching item.
 - Press **Down** to move focus into the list.
 - Press **Esc** to clear the filter (press **Esc** again when empty to close the panel).
-- Press **Ctrl+F** or **/** from the list to jump back to the search box.
+- Press **Ctrl+F** or `/` from the list to jump back to the search box.
 
 Can be turned off in the settings.
 
@@ -400,6 +400,165 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     S.provider = provider;
   }
 
+  function stopSearchDelegation() {
+    var dm = S.delegationModel;
+    if (dm && S.delegationTarget && dm.htmlDelegationTarget === S.delegationTarget &&
+        typeof dm.stopDelegationAsync === 'function') {
+      try {
+        var p = dm.stopDelegationAsync(0);
+        if (p && typeof p.catch === 'function') p.catch(function () {});
+      } catch (err) {}
+    }
+    if (S.searchInput && S.searchInput.classList) {
+      S.searchInput.classList.remove('winv-search-input-hide-text');
+    }
+    S.delegationTarget = null;
+  }
+
+  function startSearchDelegation(input) {
+    var dm = S.delegationModel;
+    if (!dm || typeof dm.startDelegationAsync !== 'function' || !input) return;
+    if (!S.clipboardHeader || !isElementVisible(S.clipboardHeader)) return;
+    if (!S.queryObs && typeof ko !== 'undefined' && typeof ko.observable === 'function') {
+      S.queryObs = ko.observable(S.query || '');
+      S.queryObsSub = S.queryObs.subscribe(function (val) {
+        var s = window.__winvPanelTweaks;
+        if (!s) return;
+        var next = String(val == null ? '' : val);
+        if (s.query === next) return;
+        s.query = next;
+        s.focusSearch = false;
+        if (s.searchInput && s.searchInput.value !== next) s.searchInput.value = next;
+        if (s.runPassSync) s.runPassSync();
+        else if (s.pinnedPass) s.pinnedPass();
+      });
+    }
+    if (!S.queryObs) return;
+    if (S.queryObs.peek ? S.queryObs.peek() !== S.query : S.queryObs() !== S.query) {
+      S.queryObs(S.query || '');
+    }
+    var alreadyActive = S.delegationTarget &&
+      dm.htmlDelegationTarget === S.delegationTarget &&
+      S.delegationTarget.htmlTextBox === input &&
+      typeof dm.isDelegationStartedExpectedState === 'function' &&
+      dm.isDelegationStartedExpectedState();
+    if (alreadyActive) return;
+    S.delegationTarget = { htmlTextBinding: S.queryObs, htmlTextBox: input };
+    try {
+      var p = dm.startDelegationAsync(S.delegationTarget, 0);
+      if (p && typeof p.catch === 'function') p.catch(function () {});
+    } catch (err) {}
+  }
+
+  function unhookDelegationModel() {
+    stopSearchDelegation();
+    if (S.hideTextSub) { S.hideTextSub.dispose(); S.hideTextSub = null; }
+    if (S.queryObsSub) { S.queryObsSub.dispose(); S.queryObsSub = null; }
+    S.queryObs = null;
+    if (S.delegationModel) {
+      if (S.keyListener && S.delegationModel.keyEventNotificationListeners &&
+          typeof S.delegationModel.keyEventNotificationListeners.remove === 'function') {
+        S.delegationModel.keyEventNotificationListeners.remove(S.keyListener);
+      }
+      if (S.wrappedStopRequested) {
+        delete S.delegationModel.keyNotificationStopRequested;
+        S.wrappedStopRequested = false;
+      }
+      S.keyListener = null;
+      S.delegationModel = null;
+      S.skipUnhandledStop = false;
+      S.pendingPasteLi = null;
+    }
+  }
+
+  function hookDelegationModel(dm) {
+    if (!dm || !dm.keyEventNotificationListeners || typeof dm.keyEventNotificationListeners.push !== 'function') return;
+    if (!config.quickPaste && !config.clipboardSearch) {
+      unhookDelegationModel();
+      return;
+    }
+    if (S.delegationModel === dm) return;
+    unhookDelegationModel();
+
+    var listener = {
+      onKeyEventNotified: function (t) {
+        var s = window.__winvPanelTweaks;
+        var c = s && s.config;
+        if (!c || !s.clipboardHeader || !isElementVisible(s.clipboardHeader)) return;
+        if (!t || typeof t.virtualKey !== 'number') return;
+        var vk = t.virtualKey;
+        var mods = t.modifierFlags || 0;
+        var isAlt = !!(448 & mods) || !!t.isMenuKeyDown;
+        var isCtrl = !!(56 & mods);
+        var isShift = !!(7 & mods);
+
+        // Defer Alt+1..9 paste until Alt is released so Windows's injected
+        // Ctrl+V isn't received as Ctrl+Alt+V by the target application.
+        if (!t.isKeyDown) {
+          if (s.pendingPasteLi && (vk === 18 || vk === 164 || vk === 165 || !isAlt)) {
+            var li = s.pendingPasteLi;
+            s.pendingPasteLi = null;
+            triggerPaste(li);
+          }
+          return;
+        }
+
+        if (c.quickPaste && isAlt && !isCtrl && !isShift) {
+          var idx = -1;
+          if (vk >= 49 && vk <= 57) idx = vk - 49;
+          else if (vk >= 97 && vk <= 105) idx = vk - 97;
+          if (idx >= 0) {
+            if (s.runPassSync) s.runPassSync();
+            if (s.visibleItems && idx < s.visibleItems.length) {
+              s.skipUnhandledStop = true;
+              s.pendingPasteLi = s.visibleItems[idx];
+              return;
+            }
+          }
+        }
+
+        if (c.clipboardSearch && s.searchInput) {
+          var isCtrlF = isCtrl && !isAlt && !isShift && vk === 70;
+          var isSlash = !isCtrl && !isAlt && !isShift && vk === 191 && !isEditable(document.activeElement);
+          if (isCtrlF || isSlash) {
+            s.skipUnhandledStop = true;
+            if (typeof s.searchInput.focus === 'function') s.searchInput.focus();
+            if (typeof s.searchInput.select === 'function') s.searchInput.select();
+            startSearchDelegation(s.searchInput);
+          }
+        }
+      }
+    };
+
+    dm.keyEventNotificationListeners.push(listener);
+    S.keyListener = listener;
+    S.delegationModel = dm;
+
+    if (typeof dm.shouldHtmlDelegationTargetHideText === 'function' &&
+        typeof dm.shouldHtmlDelegationTargetHideText.subscribe === 'function') {
+      S.hideTextSub = dm.shouldHtmlDelegationTargetHideText.subscribe(function (hide) {
+        var s = window.__winvPanelTweaks;
+        if (!s || !s.searchInput || !s.searchInput.classList) return;
+        var mine = s.delegationTarget && dm.htmlDelegationTarget === s.delegationTarget;
+        if (mine && hide) s.searchInput.classList.add('winv-search-input-hide-text');
+        else s.searchInput.classList.remove('winv-search-input-hide-text');
+      });
+    }
+
+    var origStop = Object.getPrototypeOf(dm).keyNotificationStopRequested;
+    if (typeof origStop === 'function') {
+      dm.keyNotificationStopRequested = function (reason) {
+        var s = window.__winvPanelTweaks;
+        if (s && s.skipUnhandledStop) {
+          s.skipUnhandledStop = false;
+          return;
+        }
+        return origStop.call(this, reason);
+      };
+      S.wrappedStopRequested = true;
+    }
+  }
+
   var kClipboardHeader = 'clipboard-history-list-header-template';
   var kItemSelector = 'li[ux-test-class="expanded-view-list-item"]';
   var clipStyle = document.getElementById('winv-panel-tweaks-pinned-style');
@@ -469,6 +628,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       if (li.hasAttribute('data-winv-index')) li.removeAttribute('data-winv-index');
     });
     if (clipStyle && clipStyle.parentNode) { clipStyle.parentNode.removeChild(clipStyle); clipStyle = null; }
+    unhookDelegationModel();
     S.query = '';
     S.focusSearch = false;
     S.visibleItems = [];
@@ -496,17 +656,28 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       // do nothing while it erases everything else.
       '.winv-pinned-mode > .category-header-action:not(.winv-pinned-action){display:none!important}',
       '.winv-pinned-empty{flex-basis:100%;opacity:.7;font-size:calc(12px * var(--expanded-view-scale-ratio, 1));padding:calc(var(--expanded-view-scale-ratio, 1) * 0.5rem) 0}',
-      '.winv-search-wrap{flex-basis:100%;display:flex;align-items:center;position:relative;margin-top:calc(6px * var(--expanded-view-scale-ratio, 1));margin-bottom:calc(2px * var(--expanded-view-scale-ratio, 1))}',
-      '.winv-search-input{box-sizing:border-box;width:100%;height:calc(28px * var(--expanded-view-scale-ratio, 1));padding:0 calc(26px * var(--expanded-view-scale-ratio, 1)) 0 calc(8px * var(--expanded-view-scale-ratio, 1));border-radius:calc(4px * var(--expanded-view-scale-ratio, 1));border:1px solid rgba(128,128,128,0.35);background:rgba(128,128,128,0.12);color:inherit;font-family:inherit;font-size:calc(12px * var(--expanded-view-scale-ratio, 1));outline:none}',
-      'body[dir=rtl] .winv-search-input{padding:0 calc(8px * var(--expanded-view-scale-ratio, 1)) 0 calc(26px * var(--expanded-view-scale-ratio, 1))}',
-      '.winv-search-input:focus{border-color:var(--system-accent-color)}',
-      '.winv-search-clear{position:absolute;right:calc(4px * var(--expanded-view-scale-ratio, 1));top:50%;transform:translateY(-50%);border:none;background:transparent;color:inherit;opacity:.7;cursor:pointer;font-size:calc(14px * var(--expanded-view-scale-ratio, 1));line-height:1;padding:calc(2px * var(--expanded-view-scale-ratio, 1)) calc(5px * var(--expanded-view-scale-ratio, 1))}',
-      'body[dir=rtl] .winv-search-clear{right:auto;left:calc(4px * var(--expanded-view-scale-ratio, 1))}',
-      '.winv-search-clear:hover{opacity:1}',
+      '.winv-search-wrap{flex-basis:100%;display:flex;align-items:center;position:relative;box-sizing:border-box;height:calc(30px * var(--expanded-view-scale-ratio, 1));margin-top:calc(8px * var(--expanded-view-scale-ratio, 1));margin-bottom:calc(4px * var(--expanded-view-scale-ratio, 1));padding:0 calc(4px * var(--expanded-view-scale-ratio, 1)) 0 calc(10px * var(--expanded-view-scale-ratio, 1));border-radius:calc(4px * var(--expanded-view-scale-ratio, 1));background-color:var(--search-box-background, rgba(128,128,128,0.12));border-style:solid;border-width:calc(1px * var(--expanded-view-scale-ratio, 1));border-color:var(--search-box-border, rgba(128,128,128,0.22)) var(--search-box-border, rgba(128,128,128,0.22)) var(--search-box-border-underline-rest, rgba(128,128,128,0.48)) var(--search-box-border, rgba(128,128,128,0.22))}',
+      'body[dir=rtl] .winv-search-wrap{padding:0 calc(10px * var(--expanded-view-scale-ratio, 1)) 0 calc(4px * var(--expanded-view-scale-ratio, 1))}',
+      '.winv-search-wrap::before{content:"\\e721";font-family:"Segoe Fluent Icons","Segoe MDL2 Assets",sans-serif;font-size:calc(13px * var(--expanded-view-scale-ratio, 1));line-height:1;color:var(--foreground-secondary-rest-color, currentColor);opacity:.8;margin-right:calc(8px * var(--expanded-view-scale-ratio, 1));flex:0 0 auto;pointer-events:none}',
+      'body[dir=rtl] .winv-search-wrap::before{margin-right:0;margin-left:calc(8px * var(--expanded-view-scale-ratio, 1))}',
+      '.winv-search-wrap.winv-search-focused{border-bottom-color:var(--system-accent-color);box-shadow:inset 0 calc(-1px * var(--expanded-view-scale-ratio, 1)) 0 0 var(--system-accent-color)}',
+      '.winv-search-input{box-sizing:border-box;flex:1 1 auto;min-width:0;width:100%;height:100%;padding:0;border:0;background:transparent;color:var(--foreground-primary-rest-color, inherit);font-family:"Segoe UI Variable","Segoe UI Variable Text","Segoe UI",sans-serif;font-size:calc(13px * var(--expanded-view-scale-ratio, 1));outline:none}',
+      '.winv-search-input.winv-search-input-hide-text{color:transparent}',
+      '.winv-search-input::-ms-input-placeholder{color:var(--search-box-placeholder, rgba(128,128,128,0.75))}',
+      '.winv-search-input::placeholder{color:var(--search-box-placeholder, rgba(128,128,128,0.75))}',
+      '.winv-search-input::-ms-clear{display:none}',
+      '.winv-search-clear{flex:0 0 auto;display:flex;align-items:center;justify-content:center;width:calc(22px * var(--expanded-view-scale-ratio, 1));height:calc(22px * var(--expanded-view-scale-ratio, 1));border:none;border-radius:calc(4px * var(--expanded-view-scale-ratio, 1));background:transparent;color:var(--foreground-secondary-rest-color, inherit);opacity:.75;cursor:pointer;font-size:calc(13px * var(--expanded-view-scale-ratio, 1));line-height:1;padding:0}',
+      '.winv-search-clear:hover{opacity:1;background:var(--transparent-button-hover, rgba(128,128,128,0.18))}',
+      // Note: .clipboard-history-items-list-item:before is already used by
+      // Windows for the card's border overlay (top/right/bottom/left: 0), so
+      // badges must use ::after to avoid colliding with it.
       'li[data-winv-index]{position:relative}',
-      'li[data-winv-index]::before{content:attr(data-winv-index);position:absolute;top:calc(4px * var(--expanded-view-scale-ratio, 1));left:calc(4px * var(--expanded-view-scale-ratio, 1));min-width:calc(16px * var(--expanded-view-scale-ratio, 1));height:calc(16px * var(--expanded-view-scale-ratio, 1));line-height:calc(16px * var(--expanded-view-scale-ratio, 1));padding:0 calc(3px * var(--expanded-view-scale-ratio, 1));border-radius:calc(4px * var(--expanded-view-scale-ratio, 1));font-size:calc(10px * var(--expanded-view-scale-ratio, 1));font-weight:600;text-align:center;background:var(--system-accent-color);color:var(--text-on-accent-color);opacity:.85;pointer-events:none;z-index:2}',
-      'body[dir=rtl] li[data-winv-index]::before{left:auto;right:calc(4px * var(--expanded-view-scale-ratio, 1))}',
-      '@media (-ms-high-contrast:active){.category-header .category-header-action-content.winv-pinned-on,li[data-winv-index]::before{background:highlight!important;color:highlighttext!important}.winv-search-input{border:1px solid windowtext!important;background:window!important;color:windowtext!important}}'
+      'li[data-winv-index] .clipboard-history-items-list-item-content{padding-left:calc(26px * var(--expanded-view-scale-ratio, 1))}',
+      'body[dir=rtl] li[data-winv-index] .clipboard-history-items-list-item-content{padding-left:0;padding-right:calc(26px * var(--expanded-view-scale-ratio, 1))}',
+      'li[data-winv-index]::after{content:attr(data-winv-index);position:absolute;top:calc(10px * var(--expanded-view-scale-ratio, 1));left:calc(8px * var(--expanded-view-scale-ratio, 1));box-sizing:border-box;min-width:calc(18px * var(--expanded-view-scale-ratio, 1));height:calc(18px * var(--expanded-view-scale-ratio, 1));line-height:calc(16px * var(--expanded-view-scale-ratio, 1));padding:0 calc(4px * var(--expanded-view-scale-ratio, 1));border-radius:calc(4px * var(--expanded-view-scale-ratio, 1));font-family:"Segoe UI Variable","Segoe UI",sans-serif;font-size:calc(11px * var(--expanded-view-scale-ratio, 1));font-weight:600;text-align:center;background:var(--search-box-background, rgba(128,128,128,0.16));color:var(--foreground-secondary-rest-color, inherit);border:1px solid var(--history-card-item-border-color, rgba(128,128,128,0.28));pointer-events:none;z-index:21}',
+      'body[dir=rtl] li[data-winv-index]::after{left:auto;right:calc(8px * var(--expanded-view-scale-ratio, 1))}',
+      'li[data-winv-index]:hover::after,li[data-winv-index]:focus::after{background:var(--system-accent-color);color:var(--text-on-accent-color);border-color:transparent}',
+      '@media (-ms-high-contrast:active){.category-header .category-header-action-content.winv-pinned-on,li[data-winv-index]::after{background:highlight!important;color:highlighttext!important;border-color:highlighttext!important}.winv-search-wrap{border:1px solid windowtext!important;background:window!important;color:windowtext!important}}'
     ].join('\n');
 
     var list = null, pinWatch = null, timer = 0, focusTimer = 0;
@@ -557,10 +728,20 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         input = document.createElement('input');
         input.type = 'text';
         input.className = 'winv-search-input js-exclude-default-focus js-exclude-up-down-focus';
-        input.setAttribute('placeholder', 'Filter clipboard...');
-        input.setAttribute('aria-label', 'Filter clipboard');
+        input.setAttribute('placeholder', 'Search clipboard...');
+        input.setAttribute('aria-label', 'Search clipboard');
         input.setAttribute('autocomplete', 'off');
         input.setAttribute('spellcheck', 'false');
+        input.addEventListener('focus', function () {
+          wrap.classList.add('winv-search-focused');
+          startSearchDelegation(input);
+        });
+        input.addEventListener('mousedown', function () {
+          startSearchDelegation(input);
+        });
+        input.addEventListener('blur', function () {
+          wrap.classList.remove('winv-search-focused');
+        });
         input.addEventListener('input', function () {
           var s = window.__winvPanelTweaks;
           if (!s) return;
@@ -600,6 +781,9 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
               e.stopPropagation();
               s.query = '';
               input.value = '';
+              if (s.queryObs) s.queryObs('');
+              stopSearchDelegation();
+              startSearchDelegation(input);
               if (s.runPassSync) s.runPassSync();
               else if (s.pinnedPass) s.pinnedPass();
             }
@@ -623,7 +807,10 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           s.query = '';
           s.focusSearch = false;
           input.value = '';
+          if (s.queryObs) s.queryObs('');
+          stopSearchDelegation();
           if (typeof input.focus === 'function') input.focus();
+          startSearchDelegation(input);
           if (s.runPassSync) s.runPassSync();
           else if (s.pinnedPass) s.pinnedPass();
         });
@@ -753,10 +940,14 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         updateEmptyState(activeHeader, activeEvl, visibleItems.length);
       }
 
+      if (!activeHeader || !isElementVisible(activeHeader)) {
+        stopSearchDelegation();
+      }
       if (config.clipboardSearch && S.focusSearch && searchInput && isElementVisible(activeHeader)) {
         if (document.activeElement !== searchInput && typeof searchInput.focus === 'function') {
           searchInput.focus();
         }
+        startSearchDelegation(searchInput);
         if (Date.now() < (S.focusSearchUntil || 0)) {
           armFocusRetry();
         } else {
@@ -848,6 +1039,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     if (!nav || !nav.navigationMenuItems) return false;
 
     hookSizeInfo(root.viewDimensionsProvider);
+    hookDelegationModel(root.delegationModel);
     if (config.pinnedView || config.clipboardSearch || config.quickPaste) {
       installClipboardTools();
     } else {
@@ -916,6 +1108,8 @@ std::wstring PanelOpenScript(bool pinnedOnly) {
   S.pinnedOnly = on;
   S.focusPinned = on;
   S.query = '';
+  if (S.queryObs) S.queryObs('');
+  S.pendingPasteLi = null;
   S.focusSearch = true;
   S.focusSearchUntil = Date.now() + 250;
   if (S.pinnedPass) S.pinnedPass();

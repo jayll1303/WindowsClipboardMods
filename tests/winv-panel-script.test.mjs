@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
 const MOD_PATH = path.resolve(
-  path.dirname(new URL(import.meta.url).pathname),
+  path.dirname(fileURLToPath(import.meta.url)),
   '../mods/winv-panel-tweaks.wh.cpp'
 );
 
@@ -319,6 +320,7 @@ function createMockEnv(itemsSpec) {
   const koData = new WeakMap();
   const koCtx = new WeakMap();
   const ko = {
+    observable,
     isObservable: (x) => !!(x && x._isObservable),
     isWriteableObservable: (x) => !!(x && x._isWriteable),
     unwrap: (x) => (x && x._isObservable ? x() : x),
@@ -362,6 +364,49 @@ function createMockEnv(itemsSpec) {
     { id: observable('gif/1'), shouldBeHidden: observable(false) },
     { id: observable('clipboard'), shouldBeHidden: observable(false) },
   ];
+  const stopRequests = [];
+  const delegationCalls = [];
+  const listenersArr = [];
+  const keyEventNotificationListeners = () => listenersArr.slice();
+  keyEventNotificationListeners.push = (item) => listenersArr.push(item);
+  keyEventNotificationListeners.remove = (item) => {
+    const idx = listenersArr.indexOf(item);
+    if (idx >= 0) listenersArr.splice(idx, 1);
+  };
+  const delegationProto = {
+    onKeyNotified(raw) {
+      const t = JSON.parse(raw);
+      for (const l of this.keyEventNotificationListeners()) {
+        l.onKeyEventNotified(t, false);
+      }
+      if (t.isKeyDown) {
+        this.keyNotificationStopRequested('UnhandledKeyboardInput');
+      }
+    },
+    keyNotificationStopRequested(reason) {
+      stopRequests.push(reason);
+    },
+    startDelegationAsync(target, evt) {
+      this.htmlDelegationTarget = target;
+      this._delegationStarted = true;
+      delegationCalls.push({ type: 'start', target, evt });
+      return Promise.resolve();
+    },
+    stopDelegationAsync(evt) {
+      this._delegationStarted = false;
+      this.htmlDelegationTarget = null;
+      delegationCalls.push({ type: 'stop', evt });
+      return Promise.resolve();
+    },
+    isDelegationStartedExpectedState() {
+      return !!this._delegationStarted;
+    },
+  };
+  const delegationModel = Object.create(delegationProto);
+  delegationModel.keyEventNotificationListeners = keyEventNotificationListeners;
+  delegationModel.shouldHtmlDelegationTargetHideText = observable(false);
+  // Mirrors Windows binding this.onKeyNotified.bind(this) at construction time.
+  const boundOnKeyNotified = delegationModel.onKeyNotified.bind(delegationModel);
   const rootVm = {
     navigationMenuViewModel: { navigationMenuItems: observable(navItems) },
     viewDimensionsProvider: Object.create({
@@ -369,6 +414,7 @@ function createMockEnv(itemsSpec) {
         return info;
       },
     }),
+    delegationModel,
   };
   koData.set(navContainer, rootVm);
 
@@ -463,6 +509,10 @@ function createMockEnv(itemsSpec) {
     header,
     itemElements,
     koItems,
+    delegationModel,
+    boundOnKeyNotified,
+    stopRequests,
+    delegationCalls,
     createEvent,
     runScript,
     runPanelOpen,
@@ -851,4 +901,51 @@ test('live settings toggles cleanly disable clipboardSearch or quickPaste withou
   env.doc.body.dispatchEvent(alt1Off);
   assert.equal(alt1Off.defaultPrevented, false);
   assert.equal(env.itemElements[0].clickCount, 1);
+});
+
+test('DelegationModel keyEventNotificationListeners defers Alt+1..9 until Alt release, delegates search input, and restores cleanly', () => {
+  const env = createMockEnv([
+    { text: 'first item', pinned: false },
+    { text: 'second item', pinned: true },
+  ]);
+  env.runScript(
+    '{hidden:[],keepScale:false,contentWidth:360,contentHeight:368,pinnedView:true,pinnedButton:true,clipboardSearch:true,quickPaste:true}'
+  );
+  env.flushPass();
+
+  // Alt+2 keydown queues paste without firing while Alt is still held
+  env.boundOnKeyNotified(JSON.stringify({ virtualKey: 50, modifierFlags: 64, isKeyDown: true }));
+  env.boundOnKeyNotified(JSON.stringify({ virtualKey: 50, modifierFlags: 64, isKeyDown: false }));
+  assert.equal(env.itemElements[1].clickCount, 0);
+  // Premature UnhandledKeyboardInput collapse must be suppressed
+  assert.equal(env.stopRequests.length, 0);
+
+  // Releasing Alt triggers paste cleanly (so Ctrl+V isn't turned into Ctrl+Alt+V)
+  env.boundOnKeyNotified(JSON.stringify({ virtualKey: 18, modifierFlags: 0, isKeyDown: false }));
+  assert.equal(env.itemElements[1].clickCount, 1);
+
+  // Unhandled key still triggers keyNotificationStopRequested normally
+  env.boundOnKeyNotified(JSON.stringify({ virtualKey: 65, modifierFlags: 0, isKeyDown: true }));
+  assert.equal(env.stopRequests.length, 1);
+
+  // Ctrl+F via DelegationModel focuses search input and starts native input delegation
+  const input = env.header.querySelector('.winv-search-input');
+  env.doc.activeElement = env.itemElements[0];
+  env.boundOnKeyNotified(JSON.stringify({ virtualKey: 70, modifierFlags: 8, isKeyDown: true }));
+  assert.equal(env.doc.activeElement, input);
+  assert.equal(env.stopRequests.length, 1);
+  assert.ok(env.delegationModel.htmlDelegationTarget);
+  assert.equal(env.delegationModel.htmlDelegationTarget.htmlTextBox, input);
+
+  // Native delegation updating htmlTextBinding filters the list live
+  env.delegationModel.htmlDelegationTarget.htmlTextBinding('second');
+  assert.equal(env.itemElements[0].hasAttribute('data-winv-hidden'), true);
+  assert.equal(env.itemElements[1].hasAttribute('data-winv-hidden'), false);
+  assert.equal(env.itemElements[1].getAttribute('data-winv-index'), '1');
+
+  // Restore stops delegation, removes listener, and deletes keyNotificationStopRequested override
+  env.runScript(kRestorePageConfig);
+  assert.equal(env.delegationModel.keyEventNotificationListeners().length, 0);
+  assert.equal(env.delegationModel.htmlDelegationTarget, null);
+  assert.equal(Object.prototype.hasOwnProperty.call(env.delegationModel, 'keyNotificationStopRequested'), false);
 });
