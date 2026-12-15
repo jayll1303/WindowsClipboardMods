@@ -175,7 +175,7 @@ window.runPreviewTests = function () {
     var InputProfile = { instance: { currentInputProfile: ko.observable({ isCapableOfDelegation: true }) } };
     var NativeShellPreferences = { k: { instance: { getWithDefault: function () { return ''; } } } };
     var Velocity = { u: { instance: { isEnabled: function () { return false; } } } }, FeatureGroup = { m: {} };
-    var SuggestionUi = { Hg: [], UL: [], pI: { UnhandledKeyboardInput: 'UnhandledKeyboardInput', EscapeKey: 'EscapeKey' } };
+    var SuggestionUi = { Hg: [], UL: [], pI: { UnhandledKeyboardInput: 1, EscapeKey: 0 } };
     var GlobalEventHandlerInstance = { GlobalEventHandlerInstance: { instance: { onUnhandledPromiseError: function (error) { errors.push(String(error)); } } } };
     var ErrorData = { z: { errorCodeFromError: function () { return 0; } } };
     var Resources = { E: { instance: { documentBodyDirectionAttributeValue: function () { return 'ltr'; } } } };
@@ -217,6 +217,11 @@ window.runPreviewTests = function () {
         modifierFlags: shift ? 1 : 0, hasCharacter: !!character, repeatCount: 1 }));
     }
     var host = { model: model, bridge: bridge, stats: stats, events: events, notify: notify,
+      shortcut: function (virtualKey, isKeyDown, modifierFlags) {
+        notify('InputDelegationKeyNotified', JSON.stringify({
+          virtualKey: virtualKey, isKeyDown: isKeyDown, modifierFlags: modifierFlags, scanCode: 2, repeatCount: 1
+        }));
+      },
       press: function (name, shift) {
         var code = { Tab: 9, Enter: 13, Escape: 27, ArrowDown: 40, ArrowUp: 38 }[name];
         assert(code, 'unknown synthetic host key'); key(code, true, shift); key(code, false, shift);
@@ -1038,6 +1043,111 @@ window.runPreviewTests = function () {
       assert(label(entry) === 'Native label' && f.storage.getItem(storageKey(entry.item.id)) === 'Native label', 'blocked legacy storage broke native persistence');
       f.owner.updateViewListBinding(7, {}, [{ items: [], status: 2 }], [], {}); return settle();
     }).then(function () { assert(!label(entry) && f.storage.length === 0, 'empty history did not clear native metadata'); });
+  });
+
+  function installClipboardShortcuts() {
+    assert(script(Object.assign({}, config, { clipboardSearch: true, quickPaste: true })) === 'installed',
+      'clipboard shortcuts did not install');
+    return settle();
+  }
+
+  test('clipboard search clears on the first Escape and closes only on the second', function (f) {
+    var entry = f.add('search-escape', 'needle');
+    return installClipboardShortcuts().then(function () {
+      f.host.querySelector('.winv-search-input').focus();
+      return settle();
+    }).then(function () {
+      f.native.type('needle');
+      f.native.press('Escape');
+      return settle();
+    }).then(function () {
+      assert(f.host.querySelector('.winv-search-input').value === '', 'Escape left a search filter');
+      assert(f.native.stats.collapses === 0, 'first Escape closed the clipboard');
+      f.native.type('needle');
+      f.native.press('ArrowDown');
+      assert(document.activeElement === entry.row, 'Down did not focus the matching row');
+      f.native.press('Escape');
+      return settle();
+    }).then(function () {
+      assert(f.host.querySelector('.winv-search-input').value === '', 'Escape from a row left the filter active');
+      assert(f.native.stats.collapses === 0, 'Escape from filtered results closed the clipboard');
+      f.native.press('Escape');
+      assert(f.native.stats.collapses === 1, 'second Escape did not close the clipboard');
+    });
+  });
+
+  test('clipboard search updates badges when native preview text arrives after filtering', function (f) {
+    var entry = f.add('search-delayed', 'Loading');
+    return installClipboardShortcuts().then(function () {
+      f.host.querySelector('.winv-search-input').focus();
+      return settle();
+    }).then(function () {
+      f.native.type('needle');
+      return settle();
+    }).then(function () {
+      assert(entry.row.hasAttribute('data-winv-hidden'), 'nonmatching row was visible');
+      entry.item.label('A needle');
+      return settle();
+    }).then(function () {
+      assert(entry.row.getAttribute('data-winv-index') === '1', 'delayed match stayed hidden or unnumbered');
+    });
+  });
+
+  test('clipboard search shortcut does not swallow the next native Escape request', function (f) {
+    f.add('search-shortcut');
+    return installClipboardShortcuts().then(function () {
+      f.host.querySelector('.winv-search-input').focus();
+      return settle();
+    }).then(function () {
+      f.native.shortcut(70, true, 8);
+      return settle();
+    }).then(function () {
+      assert(document.activeElement === f.host.querySelector('.winv-search-input'), 'Ctrl+F did not focus search');
+      assert(f.native.stats.collapses === 0, 'Ctrl+F closed the clipboard');
+      f.native.press('Escape');
+      assert(f.native.stats.collapses === 1, 'Ctrl+F swallowed a later Escape');
+    });
+  });
+
+  test('clipboard search pastes once on Alt release and skips a row filtered out while Alt is held', function (f) {
+    var first = f.add('first', 'Apple'), second = f.add('second', 'Banana');
+    return installClipboardShortcuts().then(function () {
+      f.host.querySelector('.winv-search-input').focus();
+      return settle();
+    }).then(function () {
+      f.native.shortcut(49, true, 64);
+      f.native.shortcut(49, false, 64);
+      assert(first.item.selected === 0, 'pasted before Alt release');
+      f.native.notify('DelegationTextBoxTextChanged', 'banana');
+      f.native.shortcut(18, false, 0);
+      assert(first.item.selected === 0 && second.item.selected === 0, 'filter redirected a pending paste');
+      f.native.shortcut(97, true, 64);
+      f.native.shortcut(97, false, 64);
+      assert(second.item.selected === 0, 'numpad pasted before Alt release');
+      f.native.shortcut(18, false, 0);
+      f.native.shortcut(18, false, 0);
+      assert(first.item.selected === 0 && second.item.selected === 1, 'filtered quick-paste selected the wrong row or count');
+      assert(f.native.stats.collapses === 0, 'quick-paste requested an unhandled keyboard collapse');
+      f.native.shortcut(49, true, 64);
+      f.native.model.isViewPresentedToUsers(false);
+      f.native.shortcut(18, false, 0);
+      assert(second.item.selected === 1, 'quick-paste fired on a hidden panel');
+    });
+  });
+
+  test('clipboard search cancels queued quick-paste when editing a label', function (f) {
+    var entry = f.add('search-edit');
+    return installClipboardShortcuts().then(function () {
+      f.native.shortcut(49, true, 64);
+      return openEditor(entry);
+    }).then(function () {
+      f.native.shortcut(18, false, 0);
+      f.native.press('Escape');
+      return settle();
+    }).then(function () {
+      f.native.shortcut(18, false, 0);
+      assert(entry.item.selected === 0, 'a stale Alt release pasted after editing');
+    });
   });
 
   function restored(f) {

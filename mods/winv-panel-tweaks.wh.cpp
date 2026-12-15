@@ -464,6 +464,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
   S.subs = [];
   if (S.timer) { clearInterval(S.timer); S.timer = 0; }
   S.config = config;
+  S.pendingPasteLi = null;
   if (typeof S.query !== 'string') S.query = '';
   var hidden = config.hidden;
 
@@ -605,6 +606,30 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     }
   }
 
+  function clipboardAcceptsShortcuts() {
+    var dm = S.delegationModel;
+    return !S.previewEditor && isElementVisible(S.clipboardHeader) &&
+      (!dm || typeof dm.isViewPresentedToUsers !== 'function' || dm.isViewPresentedToUsers());
+  }
+
+  function queueQuickPaste(code, key) {
+    var index = code >= 49 && code <= 57 ? code - 49 :
+      code >= 97 && code <= 105 ? code - 97 :
+      key && /^[1-9]$/.test(key) ? Number(key) - 1 : -1;
+    if (index < 0) return false;
+    if (S.runPassSync) S.runPassSync();
+    S.pendingPasteLi = (S.visibleItems && S.visibleItems[index]) || null;
+    return !!S.pendingPasteLi;
+  }
+
+  function releaseQuickPaste() {
+    var li = S.pendingPasteLi;
+    S.pendingPasteLi = null;
+    if (!li || !S.config.quickPaste || !clipboardAcceptsShortcuts()) return;
+    if (S.runPassSync) S.runPassSync();
+    if (S.visibleItems.indexOf(li) >= 0 && isElementVisible(li)) triggerPaste(li);
+  }
+
   function hookDelegationModel(dm) {
     if (!dm || !dm.keyEventNotificationListeners || typeof dm.keyEventNotificationListeners.push !== 'function') return;
     if (!config.quickPaste && !config.clipboardSearch) {
@@ -614,11 +639,22 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     if (S.delegationModel === dm) return;
     unhookDelegationModel();
 
+    // The host can request an UnhandledKeyboardInput stop synchronously after
+    // notifying listeners. A delegated key may produce no stop request at all.
+    function handledShortcut() {
+      S.skipUnhandledStop = true;
+      Promise.resolve().then(function () { S.skipUnhandledStop = false; });
+    }
+
     var listener = {
       onKeyEventNotified: function (t) {
+        S.skipUnhandledStop = false;
         var s = window.__winvPanelTweaks;
         var c = s && s.config;
-        if (!c || s.previewEditor || !s.clipboardHeader || !isElementVisible(s.clipboardHeader)) return;
+        if (!c || !clipboardAcceptsShortcuts()) {
+          S.pendingPasteLi = null;
+          return;
+        }
         if (!t || typeof t.virtualKey !== 'number') return;
         var vk = t.virtualKey;
         var mods = t.modifierFlags || 0;
@@ -629,33 +665,21 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         // Defer Alt+1..9 paste until Alt is released so Windows's injected
         // Ctrl+V isn't received as Ctrl+Alt+V by the target application.
         if (!t.isKeyDown) {
-          if (s.pendingPasteLi && (vk === 18 || vk === 164 || vk === 165 || !isAlt)) {
-            var li = s.pendingPasteLi;
-            s.pendingPasteLi = null;
-            triggerPaste(li);
-          }
+          if (vk === 18 || vk === 164 || vk === 165) releaseQuickPaste();
           return;
         }
 
-        if (c.quickPaste && isAlt && !isCtrl && !isShift) {
-          var idx = -1;
-          if (vk >= 49 && vk <= 57) idx = vk - 49;
-          else if (vk >= 97 && vk <= 105) idx = vk - 97;
-          if (idx >= 0) {
-            if (s.runPassSync) s.runPassSync();
-            if (s.visibleItems && idx < s.visibleItems.length) {
-              s.skipUnhandledStop = true;
-              s.pendingPasteLi = s.visibleItems[idx];
-              return;
-            }
-          }
+        if (c.quickPaste && isAlt && !isCtrl && !isShift && queueQuickPaste(vk)) {
+          handledShortcut();
+          return;
         }
+        s.pendingPasteLi = null;
 
         if (c.clipboardSearch && s.searchInput) {
           var isCtrlF = isCtrl && !isAlt && !isShift && vk === 70;
           var isSlash = !isCtrl && !isAlt && !isShift && vk === 191 && !isEditable(document.activeElement);
           if (isCtrlF || isSlash) {
-            s.skipUnhandledStop = true;
+            handledShortcut();
             if (typeof s.searchInput.focus === 'function') s.searchInput.focus();
             if (typeof s.searchInput.select === 'function') s.searchInput.select();
             startSearchDelegation(s.searchInput);
@@ -690,7 +714,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     if (typeof origStop === 'function') {
       dm.keyNotificationStopRequested = function (reason) {
         var s = window.__winvPanelTweaks;
-        if (s && s.skipUnhandledStop) {
+        if (s && s.skipUnhandledStop && reason === 1 /* UnhandledKeyboardInput */) {
           s.skipUnhandledStop = false;
           return;
         }
@@ -794,6 +818,11 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
   }
 
   function installPinned(expandedView, delegation) {
+    if (config.quickPaste && delegation && ko.isObservable(delegation.isViewPresentedToUsers)) {
+      S.subs.push(delegation.isViewPresentedToUsers.subscribe(function (visible) {
+        if (!visible) S.pendingPasteLi = null;
+      }));
+    }
     if (!config.clipboardSearch) {
       S.query = '';
       S.focusSearch = false;
@@ -1400,7 +1429,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     return release;
   }
 
-  function consumePreviewKeyRelease(key) {
+  function consumeKeyRelease(key) {
     // The host synthesizes keyup on the *new* active element after save/cancel.
     // In particular native Escape keyup would otherwise collapse the panel.
     var timer = setTimeout(remove, 1500);
@@ -1423,6 +1452,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
   function openPreviewEditor(li, id, currentLabel, group) {
     if (S.previewEditor && S.previewEditor.row === li) return;
     if (S.previewEditor) S.previewEditor.close();
+    S.pendingPasteLi = null;
     stopSearchDelegation();
     S.focusSearch = false;
     var editor = document.createElement('div');
@@ -1523,15 +1553,15 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       if (e.isComposing || e.keyCode === 229 ||
           delegation && ko.unwrap(delegation.isCompositionStartedOnDelegationTextBox)) return;
       if (e.key === 'Tab' && !e.altKey && !e.ctrlKey) {
-        e.preventDefault(); consumePreviewKeyRelease(e.key);
+        e.preventDefault(); consumeKeyRelease(e.key);
         var controls = Array.prototype.slice.call(editor.querySelectorAll('input,button:not(:disabled)'));
         var next = (controls.indexOf(document.activeElement) + (e.shiftKey ? -1 : 1) + controls.length) % controls.length;
         controls[next].focus();
       } else if (e.key === 'Enter' && (e.target === input || e.target.tagName === 'BUTTON')) {
-        e.preventDefault(); consumePreviewKeyRelease(e.key);
+        e.preventDefault(); consumeKeyRelease(e.key);
         (e.target === input ? save : e.target).click();
       } else if (e.key === 'Escape') {
-        e.preventDefault(); consumePreviewKeyRelease(e.key); closePreviewEditor(li);
+        e.preventDefault(); consumeKeyRelease(e.key); closePreviewEditor(li);
       }
     });
     editor.addEventListener('keyup', stopPreviewEvent);
@@ -1607,7 +1637,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       c.addEventListener('keydown', function (event) {
         if (S.previewEditor && S.previewEditor.group === c) return;
         if (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar') {
-          event.preventDefault(); stopPreviewEvent(event); consumePreviewKeyRelease(event.key); c.click();
+          event.preventDefault(); stopPreviewEvent(event); consumeKeyRelease(event.key); c.click();
         }
       });
       return c;
@@ -1675,6 +1705,18 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     });
   }
 
+    function clearSearch(input) {
+      S.query = '';
+      S.focusSearch = false;
+      input.value = '';
+      if (S.queryObs) S.queryObs('');
+      stopSearchDelegation();
+      if (typeof input.focus === 'function') input.focus();
+      startSearchDelegation(input);
+      if (S.runPassSync) S.runPassSync();
+      else if (S.pinnedPass) S.pinnedPass();
+    }
+
     function ensureSearchBox(header) {
       var wrap = header.querySelector('.winv-search-wrap');
       if (!config.clipboardSearch) {
@@ -1739,20 +1781,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             }
             return;
           }
-          if (kc === 27 || e.key === 'Escape' || e.key === 'Esc') {
-            if (s.query) {
-              e.preventDefault();
-              e.stopPropagation();
-              s.query = '';
-              input.value = '';
-              if (s.queryObs) s.queryObs('');
-              stopSearchDelegation();
-              startSearchDelegation(input);
-              if (s.runPassSync) s.runPassSync();
-              else if (s.pinnedPass) s.pinnedPass();
-            }
-            return;
-          }
+          if (kc === 27 || e.key === 'Escape' || e.key === 'Esc') return;
           // Keep typing keys inside the input so the page doesn't intercept Space, letters, etc.
           if (!e.ctrlKey && !e.metaKey) {
             e.stopPropagation();
@@ -1766,17 +1795,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         clearBtn.textContent = '\u00D7';
         clearBtn.addEventListener('click', function (e) {
           e.stopPropagation();
-          var s = window.__winvPanelTweaks;
-          if (!s) return;
-          s.query = '';
-          s.focusSearch = false;
-          input.value = '';
-          if (s.queryObs) s.queryObs('');
-          stopSearchDelegation();
-          if (typeof input.focus === 'function') input.focus();
-          startSearchDelegation(input);
-          if (s.runPassSync) s.runPassSync();
-          else if (s.pinnedPass) s.pinnedPass();
+          clearSearch(input);
         });
         wrap.appendChild(input);
         wrap.appendChild(clearBtn);
@@ -1909,6 +1928,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       }
 
       if (!activeHeader || !isElementVisible(activeHeader)) {
+        S.pendingPasteLi = null;
         stopSearchDelegation();
       }
       if (!S.previewEditor && config.clipboardSearch && S.focusSearch && searchInput && isElementVisible(activeHeader)) {
@@ -1939,7 +1959,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
 
     function onKeyDown(e) {
       var s = window.__winvPanelTweaks;
-      if (!s || s.previewEditor || !s.clipboardHeader || !isElementVisible(s.clipboardHeader)) return;
+      if (!s || !clipboardAcceptsShortcuts()) return;
       var kc = e.keyCode || 0;
 
       // Cancel pending auto-focus if the user manually navigates with Tab.
@@ -1948,28 +1968,23 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       }
 
       // Alt+1 through Alt+9 (top row or Numpad) quick-paste the matching visible item.
-      if (config.quickPaste && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
-        var idx = -1;
-        if (kc >= 49 && kc <= 57) {
-          idx = kc - 49;
-        } else if (kc >= 97 && kc <= 105) {
-          idx = kc - 97;
-        } else if (e.key && e.key.length === 1 && e.key >= '1' && e.key <= '9') {
-          idx = parseInt(e.key, 10) - 1;
-        }
-        if (idx >= 0) {
-          if (s.runPassSync) s.runPassSync();
-          if (s.visibleItems && idx < s.visibleItems.length) {
-            e.preventDefault();
-            e.stopPropagation();
-            triggerPaste(s.visibleItems[idx]);
-            return;
-          }
-        }
+      if (config.quickPaste && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && queueQuickPaste(kc, e.key)) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
       }
+      s.pendingPasteLi = null;
 
       // Ctrl+F or '/' jumps focus back to the clipboard search input.
       if (config.clipboardSearch && s.searchInput) {
+        if (s.query && !e.altKey && (kc === 27 || e.key === 'Escape' || e.key === 'Esc') &&
+            (e.target === s.searchInput || s.visibleItems.indexOf(e.target) >= 0)) {
+          e.preventDefault();
+          e.stopPropagation();
+          consumeKeyRelease(e.key);
+          clearSearch(s.searchInput);
+          return;
+        }
         var isCtrlF = e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (kc === 70 || e.key === 'f' || e.key === 'F');
         var isSlash = !e.ctrlKey && !e.altKey && !e.metaKey && (e.key === '/' || (!e.shiftKey && kc === 191)) && !isEditable(e.target);
         if (isCtrlF || isSlash) {
@@ -1982,14 +1997,20 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       }
     }
 
+    function onKeyUp(e) {
+      if (e.key === 'Alt' || e.keyCode === 18) releaseQuickPaste();
+    }
     document.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('keyup', onKeyUp, true);
     document.addEventListener('mousedown', onMouseDown, true);
     var observer = new MutationObserver(schedule);
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['tabindex'] });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: !!config.clipboardSearch,
+      attributes: true, attributeFilter: ['tabindex'] });
     S.pinnedPass = schedule;
     S.runPassSync = pass;
     S.subs.push({ dispose: function () {
       document.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('keyup', onKeyUp, true);
       document.removeEventListener('mousedown', onMouseDown, true);
       observer.disconnect();
       if (pinWatch) pinWatch.dispose();

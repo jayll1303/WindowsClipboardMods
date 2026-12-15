@@ -294,6 +294,9 @@ function createMockEnv(itemsSpec) {
         stopPropagation() {
           this._stopped = true;
         },
+        stopImmediatePropagation() {
+          this._stopped = true;
+        },
       },
       props
     );
@@ -387,7 +390,7 @@ function createMockEnv(itemsSpec) {
         l.onKeyEventNotified(t, false);
       }
       if (t.isKeyDown) {
-        this.keyNotificationStopRequested('UnhandledKeyboardInput');
+        this.keyNotificationStopRequested(1); // UnhandledKeyboardInput
       }
     },
     keyNotificationStopRequested(reason) {
@@ -603,6 +606,9 @@ test('search filters case-insensitively, composes with Pinned, and re-indexes ba
   // Esc clears query and restores pinned items
   const esc1 = env.createEvent('keydown', input, { keyCode: 27, key: 'Escape' });
   input.dispatchEvent(esc1);
+  const release = env.createEvent('keyup', input, { keyCode: 27, key: 'Escape' });
+  input.dispatchEvent(release);
+  assert.equal(release.defaultPrevented, true);
   env.flushPass();
   assert.equal(esc1.defaultPrevented, true);
   assert.equal(input.value, '');
@@ -668,12 +674,16 @@ test('keyboard UX: Enter pastes 1st match, Down focuses list, Ctrl+F / slash ret
   const alt3 = env.createEvent('keydown', input, { altKey: true, keyCode: 51, key: '3' });
   input.dispatchEvent(alt3);
   assert.equal(alt3.defaultPrevented, true);
+  assert.equal(env.itemElements[2].clickCount, 0);
+  input.dispatchEvent(env.createEvent('keyup', input, { keyCode: 18, key: 'Alt' }));
   assert.equal(env.itemElements[2].clickCount, 1);
 
   // Alt+2 (Numpad) from list pastes 2nd visible item ('beta')
   const altNum2 = env.createEvent('keydown', env.itemElements[0], { altKey: true, keyCode: 98, key: '2' });
   env.itemElements[0].dispatchEvent(altNum2);
   assert.equal(altNum2.defaultPrevented, true);
+  assert.equal(env.itemElements[1].clickCount, 1);
+  env.itemElements[0].dispatchEvent(env.createEvent('keyup', env.itemElements[0], { keyCode: 18, key: 'Alt' }));
   assert.equal(env.itemElements[1].clickCount, 2);
 
   // Alt+9 out of range does nothing
@@ -782,6 +792,8 @@ test('fast typing + Enter / Alt+1 works synchronously without waiting for async 
   const alt1 = env.createEvent('keydown', input, { altKey: true, keyCode: 49, key: '1' });
   input.dispatchEvent(alt1);
   assert.equal(alt1.defaultPrevented, true);
+  assert.equal(env.itemElements[1].clickCount, 0);
+  input.dispatchEvent(env.createEvent('keyup', input, { keyCode: 18, key: 'Alt' }));
   assert.equal(env.itemElements[1].clickCount, 1);
 
   // Clicking clear button restores all items synchronously and keeps focus on input
@@ -896,14 +908,19 @@ test('live settings toggles cleanly disable clipboardSearch or quickPaste withou
   // Alt+1 should fire exactly once (no duplicated keydown listeners across re-runs)
   const alt1 = env.createEvent('keydown', env.doc.body, { altKey: true, keyCode: 49, key: '1' });
   env.doc.body.dispatchEvent(alt1);
+  assert.equal(env.itemElements[0].clickCount, 0);
+  env.doc.body.dispatchEvent(env.createEvent('keyup', env.doc.body, { keyCode: 18, key: 'Alt' }));
   assert.equal(env.itemElements[0].clickCount, 1);
 
   // Disable quickPaste while keeping clipboardSearch
+  env.boundOnKeyNotified(JSON.stringify({ virtualKey: 49, modifierFlags: 64, isKeyDown: true }));
   env.runScript(
     '{hidden:[],keepScale:false,contentWidth:360,contentHeight:368,pinnedView:true,pinnedButton:true,clipboardSearch:true,quickPaste:false}'
   );
   env.flushPass();
   assert.ok(env.header.querySelector('.winv-search-wrap'));
+  env.boundOnKeyNotified(JSON.stringify({ virtualKey: 18, modifierFlags: 0, isKeyDown: false }));
+  assert.equal(env.itemElements[0].clickCount, 1, 'disabled shortcut must discard a pending paste');
   assert.equal(env.itemElements[0].getAttribute('data-winv-index'), null);
   const alt1Off = env.createEvent('keydown', env.doc.body, { altKey: true, keyCode: 49, key: '1' });
   env.doc.body.dispatchEvent(alt1Off);
@@ -1012,4 +1029,3 @@ test('v1.3.0 previewEditor coexistence: Search delegation and Alt+1..9 yield whi
   assert.equal(env.itemElements[0].clickCount, 0);
   assert.notEqual(env.doc.activeElement, input);
 });
-
