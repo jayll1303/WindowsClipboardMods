@@ -54,6 +54,12 @@ export type ClipboardItemSpec = {
 export type WinVPanelProps = {
   width: number;
   height: number;
+  /** The Windows baseline before the mod is installed. */
+  stock?: boolean;
+  /** An empty string shows the focused search box. Undefined leaves it off. */
+  search?: string;
+  caret?: boolean;
+  shortcut?: number;
   view?: 'clipboard' | 'emoji';
   tabVisibility?: Partial<Record<TabId, number>>;
   contentScale?: number;
@@ -110,10 +116,12 @@ const TabGlyph: React.FC<{id: TabId}> = ({id}) => {
 
 const ClipboardCard: React.FC<{
   item: ClipboardItemSpec;
+  number?: number;
+  pressed: boolean;
   selected: boolean;
   color: Palette;
   itemScale: number;
-}> = ({item, selected, color, itemScale}) => {
+}> = ({item, number, pressed, selected, color, itemScale}) => {
   const h = CARD_HEIGHT * itemScale;
   const enter = item.enter ?? 1;
   const showLabel = Boolean(item.label) && !item.showOriginal;
@@ -133,10 +141,10 @@ const ClipboardCard: React.FC<{
         transform: `translateY(${(1 - enter) * -14}px)`,
         flexShrink: 0,
         borderRadius: 6,
-        background: menuOpen ? 'transparent' : color.card,
+        background: menuOpen ? 'transparent' : pressed ? `${color.accent}1c` : color.card,
         border:
           selected && !menuOpen
-            ? `2px solid ${color.selected}`
+            ? `2px solid ${pressed ? color.accent : color.selected}`
             : menuOpen
               ? 'none'
               : `1px solid ${color.cardBorder}`,
@@ -382,6 +390,15 @@ const ClipboardCard: React.FC<{
         </>
       ) : (
         <>
+          {number !== undefined && (
+            <span style={{
+              flex: '0 0 18px', height: 18, boxSizing: 'border-box', marginLeft: -4,
+              display: 'grid', placeItems: 'center', fontSize: 11, fontWeight: 600,
+              color: pressed ? color.panel : color.textDim, borderRadius: 4,
+              background: pressed ? color.accent : color.button,
+              border: `1px solid ${pressed ? 'transparent' : color.scrollbar}`,
+            }}>{number}</span>
+          )}
           <div
             style={{
               flex: 1,
@@ -469,13 +486,17 @@ const ClipboardCard: React.FC<{
 export const WinVPanel: React.FC<WinVPanelProps> = ({
   width,
   height,
+  stock = false,
+  search,
+  caret = true,
+  shortcut,
   view = 'clipboard',
   tabVisibility = {},
   contentScale = 1,
   itemScale = 1,
   highlightTabs = 0,
   highlightList = 0,
-  showPinnedButton = false,
+  showPinnedButton = !stock,
   pinnedOnly = false,
   highlightPinnedButton = 0,
   items,
@@ -484,13 +505,18 @@ export const WinVPanel: React.FC<WinVPanelProps> = ({
   const color = palettes[theme.panelMode];
   const innerWidth = width / contentScale;
   const innerHeight = height / contentScale;
-  const listHeight = innerHeight - ROW_TITLE - ROW_TABS - ROW_HEADER;
+  const searching = view === 'clipboard' && search !== undefined;
+  const listHeight = innerHeight - ROW_TITLE - ROW_TABS - ROW_HEADER - (searching ? 42 : 0);
   const selectedTab: TabId = view === 'emoji' ? 'emoji' : 'clipboard';
 
   const resolvedItems: ClipboardItemSpec[] = items
     ? items
     : clipboardItems.map((text, i) => ({text, pinned: i === 1 || i === 4 || i === 7}));
-  const visibleItems = pinnedOnly ? resolvedItems.filter((it) => it.pinned) : resolvedItems;
+  const query = search?.toLowerCase() ?? '';
+  const visibleItems = resolvedItems.filter((it) =>
+    (!pinnedOnly || it.pinned) &&
+    (!query || it.text.toLowerCase().includes(query) || it.label?.toLowerCase().includes(query)),
+  );
 
   return (
     <div
@@ -631,6 +657,21 @@ export const WinVPanel: React.FC<WinVPanelProps> = ({
           ) : null}
         </div>
 
+        {searching && (
+          <div style={{
+            display: 'flex', alignItems: 'center', boxSizing: 'border-box',
+            margin: '8px 16px 4px', padding: '0 8px 0 10px', height: 30, borderRadius: 4,
+            background: color.inputBg, border: `1px solid ${color.scrollbar}`,
+            borderBottom: `2px solid ${color.accent}`, fontSize: 14,
+          }}>
+            <span style={{fontFamily: font.icons, fontSize: 13, marginRight: 8, color: color.textDim}}>{'\uE721'}</span>
+            {search}
+            <span style={{height: 16, width: 1, opacity: caret ? 1 : 0, background: color.text}} />
+            {!search && <span style={{color: color.textDim}}>Search clipboard...</span>}
+            {search && <span style={{marginLeft: 'auto', fontFamily: font.icons, fontSize: 11}}>{'\uE711'}</span>}
+          </div>
+        )}
+
         {/* Content */}
         <div
           style={{
@@ -649,7 +690,9 @@ export const WinVPanel: React.FC<WinVPanelProps> = ({
                 <ClipboardCard
                   key={i}
                   item={item}
-                  selected={i === 0}
+                  number={!stock && i < 9 ? i + 1 : undefined}
+                  pressed={shortcut === i + 1}
+                  selected={shortcut === i + 1 || (!searching && !shortcut && i === 0)}
                   color={color}
                   itemScale={itemScale}
                 />
@@ -683,6 +726,7 @@ export const WinVPanel: React.FC<WinVPanelProps> = ({
           {/* Scrollbar */}
           <div
             style={{
+              display: view === 'clipboard' && visibleItems.length * (CARD_HEIGHT + CARD_GAP) * itemScale <= listHeight ? 'none' : 'block',
               position: 'absolute',
               right: 4,
               top: 4,

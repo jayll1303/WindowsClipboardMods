@@ -12,7 +12,8 @@
     "itemScale": 11.6,
     "pinned": 9.82,
     "labels": 14.45,
-    "privateCopy": 11.6
+    "privateCopy": 11.6,
+    "search": 12.6
   },
   "short": {
     "hook": 3.63,
@@ -21,6 +22,7 @@
     "title": 4,
     "howto": 2.13,
     "pinned": 7.33,
-    "privateCopy": 5.9
+    "privateCopy": 5.9,
+    "search": 6.85
   }
 }

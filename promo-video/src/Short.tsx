@@ -9,6 +9,7 @@ import {
 } from 'remotion';
 import {Soundtrack} from './components/Soundtrack';
 import {Backdrop, ThemeProvider, useTheme} from './themes';
+import {SearchScene} from './components/SearchScene';
 import {usePacedFrame} from './pace';
 import {sceneTimings} from './timing';
 import {Badge, Headline, Kicker, Subline, useEnter, useSceneFade} from './components/Text';
@@ -56,7 +57,7 @@ const Hook: React.FC = () => {
       </Top>
       <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center', top: 300}}>
         <div style={{transform: `scale(${interpolate(pop, [0, 1], [1.2, 2])})`, opacity: pop}}>
-          <WinVPanel width={PANEL_WIDTH} height={PANEL_HEIGHT} />
+          <WinVPanel stock width={PANEL_WIDTH} height={PANEL_HEIGHT} />
         </div>
       </AbsoluteFill>
     </Scene>
@@ -227,7 +228,7 @@ const Title: React.FC = () => {
   return (
     <Scene>
       <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center', gap: 34, padding: 70}}>
-        <Kicker size={34}>Free Windhawk mod · v1.3</Kicker>
+        <Kicker size={34}>Free Windhawk mod · v1.4.0</Kicker>
         <div
           style={{
             fontFamily: theme.fontDisplay,
@@ -245,6 +246,7 @@ const Title: React.FC = () => {
           Win+V Panel Tweaks
         </div>
         <div style={{display: 'flex', flexDirection: 'column', gap: 18, alignItems: 'center'}}>
+          <Badge align="center" delay={10} size={38}>Search &amp; quick-paste with Alt+1–9</Badge>
           <Badge align="center" delay={18} size={38}>Resize &amp; scale clipboard items</Badge>
           <Badge align="center" delay={26} size={38}>Pinned view, Win+Alt+V &amp; labels</Badge>
           <Badge align="center" delay={34} size={38}>Optional private browser copies</Badge>
@@ -295,6 +297,7 @@ const HowTo: React.FC = () => {
 const SCENE_COMPONENTS: Record<string, React.FC> = {
   hook: Hook,
   taller: Taller,
+  search: SearchScene,
   tabs: Tabs,
   pinned: Pinned,
   privateCopy: PrivateCopy,

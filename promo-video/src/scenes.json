@@ -3,6 +3,7 @@
     "hook": 4,
     "problem": 9,
     "title": 4,
+    "search": 22,
     "height": 12,
     "width": 7,
     "itemScale": 11,
@@ -16,6 +17,7 @@
   "short": {
     "hook": 4,
     "taller": 8,
+    "search": 13,
     "tabs": 6,
     "pinned": 9,
     "privateCopy": 6,

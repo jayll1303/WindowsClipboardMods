@@ -10,6 +10,7 @@ import {
 import {SettingsCard} from './components/SettingsCard';
 import {Soundtrack} from './components/Soundtrack';
 import {Backdrop, ThemeProvider, useTheme} from './themes';
+import {SearchScene} from './components/SearchScene';
 import {usePacedFrame} from './pace';
 import {sceneTimings} from './timing';
 import {Badge, Headline, Kicker, Subline, useEnter, useSceneFade} from './components/Text';
@@ -35,7 +36,7 @@ const Hook: React.FC = () => {
     <Scene>
       <AbsoluteFill style={{flexDirection: 'row', alignItems: 'center', padding: '0 140px', gap: 120}}>
         <div style={{transform: `scale(${interpolate(pop, [0, 1], [0.85, 1.6])})`, opacity: pop, marginLeft: 120}}>
-          <WinVPanel width={PANEL_WIDTH} height={PANEL_HEIGHT} />
+          <WinVPanel stock width={PANEL_WIDTH} height={PANEL_HEIGHT} />
         </div>
         <div style={{display: 'flex', flexDirection: 'column', gap: 24, marginLeft: 200}}>
           <Kicker delay={10}>Windows 11 · Win+V</Kicker>
@@ -64,6 +65,7 @@ const Problem: React.FC = () => {
               width={PANEL_WIDTH}
               height={PANEL_HEIGHT}
               highlightTabs={tabsGlow}
+              stock
               highlightList={listGlow}
             />
           </Scaled>
@@ -105,7 +107,7 @@ const Title: React.FC = () => {
     <Scene>
       <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center', gap: 28}}>
         <Kicker delay={4} size={26}>
-          A free Windhawk mod · v1.3
+          A free Windhawk mod · v1.4.0
         </Kicker>
         <div
           style={{
@@ -122,6 +124,7 @@ const Title: React.FC = () => {
           Win+V Panel Tweaks
         </div>
         <div style={{display: 'flex', gap: 20, marginTop: 10, flexWrap: 'wrap', justifyContent: 'center'}}>
+          <Badge delay={12}>Search &amp; Alt+1–9</Badge>
           <Badge delay={20}>Resize &amp; scale items</Badge>
           <Badge delay={28}>Hide unused tabs</Badge>
           <Badge delay={36}>Pinned &amp; labels</Badge>
@@ -222,7 +225,7 @@ const ItemScaleScene: React.FC = () => {
     <Scene>
       <AbsoluteFill style={{flexDirection: 'row', alignItems: 'center', padding: '0 120px', gap: 90}}>
         <div style={{display: 'flex', flexDirection: 'column', gap: 26, width: 580}}>
-          <Kicker delay={6}>New · Clipboard item size</Kicker>
+          <Kicker delay={6}>Clipboard item size</Kicker>
           <Headline delay={12} size={60}>
             Scale clipboard items without changing width.
           </Headline>
@@ -326,7 +329,7 @@ const PinnedScene: React.FC = () => {
     <Scene>
       <AbsoluteFill style={{flexDirection: 'row', alignItems: 'center', padding: '0 120px', gap: 90}}>
         <div style={{display: 'flex', flexDirection: 'column', gap: 26, width: 580}}>
-          <Kicker delay={6}>New · Pinned items</Kicker>
+          <Kicker delay={6}>Pinned items</Kicker>
           <Headline delay={12} size={62}>
             Jump straight to pinned clips.
           </Headline>
@@ -435,7 +438,7 @@ const LabelsScene: React.FC = () => {
     <Scene>
       <AbsoluteFill style={{flexDirection: 'row', alignItems: 'center', padding: '0 120px', gap: 90}}>
         <div style={{display: 'flex', flexDirection: 'column', gap: 26, width: 590}}>
-          <Kicker delay={6}>New · Pinned item labels</Kicker>
+          <Kicker delay={6}>Pinned item labels</Kicker>
           <Headline delay={12} size={62}>
             Label pinned previews without losing the original.
           </Headline>
@@ -487,7 +490,7 @@ const PrivateCopyScene: React.FC = () => {
     <Scene>
       <AbsoluteFill style={{flexDirection: 'row', alignItems: 'center', padding: '0 120px', gap: 90}}>
         <div style={{display: 'flex', flexDirection: 'column', gap: 26, width: 600}}>
-          <Kicker delay={6}>New · Private browser copies</Kicker>
+          <Kicker delay={6}>Private browser copies</Kicker>
           <Headline delay={12} size={60}>
             Keep Incognito &amp; InPrivate copies when you want them.
           </Headline>
@@ -606,6 +609,7 @@ const SCENE_COMPONENTS: Record<string, React.FC> = {
   hook: Hook,
   problem: Problem,
   title: Title,
+  search: SearchScene,
   height: HeightScene,
   width: WidthScene,
   itemScale: ItemScaleScene,

@@ -5,6 +5,7 @@
     "hook": "Your clipboard keeps twenty-five items. Win plus V shows you three.",
     "problem": "The panel is packed with emoji, GIFs, kaomoji and symbols. And it's stuck at three hundred and sixty by four hundred pixels, so everything you copied earlier is a scroll away.",
     "title": "Meet Win plus V Panel Tweaks, a free mod for Windhawk.",
+    "search": "Turn on the clipboard search box. Open Win plus V and start typing. Search for meet, and the matching clips get new numbers. Hold Alt, tap two, then release Alt to paste the meeting link.",
     "height": "Set the panel height to two hundred percent, and you see seven entries instead of three. The items keep their normal size. The panel just shows more of your history.",
     "width": "Width works too. A wider panel fits more emoji in every row. Both go from fifty to three hundred percent.",
     "itemScale": "Want even more rows, or bigger cards? Adjust clipboard item size from fifty to two hundred percent without changing the panel width, or scale all content with one switch.",
@@ -18,6 +19,7 @@
   "short": {
     "hook": "Win plus V only shows three clipboard items?",
     "taller": "Make the panel taller, and scale clipboard items down to fit way more history.",
+    "search": "Turn on clipboard search. Type meet. Hold Alt, tap two, and release Alt to paste the meeting link.",
     "tabs": "Hide the tabs you never use.",
     "pinned": "Jump straight to pinned clips with Win plus Alt plus V, and add custom labels to mask sensitive previews.",
     "privateCopy": "You can even keep Chrome Incognito and Edge InPrivate copies in your local history.",
