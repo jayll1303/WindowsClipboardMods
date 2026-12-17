@@ -223,7 +223,7 @@ window.runPreviewTests = function () {
         }));
       },
       press: function (name, shift) {
-        var code = { Tab: 9, Enter: 13, Escape: 27, ArrowDown: 40, ArrowUp: 38 }[name];
+        var code = { Tab: 9, Enter: 13, Escape: 27, ArrowDown: 40, ArrowUp: 38, ArrowRight: 39, ArrowLeft: 37 }[name];
         assert(code, 'unknown synthetic host key'); key(code, true, shift); key(code, false, shift);
       },
       letter: function () { key(65, true, false, true); key(65, false, false, true); },
@@ -1692,6 +1692,83 @@ window.runPreviewTests = function () {
             });
           });
       });
+    });
+  });
+
+  ['command','paper','studio','shelf','oled','terminal','glass','neo','compact'].forEach(function (name) {
+    test('theme renders and restores ' + name, function (f) {
+      f.host.style.width = '640px';
+      document.getElementById('viewmodel-css-variables').textContent = ':root{--expanded-view-scale-ratio:1;--debug-text-scale-factor:1}';
+      var a = f.add('theme-a','Hidden original'), b = f.add('theme-b','Second\n  line');
+      f.storage.setItem(storageKey(a.item.id), 'Work email');
+      var list = a.row.parentNode;
+      script(Object.assign({},config,{theme:name,quickPaste:true,lightTheme:true,effects:true,animations:true}));
+      return settle().then(function () {
+        var layout = {paper:'2',neo:'2',studio:'4',shelf:'3'}[name] || '1';
+        assert(list.getAttribute('data-layout') === layout,'wrong layout');
+        assert(a.row.getAttribute('data-winv-index') === '1' && !nativeTextShown(a),'mask or shortcut missing');
+        assert(a.row.offsetHeight > 0 && b.row.offsetHeight > 0,'empty card');
+        if (layout === '2' || layout === '3') assert(b.row.offsetLeft > a.row.offsetLeft,'cards not side by side');
+        if (layout === '2' || layout === '3') {
+          a.row.focus(); f.native.press('ArrowRight');
+          assert(document.activeElement === b.row,'right navigation failed');
+        }
+        if (name === 'compact') assert(a.row.offsetHeight < 50,'rows not compact');
+        if (name === 'oled') assert(getComputedStyle(a.row).backgroundColor === 'rgb(0, 0, 0)','OLED surface');
+        if (name === 'terminal') assert(a.row.querySelector('[data-winv-kind]').getAttribute('data-winv-kind') === 'PIN','wrong type');
+        if (name === 'studio') {
+          var pane = document.querySelector('.winv-theme-pane');
+          assert(pane && pane.textContent === 'Work email','masked preview leaked');
+          b.row.focus();
+          assert(pane.textContent === 'Second\n  line','preview did not follow focus');
+        }
+        script(scalingAssets.restore);
+        assert(!document.querySelector('.winv-theme-pane,.winv-theme-gear,#winv-theme-style,[data-layout],[data-winv-kind]'),'theme survived reset');
+      });
+    });
+  });
+
+  test('Studio falls back at narrow widths and restores its saved layout', function (f) {
+    var entry = f.add('resize','Text');
+    script(Object.assign({},config,{theme:'command',themeOptions:'4.2.0.0.0.0.0'}));
+    return settle().then(function () {
+      var list = entry.row.parentNode;
+      assert(list.getAttribute('data-layout') === '1','narrow split');
+      f.host.style.width = '640px';
+      window.__winvPanelTweaks.runPassSync();
+      assert(list.getAttribute('data-layout') === '4','lost split');
+      return openMenu(entry);
+    }).then(function () {
+      assert(entry.row.parentNode.getAttribute('data-layout') === '1','menu did not expand');
+      assert(editCell(entry),'missing editor action');
+    });
+  });
+
+  test('theme draft cancels, retries and applies a grid', function (f) {
+    var entry = f.add('draft','Original');
+    script(Object.assign({},config,{theme:'command'}));
+    function click(label) {
+      var b = Array.prototype.filter.call(document.querySelectorAll('.winv-theme-dialog button'),function (el) { return el.textContent === label; })[0];
+      assert(b,'missing ' + label); b.click();
+    }
+    return settle().then(function () {
+      var gear = f.host.querySelector('.winv-theme-gear');
+      assert(nativeAcceptsFocus(gear),'gear is not clickable');
+      gear.focus(); f.native.press('Enter');
+      var first = document.activeElement;
+      f.native.press('Tab');
+      assert(first !== document.activeElement && document.activeElement.textContent.indexOf('Appearance') === 0,'theme tab failed');
+      f.native.press('Enter'); f.native.press('Escape');
+      assert(document.activeElement === gear && !document.querySelector('.winv-theme-dialog'),'escape failed');
+      gear.click(); click('Layout: List'); click('Cancel');
+      assert(entry.row.parentNode.getAttribute('data-layout') === '1','cancel changed layout');
+      gear.click(); click('Layout: List'); f.failStore = true; click('Apply'); return settle();
+    }).then(function () {
+      f.failStore = false; click('Retry save'); return settle();
+    }).then(function () {
+      assert(!document.querySelector('.winv-theme-dialog'),'dialog still open');
+      assert(entry.row.parentNode.getAttribute('data-layout') === '2','draft lost');
+      assert(f.storeMessages.some(function (m) { return m.op === 'theme' && m.id === 'command' && m.label === '2.0.0.0.0.0.0'; }),'wrong saved options');
     });
   });
 
