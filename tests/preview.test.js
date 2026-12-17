@@ -1767,7 +1767,11 @@ window.runPreviewTests = function () {
       assert(list.getAttribute('data-layout') === '4','lost split');
       return openMenu(entry);
     }).then(function () {
-      assert(entry.row.parentNode.getAttribute('data-layout') === '1','menu did not expand');
+      // The menu takes the preview's place; the split stays.
+      var menu = entry.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view');
+      var pane = document.querySelector('.winv-theme-pane').getBoundingClientRect(), box = menu.getBoundingClientRect();
+      assert(entry.row.parentNode.getAttribute('data-layout') === '4','menu changed the layout');
+      assert(menu.getAttribute('data-winv-place') === 'pane' && Math.abs(box.left - pane.left) < 1 && Math.abs(box.width - pane.width) < 1,'menu is not in the preview');
       assert(editCell(entry),'missing editor action');
     });
   });
@@ -1846,13 +1850,59 @@ window.runPreviewTests = function () {
       return openEditor(pinned);
     }).then(function (input) {
       assert(input && input.value === 'Saved label', 'label editor did not open under the theme');
-      assert(list.getAttribute('data-layout') === '1', 'editing did not fall back to a list');
+      assert(list.getAttribute('data-layout') === '2', 'editing changed the layout');
       // Escape returns to the clip's menu, and closing the menu ends the edit.
       f.native.press('Escape'); return settle();
     }).then(function () {
       return pinned.item.hideSecondaryViewAsync().then(settle);
     }).then(function () {
       assert(list.getAttribute('data-layout') === '2', 'grid did not return after editing');
+    });
+  });
+
+  ['paper','command','shelf'].forEach(function (name) {
+    test(name + ' opens a clip menu without moving the clips', function (f) {
+      f.host.style.width = name === 'shelf' ? '720px' : '360px';
+      var a = f.add('menu-a', 'First clip', false), b = f.add('menu-b', 'Second clip', false), c = f.add('menu-c', 'Third clip', false);
+      var list = a.row.parentNode, before, scroll;
+      function boxes() { return [a, b, c].map(function (e) { var r = e.row.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(); }).join('|'); }
+      function menuOf(e) { return e.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view'); }
+      script(Object.assign({}, config, {theme:name, quickPaste:true}));
+      return settle().then(function () {
+        before = boxes(); scroll = document.scrollingElement ? document.scrollingElement.scrollTop : 0;
+        return openMenu(b);
+      }).then(function () {
+        var menu = menuOf(b), box = menu.getBoundingClientRect(), row = b.row.getBoundingClientRect();
+        var layout = {paper:'2', shelf:'3'}[name] || '1';
+        assert(list.getAttribute('data-layout') === layout, 'menu changed the layout');
+        assert(boxes() === before, 'clips moved when the menu opened');
+        assert(b.row.getAttribute('data-winv-index') === '2', 'shortcut number changed');
+        assert(getComputedStyle(menu).position === 'fixed' && getComputedStyle(menu).visibility !== 'hidden', 'menu is not floating');
+        assert(box.left >= -1 && box.right <= window.innerWidth + 1 && box.top >= -1 && box.bottom <= window.innerHeight + 1, 'menu leaves the panel');
+        var first = menu.querySelector('.clipboard-history-items-list-item-action');
+        assert(first.getAttribute('data-winv-label') === 'Paste as Text', 'menu item has no text');
+        if (name === 'shelf') {
+          assert(menu.getAttribute('data-winv-place') === 'bar' && Math.abs(box.bottom - row.bottom) < 1.5 && Math.abs(box.width - row.width) < 1.5, 'Shelf actions are not in the card');
+        } else {
+          assert(menu.getAttribute('data-winv-place') === 'pop' && box.height > box.width / 4, 'menu is not a popup');
+        }
+        // Arrow keys stay in the menu; Escape closes it and returns to the clip.
+        first.focus(); f.native.press(name === 'shelf' ? 'ArrowRight' : 'ArrowDown');
+        assert(menu.contains(document.activeElement) && document.activeElement !== first, 'arrow keys left the menu');
+        f.native.press('Escape');
+        return settle();
+      }).then(function () {
+        assert(!menuOf(b) && document.activeElement === b.row && b.item.hidden === 1, 'Escape did not close the menu');
+        // Right-click opens a clip's menu; a click elsewhere closes it.
+        c.row.dispatchEvent(new MouseEvent('contextmenu', {bubbles:true, cancelable:true, button:2}));
+        return settle();
+      }).then(function () {
+        assert(menuOf(c), 'right-click did not open the menu');
+        document.querySelector('.winv-theme-header').dispatchEvent(new MouseEvent('mousedown', {bubbles:true, cancelable:true}));
+        return settle();
+      }).then(function () {
+        assert(!menuOf(c) && boxes() === before, 'outside click did not close the menu');
+      });
     });
   });
 

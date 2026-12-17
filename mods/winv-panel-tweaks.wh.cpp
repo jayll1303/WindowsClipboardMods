@@ -47,13 +47,20 @@ clips are skipped.
   Command and Terminal add key hints at the bottom. Compact fits the most
   rows.
 - Paper and Neo Brutalism use a two-column grid of cards. Shelf scrolls a
-  row of tall cards. Use the arrow keys on a focused card. Opening a clip's
-  menu temporarily restores a list so the actions fit.
+  row of tall cards. Use the arrow keys on a focused card.
 - Studio shows the list with a preview of the selected clip, its size and
   Pin and Paste buttons. Studio opens 180% wide and Shelf 200% wide and
   70% high, unless you change the panel size. Studio's split needs 320 CSS
   pixels; narrower panels use a list.
   Labeled text stays masked in the preview.
+
+A clip's "..." (or a right-click on the clip) opens its menu in the
+theme's style without moving the clips, their scroll position or their
+shortcut numbers: a popup in lists and grids, a bar inside the card in
+Shelf and the preview area in Studio. It holds Windows' own actions plus
+Pin or Unpin, and for a pinned text clip Edit label and Show original;
+the label editor opens in the same place. Arrow keys move through the
+menu, and Escape or a click elsewhere closes it.
 
 Turn on **Clipboard search box** for the search bar and **Quick-paste with
 Alt+1 to Alt+9** for the "Alt 1" shortcut chips. Without search the tabs and menu share
@@ -1353,7 +1360,9 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       return (Math.max(x, y) + .05) / (Math.min(x, y) + .05);
     }
     var style = getComputedStyle(editor), host = editor.closest('.suggestion-ui-floating,.suggestion-ui-docked') || document.body;
-    var foreground = color(style.getPropertyValue('--foreground-primary-rest-color')) ||
+    // A theme's menu sets the editor's own colors; otherwise follow Windows' tokens.
+    function token(name) { return color(style.getPropertyValue(name).trim()); }
+    var foreground = token('--winv-preview-foreground') || token('--foreground-primary-rest-color') ||
       color(getComputedStyle(host).color) || { r: 0, g: 0, b: 0, a: 1 };
     var white = { r: 255, g: 255, b: 255, a: 1 }, black = { r: 0, g: 0, b: 0, a: 1 };
     var background = { r: 0, g: 0, b: 0, a: 0 };
@@ -1362,7 +1371,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       if (layer) background = over(background, layer);
     }
     background = over(background, luminance(foreground) > .5 ? black : white);
-    var field = color(style.getPropertyValue('--search-box-background'));
+    var field = token('--winv-preview-field') || token('--search-box-background');
     if (field) background = over(field, background);
     foreground = over(foreground, background);
     if (contrast(foreground, background) < 4.5) {
@@ -2021,13 +2030,15 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         ['Corners','Square','Soft','Round'],
         ['Animation','None','Fade','Slide','Spring']
       ];
-      var accents = { command:'#a5b4fc', paper:'#c4501b', studio:'#7be8bb', shelf:'#7221bd',
-        oled:'#ffffff', terminal:'#5dff92', glass:'#1f6feb', neo:'#ffe600', compact:'#0067c0' };
+      // Accents for light and dark panels; a light panel needs a deeper accent to read.
+      var accents = { command:['#4f5bd5','#a5b4fc'], paper:['#c4501b','#e0703a'], studio:['#7be8bb','#7be8bb'],
+        shelf:['#7221bd','#b78cff'], oled:['#000000','#ffffff'], terminal:['#0b5a2b','#5dff92'],
+        glass:['#1f6feb','#6ea8ff'], neo:['#ffe600','#ffe600'], compact:['#005fb8','#4cc2ff'] };
       // Light and dark colors taken from each concept. sel is the selected row.
       var palettes = {
         command:  [{bg:'#f4f5fb',card:'#ffffff',ink:'#1b1e2b',muted:'#5d6380',line:'#dfe2ee',sel:'#e5e8f8'},
                    {bg:'#151926',card:'#1d2233',ink:'#eceef8',muted:'#9aa1bd',line:'#262b3b',sel:'#2a3047'}],
-        paper:    [{bg:'#f7ede1',card:'#fffaf2',ink:'#2b2118',muted:'#7b6a5b',line:'#e3d3c1',sel:'#fffaf2'},
+        paper:    [{bg:'#f7ede1',card:'#fffaf2',ink:'#2b2118',muted:'#6f5e4f',line:'#e3d3c1',sel:'#fffaf2'},
                    {bg:'#241d17',card:'#2f2720',ink:'#f4e9dc',muted:'#b9a794',line:'#3d332a',sel:'#3a3027'}],
         studio:   [{bg:'#f3f4f6',card:'#ffffff',ink:'#16181d',muted:'#5e6470',line:'#e1e3e8',sel:'#e3f7ef'},
                    {bg:'#1c1d21',card:'#26282d',ink:'#eef0f3',muted:'#9a9ea8',line:'#2e3036',sel:'#22352e'}],
@@ -2125,6 +2136,18 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         }).concat(/^[0-9a-f]{6}$/.test(fields[7]) ? fields[7] : '3278ff');
       }
       function effective(o, i) { return o[i] || defaults[i]; }
+      // The WCAG relative luminance of a #rrggbb color.
+      function luminance(hex) {
+        return [1, 3, 5].map(function (i) {
+          var v = parseInt(hex.substr(i, 2), 16) / 255;
+          return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4);
+        }).reduce(function (sum, v, i) { return sum + v * [.2126, .7152, .0722][i]; }, 0);
+      }
+      // Near-black or white text, whichever reads better on the color.
+      function inkOn(hex) {
+        var l = luminance(hex);
+        return (l + .05) / .0566 >= 1.05 / (l + .05) ? '#111111' : '#ffffff';
+      }
       function translucent(color, amount) {
         var m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
         return m ? 'rgba(' + parseInt(m[1],16) + ',' + parseInt(m[2],16) + ',' + parseInt(m[3],16) + ',' + amount + ')' : color;
@@ -2136,7 +2159,10 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           c = { bg:'#000000', card:'#000000', ink:'#ffffff', muted:'#8a8a8a', line:'#262626', sel:'#1d1d1d' };
           light = false;
         }
-        c.accent = [null, accents[name], 'var(--system-accent-color,#0078d4)', '#' + o[7]][effective(o, 3)];
+        c.accent = [null, accents[name][light ? 0 : 1], 'var(--system-accent-color,#0078d4)', '#' + o[7]][effective(o, 3)];
+        c.onAccent = c.accent.charAt(0) === '#' ? inkOn(c.accent) : 'var(--text-on-accent-color,#ffffff)';
+        // Menus stay opaque so their text reads over the clips.
+        c.solid = c.card.indexOf('rgba') === 0 ? c.bg : c.card;
         if (effective(o, 2) === 2 && config.effects) {
           c.bg = translucent(c.bg, .86);
           c.card = translucent(c.card, .72);
@@ -2153,6 +2179,153 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           if (data && (data.id === 2 || data.id === 3)) found = a;
         });
         return found;
+      }
+      // A clip's "..." opens Windows' own action list for it. Themes show that
+      // list as a menu over the panel instead of sliding it into the row, so
+      // nothing around it moves: a popup beside the "..." in lists and grids,
+      // a bar inside the card in Shelf and the preview area in Studio. The
+      // actions stay Windows' own; the menu only adds Pin or Unpin.
+      var kMenu = '.clipboard-history-items-list-item-actions-secondary-view';
+      function moreAction(row) {
+        var found = null, pin = pinAction(row);
+        if (row) each('.clipboard-history-items-list-item-actions-primary-view>li', row, function (li) {
+          var a = li.classList.contains('clipboard-history-items-list-item-action') ? li : li.querySelector('button,.clipboard-history-items-list-item-action');
+          if (!found && a && a !== pin) found = a;
+        });
+        return found;
+      }
+      function openMenus() {
+        var open = [];
+        rows.forEach(function (row) { var m = row.querySelector(kMenu); if (m) open.push(m); });
+        return open;
+      }
+      function closeItemMenu(row, refocus) {
+        var item = ko.dataFor(row);
+        if (S.previewEditor && S.previewEditor.row === row) S.previewEditor.close();
+        if (item && typeof item.hideSecondaryViewAsync === 'function') {
+          try { Promise.resolve(item.hideSecondaryViewAsync()).catch(function () {}); } catch (e) {}
+        }
+        if (refocus) row.focus();
+      }
+      function unplace(menu) {
+        ['left','top','width','height'].forEach(function (n) { menu.style.removeProperty(n); });
+        attr(menu, 'data-winv-place', null);
+        each('.winv-theme-pin-cell', menu, function (c) { remove(c); });
+        each('.clipboard-history-items-list-item-action', menu, function (a) { attr(a, 'data-winv-label', null); attr(a, 'data-winv-danger', null); });
+      }
+      function pinCell(row, menu) {
+        var pin = pinAction(row), cell = menu.querySelector('.winv-theme-pin-cell');
+        if (!pin) { remove(cell); return; }
+        var item = ko.dataFor(row), pinned = item && ko.isObservable(item.isPinned) && item.isPinned.peek();
+        if (!cell) {
+          cell = document.createElement('li');
+          cell.className = 'clipboard-history-items-list-item-action winv-theme-pin-cell';
+          cell.setAttribute('role', 'cell'); cell.tabIndex = -1;
+          cell.innerHTML = '<span class="clipboard-history-items-list-item-action-icon"></span>';
+          registerPreviewControl(cell);
+          cell.onclick = function (e) {
+            stopPreviewEvent(e);
+            var action = pinAction(row);
+            closeItemMenu(row, true);
+            if (action) action.click();
+          };
+          cell.onkeydown = activate;
+          menu.appendChild(cell);
+        }
+        var text = pinned ? 'Unpin' : 'Pin', glyph = String.fromCharCode(pinned ? 0xE77A : 0xE718);
+        if (cell.firstChild.textContent !== glyph) cell.firstChild.textContent = glyph;
+        attr(cell, 'aria-label', text);
+      }
+      // Places each open menu; it is hidden until placed, so it never jumps.
+      function placeMenus() {
+        var box = panelBox(), gap = 4, top0 = 0, bottom0 = window.innerHeight;
+        // Menus stay inside the visible part of the list, above the key hints.
+        var scroller = listNode && listNode.closest && listNode.closest('.expanded-view-content');
+        if (scroller) {
+          var v = scroller.getBoundingClientRect();
+          top0 = Math.max(top0, v.top); bottom0 = Math.min(bottom0, v.bottom);
+        }
+        bottom0 = Math.min(bottom0, window.innerHeight) - (footer.parentNode ? footer.offsetHeight : 0);
+        rows.forEach(function (row) { if (!row.querySelector(kMenu)) flag(row, 'winv-theme-acting', false); });
+        openMenus().forEach(function (menu) {
+          var row = menu.parentNode, editing = row.classList.contains('winv-preview-editing');
+          flag(row, 'winv-theme-acting', true);
+          pinCell(row, menu);
+          each('.clipboard-history-items-list-item-action', menu, function (a) {
+            var t = a.querySelector('.clipboard-history-items-list-item-action-textlabel');
+            var label = (t && t.textContent) || a.getAttribute('aria-label') || a.getAttribute('data-tooltip') || '';
+            attr(a, 'data-winv-label', label.replace(/^\s+|\s+$/g, ''));
+            var icon = a.querySelector('.clipboard-history-items-list-item-action-icon');
+            attr(a, 'data-winv-danger', icon && icon.textContent.indexOf('\uE74D') >= 0 ? '' : null);
+          });
+          var place = layout === 4 && pane.parentNode ? 'pane' : layout === 3 && !editing ? 'bar' : 'pop';
+          attr(menu, 'data-winv-place', place);
+          var s = menu.style, r = row.getBoundingClientRect();
+          if (place === 'pane') {
+            var p = pane.getBoundingClientRect();
+            s.left = p.left + 'px'; s.top = p.top + 'px'; s.width = p.width + 'px'; s.height = p.height + 'px';
+            return;
+          }
+          if (place === 'bar') {
+            s.left = r.left + 'px'; s.width = r.width + 'px'; s.removeProperty('height');
+            s.top = (r.bottom - menu.offsetHeight) + 'px';
+            return;
+          }
+          s.removeProperty('width'); s.removeProperty('height');
+          // Lists open it under the row's end, grids beside the card's "...".
+          var more = moreAction(row), a = layout !== 1 && more && more.offsetWidth ? more.getBoundingClientRect() : r;
+          var w = menu.offsetWidth, h = menu.offsetHeight;
+          var rtl = document.body.dir === 'rtl', inset = layout === 1 ? 6 : 0;
+          var left = rtl ? a.left + inset : a.right - w - inset;
+          left = Math.max(box.left + gap, Math.min(left, box.right - w - gap));
+          var top = a.bottom + gap;
+          // A list row flips the menu above it; a card keeps it over itself.
+          if (top + h > bottom0 - gap) top = layout === 1 ? a.top - h - gap : bottom0 - h - gap;
+          if (top < top0 + gap) top = Math.max(top0 + gap, bottom0 - h - gap);
+          s.left = left + 'px'; s.top = top + 'px';
+        });
+      }
+      // Arrow keys move through the open menu, Escape closes it, and Tab
+      // stays inside it. Returns true when the key was handled.
+      function menuKeys(e, k) {
+        var menu = e.target && e.target.closest && e.target.closest(kMenu);
+        var row = menu ? menu.parentNode : rows.indexOf(e.target) >= 0 && e.target.querySelector(kMenu) ? e.target : null;
+        if (!row || rows.indexOf(row) < 0) return false;
+        menu = row.querySelector(kMenu);
+        if (k === 27 || e.key === 'Escape' || e.key === 'Esc') {
+          e.preventDefault(); e.stopPropagation(); consumeKeyRelease(e.key);
+          closeItemMenu(row, true);
+          return true;
+        }
+        if (k < 37 || k > 40 || e.altKey || e.ctrlKey) return false;
+        var items = Array.prototype.filter.call(menu.querySelectorAll('.clipboard-history-items-list-item-action'), function (a) {
+          return a.parentNode === menu && a.offsetWidth > 0;
+        }).sort(function (x, y) {
+          var a = x.getBoundingClientRect(), b = y.getBoundingClientRect();
+          return a.top - b.top || a.left - b.left;
+        });
+        if (!items.length) return false;
+        var i = items.indexOf(e.target), back = k === 37 || k === 38;
+        var next = items[i < 0 ? (back ? items.length - 1 : 0) : (i + (back ? -1 : 1) + items.length) % items.length];
+        e.preventDefault(); e.stopPropagation();
+        next.focus();
+        return true;
+      }
+      function contextMenu(e) {
+        var row = e.target && e.target.closest && e.target.closest(kItemSelector);
+        if (!active || rows.indexOf(row) < 0 || isEditable(e.target)) return;
+        e.preventDefault();
+        if (row.querySelector(kMenu)) return;
+        openMenus().forEach(function (m) { closeItemMenu(m.parentNode); });
+        var more = moreAction(row);
+        if (more) { row.focus(); more.click(); }
+      }
+      function outsideClick(e) {
+        openMenus().forEach(function (menu) {
+          var row = menu.parentNode, more = moreAction(row);
+          if (menu.contains(e.target) || (more && more.contains(e.target))) return;
+          closeItemMenu(row);
+        });
       }
       // Windows keeps more about each clip than its rows show: the files that
       // were copied and the page an image came from. The page's own bridge
@@ -2234,8 +2407,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         var hex = /^#([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(text);
         if (hex) {
           var h = hex[1].length === 3 ? hex[1].replace(/(.)/g, '$1$1') : hex[1];
-          var r = parseInt(h.substr(0,2),16), g = parseInt(h.substr(2,2),16), b = parseInt(h.substr(4,2),16);
-          return { kind:'hex', swatch:'#' + h, swatchInk: r * .299 + g * .587 + b * .114 > 150 ? '#111111' : '#ffffff' };
+          return { kind:'hex', swatch:'#' + h, swatchInk: inkOn('#' + h) };
         }
         if (/^(https?:\/\/|www\.)\S+$/i.test(text) || /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(\/\S*)?$/i.test(text)) return { kind:'url' };
         if (/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(text)) return { kind:'mail' };
@@ -2249,7 +2421,6 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         var pinned = info.kind !== 'pin' && data && ko.isObservable(data.isPinned) && data.isPinned.peek();
         attr(row, 'data-winv-row', info.kind);
         attr(row, 'data-winv-pinned', pinned ? '' : null);
-        flag(row, 'winv-theme-menu', !!row.querySelector('.clipboard-history-items-list-item-actions-secondary-view'));
         if (info.swatch) {
           if (row.style.getPropertyValue('--winv-swatch') !== info.swatch) row.style.setProperty('--winv-swatch', info.swatch);
           if (row.style.getPropertyValue('--winv-swatch-ink') !== info.swatchInk) row.style.setProperty('--winv-swatch-ink', info.swatchInk);
@@ -2263,7 +2434,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       }
       function undecorate(row) {
         attr(row, 'data-winv-row', null); attr(row, 'data-winv-pinned', null); attr(row, 'data-winv-named', null);
-        flag(row, 'winv-theme-menu', false);
+        each('.clipboard-history-items-list-item-actions-secondary-view', row, unplace);
+        flag(row, 'winv-theme-acting', false);
         row.style.removeProperty('--winv-swatch'); row.style.removeProperty('--winv-swatch-ink');
         var content = row.querySelector('.clipboard-history-items-list-item-content');
         ['data-winv-glyph','data-winv-type','data-winv-caption'].forEach(function (n) { attr(content, n, null); });
@@ -2275,7 +2447,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         var on = 'body.winv-theme-on';
         var list = '.winv-theme-list';
         var row = list + ' .clipboard-history-items-list-item';
-        var excl = ':not(.winv-preview-editing):not(.winv-preview-menu-open):not(.winv-theme-menu)';
+        var excl = '';
         var normal = row + excl;
         // Rows of the list layouts and cards of the Grid and Shelf layouts.
         var at = function (layouts, suffix) {
@@ -2296,6 +2468,22 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         var r = u(c.radius);
         var rowHeight = [0,36,48,60][density], cardHeight = [0,100,128,156][density];
         var shelfHeight = [0,150,180,210][density];
+        var kMenu = '.clipboard-history-items-list-item-actions-secondary-view';
+        var pop = on + ' ' + list + ' .clipboard-history-items-list-item ' + kMenu;
+        var popBg = name === 'glass' ? c.bg : name === 'neo' ? '#ffffff' : c.solid;
+        var popHover = inverts ? c.sel : c.accent.charAt(0) === '#' ? translucent(c.accent, c.light ? .18 : .28) : c.sel;
+        // Neo's menu is always a white sheet; the others use the theme's own text colors.
+        var popInk = name === 'neo' ? '#111111' : c.ink, popMuted = name === 'neo' ? '#333333' : c.muted;
+        var popLine = name === 'neo' ? '#111111' : c.line;
+        var popLight = popBg.charAt(0) === '#' ? inkOn(popBg) === '#111111' : c.light;
+        var danger = popLight ? '#c42b1c' : '#ff99a4';
+        // The label editor takes its colors from the menu, not from Windows' light or dark mode.
+        var editorVars = '--winv-preview-foreground:' + popInk + ';--winv-preview-field:' + (popLight ? '#ffffff' : 'rgba(0,0,0,.28)') +
+          ';--winv-preview-border:' + (popLight ? 'rgba(0,0,0,.28)' : 'rgba(255,255,255,.32)') + ';--search-box-border:' + (popLight ? 'rgba(0,0,0,.28)' : 'rgba(255,255,255,.32)') +
+          ';--search-box-placeholder:' + popMuted + ';--input-stroke-color-secondary:transparent;--input-button-fill-color-default:' + (popLight ? 'rgba(0,0,0,.04)' : 'rgba(255,255,255,.06)') +
+          ';--input-button-fill-color-hover:' + popHover + ';--input-button-fill-color-pressed:' + popHover +
+          ';--winv-preview-accent:' + (name === 'neo' ? '#111111' : c.accent) + ';--winv-preview-on-accent:' + (name === 'neo' ? '#ffffff' : c.onAccent) + ';';
+        var menuRow = [0,28,34,38][density], menuFont = density === 1 ? 13 : 14;
         var mono = 'Consolas,"Cascadia Mono",monospace';
         var css = [
           // Panel surface and the native tokens the tabs and header text use. A
@@ -2304,7 +2492,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           // "Hide tabs" setting still applies to them.
           'body.winv-theme{background:' + c.bg + '!important;color:' + c.ink + ';--foreground-primary-rest-color:' + c.ink +
             ';--foreground-secondary-rest-color:' + c.muted +
-            (c.accent.indexOf('--system-accent-color') < 0 ? ';--system-accent-color:' + c.accent : '') + '}',
+            (c.accent.indexOf('--system-accent-color') < 0 ? ';--system-accent-color:' + c.accent + ';--text-on-accent-color:' + c.onAccent : '') + '}',
           'body.winv-theme .expanded-view-top-container{background:transparent!important}',
           '.winv-theme-header{flex-shrink:0!important;display:grid!important;grid-template-columns:auto auto minmax(0,1fr) auto;align-items:center;justify-content:stretch!important;color:' + c.ink + ';padding:' + u(2) + ' 0 0;box-sizing:border-box;max-width:100%}',
           '.winv-theme-header>.category-header-action:not(.winv-pinned-action){display:none!important}',
@@ -2364,7 +2552,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           rowSel(':hover .clipboard-history-items-list-item-actions-primary-view') + ',' + rowSel(':focus .clipboard-history-items-list-item-actions-primary-view') + '{background:' + c.sel + '}',
           action + ':hover{background:' + translucent(c.ink.length === 7 ? c.ink : '#808080', .12) + '!important;border-color:transparent!important}',
           normal + '[data-winv-index] .clipboard-history-items-list-item-content{padding-left:' + u(10) + '!important;padding-right:' + u(58) + '!important}',
-          chip + '{content:"Alt " attr(data-winv-index)!important;left:auto!important;right:' + u(10) + '!important;top:50%!important;transform:translateY(-50%);height:auto!important;min-width:0!important;padding:0!important;line-height:' + u(20) +
+          // The base badge rule skips rows whose label is being edited; themes keep the badge in place.
+          chip + '{content:"Alt " attr(data-winv-index)!important;position:absolute!important;box-sizing:border-box;white-space:nowrap;pointer-events:none;font-family:inherit;left:auto!important;right:' + u(10) + '!important;top:50%!important;transform:translateY(-50%);height:auto!important;min-width:0!important;padding:0!important;line-height:' + u(20) +
             '!important;font-size:' + u(13) + '!important;font-weight:400!important;background:transparent!important;color:' + c.muted + '!important;border:0!important;border-radius:' + u(5) + '!important;z-index:21}',
           'body[dir=rtl] ' + chip + '{right:auto!important;left:' + u(10) + '!important}',
           lit + '{background:' + c.sel + '!important}',
@@ -2425,6 +2614,44 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             ';border:1px solid ' + c.line + ';border-radius:' + u(8) + ';box-shadow:0 8px 24px rgba(0,0,0,.28);font:' + u(14) + ' Segoe UI,sans-serif}',
           '.winv-theme-menu button{display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;border-radius:' + u(4) + ';padding:' + u(7) + ' ' + u(10) + ';font:inherit;cursor:pointer}',
           '.winv-theme-menu button:hover,.winv-theme-menu button:focus{background:rgba(128,128,128,.2);outline:none}',
+          // A clip's own menu (see placeMenus): one menu for every theme, drawn
+          // in the theme's colors. Windows' separators give way to a rule above
+          // Delete, and the menu stays hidden until it is placed.
+          pop + '{position:fixed!important;z-index:45;display:flex!important;flex-direction:column!important;flex-wrap:nowrap!important;align-items:stretch!important;justify-content:flex-start!important;' +
+            'flex:none!important;box-sizing:border-box;min-width:' + u(184) + ';max-width:calc(100vw - 8px)!important;height:auto;margin:0!important;padding:' + u(4) + '!important;overflow:hidden!important;' +
+            editorVars + 'background:' + popBg + '!important;color:' + popInk + '!important;border:1px solid ' + popLine + ';border-radius:' + u(Math.max(6, c.radius)) + ';box-shadow:0 ' + u(8) + ' ' + u(24) + ' rgba(0,0,0,.28);' +
+            'font-family:inherit;animation:' + (motion > 1 ? 'winv-pop 140ms ease-out both' : 'none') + '!important}',
+          pop + ':not([data-winv-place]){visibility:hidden}',
+          // EdgeHTML clips a fixed child to a rounded row that hides overflow.
+          on + ' ' + list + ' .clipboard-history-items-list-item.winv-theme-acting{overflow:visible!important}',
+          pop + '>.clipboard-history-items-list-item-action{display:flex!important;flex:none!important;flex-direction:row!important;align-items:center!important;justify-content:flex-start!important;box-sizing:border-box;' +
+            'width:auto!important;min-width:0;height:auto!important;min-height:' + u(menuRow) + ';margin:0!important;padding:0 ' + u(10) + '!important;opacity:1!important;cursor:pointer;color:inherit!important;' +
+            'background:transparent!important;border:0!important;border-radius:' + u(Math.max(4, c.radius - 4)) + '!important;box-shadow:none!important;animation:none!important;transform:none!important;outline:none;order:4}',
+          pop + '>.clipboard-history-items-list-item-action:hover,' + pop + '>.clipboard-history-items-list-item-action:focus{background:' + popHover + '!important' + (inverts ? ';color:' + c.bg + '!important' : '') + '}',
+          pop + ' .clipboard-history-items-list-item-action-icon{flex:0 0 auto!important;display:flex!important;align-items:center;justify-content:center;width:' + u(20) + ';margin:0 ' + u(10) + ' 0 0!important;font-size:' + u(15) + '!important;font-family:' + iconFont + '}',
+          pop + ' .clipboard-history-items-list-item-action-textlabel{display:none!important}',
+          pop + '>.clipboard-history-items-list-item-action:after{content:attr(data-winv-label);flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:' + u(menuFont) + ';line-height:' + u(20) + '}',
+          pop + '>.clipboard-history-items-list-item-action-separator{display:none!important}',
+          pop + '>.winv-preview-edit-cell{order:1}',
+          pop + '>.winv-preview-reveal-cell{order:2}',
+          pop + '>.winv-theme-pin-cell{order:3}',
+          pop + '>[data-winv-danger]{order:9;color:' + danger + '!important;margin-top:' + u(5) + '!important;box-shadow:0 -' + u(3) + ' 0 -' + u(2) + ' ' + c.line + '!important}',
+          // Label editing happens in the menu: only the form stays.
+          on + ' ' + list + ' .winv-preview-editing ' + kMenu + '[data-winv-place="pop"]{width:' + u(280) + '}',
+          on + ' ' + list + ' .winv-preview-editing ' + kMenu + '>.clipboard-history-items-list-item-action:not(.winv-preview-edit-cell){display:none!important}',
+          on + ' ' + list + ' .winv-preview-editing ' + kMenu + '>.winv-preview-edit-cell{display:block!important;cursor:default;padding:' + u(8) + '!important;background:transparent!important}',
+          on + ' ' + list + ' .winv-preview-editing ' + kMenu + '>.winv-preview-edit-cell>.clipboard-history-items-list-item-action-icon,' + on + ' ' + list + ' .winv-preview-editing ' + kMenu + '>.winv-preview-edit-cell:after{display:none!important}',
+          on + ' ' + list + ' .winv-preview-editing ' + kMenu + '>.winv-preview-edit-cell:before{content:"Edit label";display:block;font-weight:600;font-size:' + u(15) + ';margin-bottom:' + u(2) + '}',
+          on + ' ' + list + ' .winv-preview-editing ' + kMenu + ' .winv-preview-editor:before{content:"Only the label is shown in the list.";display:block;color:' + popMuted + ';font-size:' + u(12) + ';margin-bottom:' + u(8) + '}',
+          // Studio: the actions and the label editor take the preview's place.
+          pop + '[data-winv-place="pane"]{border:0;border-left:1px solid ' + c.line + ';border-radius:0;box-shadow:none;background:' + c.bg + '!important;padding:' + u(8) + ' ' + u(6) + ' ' + u(8) + ' ' + u(12) + '!important;min-width:0;max-width:none!important}',
+          // Shelf: a row of actions along the bottom of the card.
+          pop + '[data-winv-place="bar"]{flex-direction:row!important;min-width:0;border-radius:0 0 ' + r + ' ' + r + ';box-shadow:none;border-width:1px 0 0;padding:' + u(4) + '!important}',
+          pop + '[data-winv-place="bar"]>.clipboard-history-items-list-item-action{flex:1 1 0!important;flex-direction:column!important;justify-content:center!important;padding:' + u(4) + '!important;min-height:' + u(52) + ';box-shadow:none!important;margin:0!important}',
+          pop + '[data-winv-place="bar"] .clipboard-history-items-list-item-action-icon{margin:0 0 ' + u(3) + '!important}',
+          list + '[data-layout="3"] .clipboard-history-items-list-item.winv-theme-acting .clipboard-history-items-list-item-content{padding-bottom:' + u(66) + '!important}',
+          pop + '[data-winv-place="bar"]>.clipboard-history-items-list-item-action:after{flex:none;font-size:' + u(12) + ';text-align:center;max-width:100%}',
+          '@keyframes winv-pop{from{opacity:0;transform:translateY(-' + u(4) + ')}to{opacity:1;transform:none}}',
           '.winv-theme-dialog{position:fixed;top:0;bottom:0;left:0;right:0;z-index:10000;overflow:auto;background:#20232b;color:white;padding:12px;font:14px Segoe UI}',
           '.winv-theme-dialog button{font:inherit;color:inherit;background:#373c48;border:1px solid #707787;border-radius:5px;cursor:pointer;margin:2px;padding:5px}',
           '.winv-theme-dialog button:focus,.winv-theme-more:focus,.winv-theme-all:focus{outline:2px solid currentColor}',
@@ -2441,7 +2668,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             '.winv-theme-header .winv-search-wrap{background:transparent!important;border-color:transparent transparent ' + c.line + '!important;border-radius:0}',
             normal + '[data-winv-row="pin"]{background:' + (c.light ? '#f9e6ae' : '#4a3c1a') + '!important}',
             normal + '[data-winv-row="cmd"]{background:#262626!important;color:#f1f1f1!important}',
-            normal + '[data-winv-row="cmd"] .clipboard-history-items-list-item-content:before{content:"1";font:' + u(14) + '/1 ' + mono + ';color:#8a8a8a;border-right:1px solid #555;padding-right:' + u(10) + ';margin:0 ' + u(10) + ' 0 0}',
+            normal + '[data-winv-row="cmd"] .clipboard-history-items-list-item-content:before{content:"1";font:' + u(14) + '/1 ' + mono + ';color:#a3a3a3;border-right:1px solid #555;padding-right:' + u(10) + ';margin:0 ' + u(10) + ' 0 0}',
             at([2], '[data-winv-row="cmd"] .clipboard-history-items-list-item-content{flex-direction:row;align-items:center;justify-content:flex-start}'),
             at([2], '[data-winv-row="cmd"] .clipboard-history-items-list-item-text{font-weight:400}'),
             at([2], '[data-winv-row="url"] .clipboard-history-items-list-item-content,') + at([2], '[data-winv-row="mail"] .clipboard-history-items-list-item-content{align-items:center;justify-content:center;text-align:center}'),
@@ -2460,9 +2687,9 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           shelf: [
             '.winv-theme-header .winv-search-wrap{border-radius:' + u(18) + ';grid-column:3;margin:0 0 ' + u(6) + ' ' + u(8) + '}',
             '.winv-theme-header>*{grid-row:1!important}',
-            '.winv-theme-header .winv-theme-all.winv-tab-on,.winv-theme-header .winv-pinned-action .category-header-action-content.winv-pinned-on{background:' + c.accent + '!important;color:#ffffff!important;border-radius:' + u(16) + '!important;box-shadow:none!important}',
+            '.winv-theme-header .winv-theme-all.winv-tab-on,.winv-theme-header .winv-pinned-action .category-header-action-content.winv-pinned-on{background:' + c.accent + '!important;color:' + c.onAccent + '!important;border-radius:' + u(16) + '!important;box-shadow:none!important}',
             normal + '[data-winv-row="cmd"]{background:#43105a!important;color:#ffffff!important}',
-            normal + '[data-winv-row="pin"]{background:#efe4ff!important}',
+            normal + '[data-winv-row="pin"]{background:' + (c.light ? '#efe4ff' : '#4a2f78') + '!important}',
             at([3], '[data-winv-index]:after,') + at([2], '[data-winv-index]:after{top:') + u(8) + '!important;bottom:auto!important;left:' + u(8) + '!important;right:auto!important;font-weight:600!important}',
             at([3], '[data-winv-row="pin"] .clipboard-history-items-list-item-content:before,') + at([3], '[data-winv-row="url"] .clipboard-history-items-list-item-content:before{align-self:center;margin:auto 0;font-size:') + u(40) + '}',
             at([3], '[data-winv-row="cmd"] .clipboard-history-items-list-item-content{justify-content:center}'),
@@ -2474,6 +2701,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             at([3], ':focus') + '{box-shadow:0 0 0 ' + u(3) + ' ' + c.accent + '!important}'
           ],
           oled: [
+            pop + '{border:1px solid ' + c.ink + ';box-shadow:none}',
             '.winv-theme-header .winv-search-wrap{background:transparent!important;border-color:' + c.muted + '!important}',
             lit + '{background:' + c.sel + '!important;color:' + c.bg + '!important;box-shadow:none!important}',
             rowSel(':focus .clipboard-history-items-list-item-content:before') + ',' + rowSel(':hover .clipboard-history-items-list-item-content:before') + '{color:inherit}',
@@ -2482,6 +2710,13 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             normal + '[data-winv-row="hex"] .clipboard-history-items-list-item-content:before{content:attr(data-winv-glyph);background:transparent;height:auto;width:' + u(24) + ';margin:0 ' + u(10) + ' 0 0;border-radius:0}'
           ],
           terminal: [
+            pop + '{border-radius:0;box-shadow:none;font-family:' + mono + '!important}',
+            pop + '>.clipboard-history-items-list-item-action{border-radius:0!important}',
+            pop + '>.clipboard-history-items-list-item-action>.clipboard-history-items-list-item-action-icon{display:none!important}',
+            pop + '>.clipboard-history-items-list-item-action:before{content:"";flex:0 0 auto;width:' + u(16) + '}',
+            pop + '>.clipboard-history-items-list-item-action:hover:before,' + pop + '>.clipboard-history-items-list-item-action:focus:before{content:">"}',
+            on + ' ' + list + ' .winv-preview-editing ' + kMenu + '>.winv-preview-edit-cell:before{content:"Edit label"!important;width:auto!important}',
+            pop + '>.clipboard-history-items-list-item-action:after{font-family:' + mono + '}',
             on + ',' + on + ' .winv-theme-header,' + on + ' .winv-theme-list,.winv-theme-footer,.winv-theme-header .winv-search-input{font-family:' + mono + '!important}',
             on + ':after{content:"";position:fixed;top:' + u(3) + ';left:' + u(3) + ';right:' + u(3) + ';bottom:' + u(3) + ';border:' + u(4) + ' double ' + c.line + ';pointer-events:none;z-index:40}',
             '.winv-theme-header .winv-search-wrap{background:transparent!important;border:' + u(2) + ' solid ' + c.line + '!important;border-radius:0}',
@@ -2498,6 +2733,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             lit + '{background:' + c.sel + '!important;color:' + c.bg + '!important;box-shadow:none!important}'
           ],
           glass: [
+            pop + '{border-color:rgba(255,255,255,.7);box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 ' + u(10) + ' ' + u(30) + ' rgba(30,60,120,.25)}',
             '.winv-theme-header .winv-search-wrap{border-radius:' + u(20) + ';box-shadow:inset 0 1px 0 rgba(255,255,255,.9)}',
             rowSel() + '{margin:0 0 ' + u(6) + '!important}',
             at([1,2,3,4]) + '{background:' + c.card + '!important;border:1px solid ' + c.line + '!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 2px 8px rgba(30,60,120,.10)!important}',
@@ -2508,16 +2744,21 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             normal + '[data-winv-row="pin"] .clipboard-history-items-list-item-content:before{background:#1f6feb}',
             normal + '[data-winv-row="txt"] .clipboard-history-items-list-item-content:before,' + normal + '[data-winv-row="note"] .clipboard-history-items-list-item-content:before{background:#7b5cf0}',
             normal + '[data-winv-row="hex"] .clipboard-history-items-list-item-content:before{width:' + u(30) + ';height:' + u(30) + ';border-radius:' + u(8) + ';margin-left:0}',
-            chip + '{border:1px solid ' + c.line + '!important;background:rgba(255,255,255,.55)!important;padding:0 ' + u(8) + '!important;color:' + c.ink + '!important;border-radius:' + u(8) + '!important}',
+            chip + '{border:1px solid ' + c.line + '!important;background:' + (c.light ? 'rgba(255,255,255,.55)' : 'rgba(0,0,0,.35)') + '!important;padding:0 ' + u(8) + '!important;color:' + c.ink + '!important;border-radius:' + u(8) + '!important}',
             lit + '{box-shadow:0 0 0 ' + u(1.5) + ' rgba(80,140,255,.7),0 4px 14px rgba(60,120,255,.25)!important}'
           ],
           neo: [
             on + '{font-weight:700}',
+            pop + '{border:' + u(2.5) + ' solid #111;border-radius:0;box-shadow:' + u(4) + ' ' + u(4) + ' 0 #111;color:#111!important}',
+            pop + '>.clipboard-history-items-list-item-action{border-radius:0!important}',
+            pop + '>[data-winv-danger]{box-shadow:0 -' + u(3) + ' 0 -' + u(1) + ' #111!important}',
             '.winv-theme-header .winv-search-wrap{background:#ffffff!important;border:' + u(3) + ' solid #111!important;border-radius:0;box-shadow:' + u(3) + ' ' + u(3) + ' 0 #111}',
             '.winv-theme-header .winv-search-wrap:before{color:#111}',
+            '.winv-theme-header .winv-search-input{color:#111!important}',
+            '.winv-theme-header .winv-search-input::-ms-input-placeholder{color:#555555}',
             '.winv-theme-header .winv-theme-all,.winv-theme-header .winv-pinned-action .category-header-action-content{border:' + u(2.5) + ' solid #111!important;color:#111!important;background:#ffffff!important;margin:0 ' + u(-2.5) + ' ' + u(6) + ' 0!important;font-weight:700}',
-            '.winv-theme-header .winv-theme-all.winv-tab-on,.winv-theme-header .winv-pinned-action .category-header-action-content.winv-pinned-on{background:' + c.accent + '!important;box-shadow:none!important}',
-            at([1,2,3,4]) + '{border:' + u(2.5) + ' solid #111!important;box-shadow:' + u(4) + ' ' + u(4) + ' 0 #111!important;color:#111!important}',
+            '.winv-theme-header .winv-theme-all.winv-tab-on,.winv-theme-header .winv-pinned-action .category-header-action-content.winv-pinned-on{background:' + c.accent + '!important;color:' + c.onAccent + '!important;box-shadow:none!important}',
+            at([1,2,3,4]) + '{background:#ffffff!important;border:' + u(2.5) + ' solid #111!important;box-shadow:' + u(4) + ' ' + u(4) + ' 0 #111!important;color:#111!important}',
             list + '[data-layout="2"]{grid-gap:' + u(12) + ';padding:' + u(4) + ' ' + u(6) + ' ' + u(8) + ' ' + u(2) + '!important}',
             normal + '[data-winv-row="url"]{background:#8fd3ff!important}',
             normal + '[data-winv-row="pin"]{background:#ff9ad5!important}',
@@ -2526,6 +2767,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             normal + '[data-winv-row="mail"]{background:#9bf0c0!important}',
             normal + '[data-winv-row="img"]{background:#ffffff!important}',
             normal + '[data-winv-row="hex"]{color:#111!important}',
+            actions + ' .clipboard-history-items-list-item-action{background:#ffffff!important;color:#111!important}',
+            actions + ' .clipboard-history-items-list-item-action:hover{background:#ffe600!important}',
             normal + '[data-winv-row="cmd"] .clipboard-history-items-list-item-content:before{content:">_";font:700 ' + u(18) + '/1 ' + mono + '}',
             normal + ' .clipboard-history-items-list-item-content:before{color:#111!important}',
             cardSel(' .clipboard-history-items-list-item-imageframe') + '{top:' + u(6) + ';left:' + u(6) + ';right:' + u(6) + ';bottom:' + u(6) + ';border:' + u(2) + ' solid #111}',
@@ -2535,6 +2778,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             at([1,2,3,4], ':focus') + '{box-shadow:' + u(4) + ' ' + u(4) + ' 0 #111,inset 0 0 0 ' + u(3) + ' ' + c.accent + '!important;border-color:#111!important}'
           ],
           compact: [
+            pop + '{padding:' + u(3) + '!important;min-width:' + u(160) + '}',
             at([1], ':not(:last-child)') + '{border-bottom:1px solid ' + c.line + '!important;border-radius:0!important}',
             content + ':before{color:' + c.accent + ';font-size:' + u(15) + '}',
             lit + '{border-radius:' + u(4) + '!important;box-shadow:inset ' + u(3) + ' 0 0 ' + c.accent + '!important}'
@@ -2799,11 +3043,11 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           flag(listNode, 'winv-theme-footed', footed);
           rows.forEach(decorate);
           var width = panelBox().width;
-          if ((layout === 4 && width < 320) || (layout === 2 && width < 280) ||
-              S.previewEditor || listNode.querySelector('.clipboard-history-items-list-item-actions-secondary-view')) layout = 1;
+          if ((layout === 4 && width < 320) || (layout === 2 && width < 280)) layout = 1;
           attr(listNode, 'data-layout', String(layout));
         }
         preview();
+        placeMenus();
       }
       function select(e) {
         if (layout !== 4) return;
@@ -2814,6 +3058,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       }
       function navigate(e,k) {
         k = k || {ArrowRight:39,ArrowLeft:37,ArrowDown:40,ArrowUp:38,Right:39,Left:37,Down:40,Up:38}[e.key];
+        if (active && menuKeys(e, k)) return true;
         if (!k) return;
         if (layout !== 2 && layout !== 3 || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
         var i = rows.indexOf(e.target);
@@ -2828,14 +3073,17 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         if (target) target.focus();
         return true;
       }
+      function moved() { preview(); placeMenus(); }
       // Image sizes are known once the native thumbnails load.
       function loaded(e) { if (e.target && e.target.tagName === 'IMG' && !disposed) schedule(); }
       paint();
       document.body.classList.add('winv-theme');
       document.addEventListener('focusin',select,true);
       document.addEventListener('mouseover',select,true);
-      document.addEventListener('scroll',preview,true);
+      document.addEventListener('scroll',moved,true);
       document.addEventListener('load',loaded,true);
+      document.addEventListener('contextmenu',contextMenu,true);
+      document.addEventListener('mousedown',outsideClick,true);
       window.addEventListener('resize',schedule);
       S.subs.push({dispose:function () {
         disposed = true;
@@ -2843,13 +3091,15 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         if (S.themeDialog) S.themeDialog();
         document.removeEventListener('focusin',select,true);
         document.removeEventListener('mouseover',select,true);
-        document.removeEventListener('scroll',preview,true);
+        document.removeEventListener('scroll',moved,true);
         document.removeEventListener('load',loaded,true);
+        document.removeEventListener('contextmenu',contextMenu,true);
+        document.removeEventListener('mousedown',outsideClick,true);
         window.removeEventListener('resize',schedule);
         update(null,[]); remove(style); remove(pane); remove(footer);
         document.body.classList.remove('winv-theme');
       }});
-      return {update:update,navigate:navigate};
+      return {update:update,navigate:navigate,place:placeMenus};
     }
 
     var theme = config.theme ? installTheme() : null;
@@ -2924,6 +3174,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         var nextFocus = visibleItems[0] || searchInput;
         if (nextFocus && typeof nextFocus.focus === 'function') nextFocus.focus();
       }
+      // Menu cells added in this pass change the menu's size.
+      if (theme) theme.place();
       if (S.previewEditor) S.previewEditor.checkPosition();
     }
 

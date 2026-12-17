@@ -286,7 +286,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-scaling-tests.ps1 
 
 `theme-gallery.js` uses Windows' installed CSS, the production script and
 synthetic clips. Add `@180` for a wider panel or `:light` for light tokens,
-for example `studio@180` or `compact:light`. `-GalleryOut` chooses the
+for example `studio@180` or `compact:light`. `=light` or `=dark` sets the theme's
+Appearance, such as `oled:light=dark+edit`. Low-contrast text is printed as `LOW CONTRAST`. Add `+menu` to open the
+labeled clip's menu, or `+edit` for its label editor, such as `paper+menu`. `-GalleryOut` chooses the
 output folder. For a live check, try each theme with search and quick-paste
 on, Studio at 180% and 100% width, open a pinned label, change the layout
 and reopen Win+V. Check Windows default restores the original list and

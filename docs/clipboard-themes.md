@@ -92,6 +92,7 @@ Aim to show all nine quick-paste targets at once. Use a single line per clip, sm
 - When quick-paste is enabled, Alt+1 through Alt+9 should follow the filtered order. The number on a clip must always paste that clip, including after switching to Pinned.
 - Keep labeled clips masked in every preview until the user explicitly reveals the original. Paste the original content. A label provides visual discretion only.
 - Support keyboard focus as well as hover. Keep selection visible at high display scaling. If a layout cannot fit, fall back to a compact list.
+- Opening a clip's menu never moves the clips, their scroll position or their shortcut numbers. One menu serves every theme and takes the theme's colors, type and corners: a popup beside the "..." in lists and grids (flipping above the row near the bottom), a bar inside the card in Shelf and the preview area in Studio. Right-click opens it; Escape and a click elsewhere close it, and Escape in the label editor returns to the menu first. Windows has no undo for Delete, so the menu does not offer one.
 
 **Planned: source app.** The concepts show the app a clip was copied from. Windows does not record it for most desktop apps (its history items carry no app name), so it would come from the mod's own process: note the clipboard owner's app name and copy time on each change, never the content, and match notes to clips by the time Windows copied them. A prototype worked on 2026-12-17 but was left out of this release.
 
