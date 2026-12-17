@@ -16,6 +16,14 @@ Jump to [shared interactions](#what-stays-consistent), [Advanced theme settings]
 | [Neo Brutalism](#neo-brutalism) | Recognizing clip types by bold shapes and colors | Heavy borders leave less room for text |
 | [Compact](#compact) | Picking from nine numbered rows | Short previews can hide differences |
 
+### Rendered examples from 1.5.0
+
+The test WebView renders the mod with Windows' installed styles, search enabled and synthetic history. These captures show the clipboard content area. The live Windows title bar and tabs are outside this test.
+
+| Command | Paper | Terminal |
+| --- | --- | --- |
+| ![Command list](../images/winv-theme-command.png) | ![Paper grid](../images/winv-theme-paper.png) | ![Terminal list](../images/winv-theme-terminal.png) |
+
 ## Command
 
 Keep search at the top and align shortcuts down the right edge. With search enabled, type a few characters and press Enter to paste the first result. Show pin and more actions on hover or keyboard focus. Move Clear all into the overflow menu.
