@@ -1695,41 +1695,69 @@ window.runPreviewTests = function () {
     });
   });
 
+  function each(nodes, callback) { Array.prototype.forEach.call(nodes, callback); }
   ['command','paper','studio','shelf','oled','terminal','glass','neo','compact'].forEach(function (name) {
-    test('theme renders and restores ' + name, function (f) {
+    test('theme renders the concept layout and restores ' + name, function (f) {
       f.host.style.width = '640px';
       document.getElementById('viewmodel-css-variables').textContent = ':root{--expanded-view-scale-ratio:1;--debug-text-scale-factor:1}';
       var a = f.add('theme-a','Hidden original'), b = f.add('theme-b','Second\n  line');
+      var hex = f.add('theme-hex','#E97752',false), url = f.add('theme-url','github.com/jayll1303',false);
+      var long = f.add('theme-long','// ==WindhawkMod==\n// @id              winv-panel-tweaks\n// @name Win+V Panel Tweaks',false);
       f.storage.setItem(storageKey(a.item.id), 'Work email');
-      var list = a.row.parentNode;
-      script(Object.assign({},config,{theme:name,quickPaste:true,lightTheme:true,effects:true,animations:true}));
+      var list = a.row.parentNode, header = f.host.querySelector('.category-header-container');
+      script(Object.assign({},config,{theme:name,quickPaste:true,clipboardSearch:true,pinnedView:true,pinnedButton:true,lightTheme:true,effects:true,animations:true}));
       return settle().then(function () {
         var layout = {paper:'2',neo:'2',studio:'4',shelf:'3'}[name] || '1';
         assert(list.getAttribute('data-layout') === layout,'wrong layout');
         assert(a.row.getAttribute('data-winv-index') === '1' && !nativeTextShown(a),'mask or shortcut missing');
-        assert(a.row.offsetHeight > 0 && b.row.offsetHeight > 0,'empty card');
+        assert(a.row.getAttribute('data-winv-row') === 'pin' && hex.row.getAttribute('data-winv-row') === 'hex' &&
+          url.row.getAttribute('data-winv-row') === 'url' && long.row.getAttribute('data-winv-row') === 'txt','wrong row types');
+        assert(hex.row.style.getPropertyValue('--winv-swatch').toLowerCase() === '#e97752','missing swatch');
+        // Search, menu and tabs sit above the rows instead of under them.
+        assert(header.querySelector('.winv-search-wrap') && header.querySelector('.winv-theme-more') &&
+          header.querySelector('.winv-theme-all.winv-tab-on'),'missing header controls');
+        each([header.querySelector('.winv-search-wrap'), header.querySelector('.winv-theme-all')], function (control) {
+          assert(control.getBoundingClientRect().bottom <= a.row.getBoundingClientRect().top + 1,'header overlaps rows');
+        });
+        [a, b, hex, url, long].forEach(function (entry) {
+          var row = entry.row.getBoundingClientRect();
+          assert(row.height > 0,'empty card');
+          each(entry.row.querySelectorAll('.clipboard-history-items-list-item-text,.winv-preview-label'), function (text) {
+            if (getComputedStyle(text).display === 'none') return;
+            var box = text.getBoundingClientRect();
+            assert(box.top >= row.top - 1 && box.bottom <= row.bottom + 1,'text clipped by its row: ' + entry.item.id);
+            if (layout === '1' || layout === '4') assert(getComputedStyle(text).whiteSpace === 'nowrap','row text wraps');
+          });
+        });
         if (layout === '2' || layout === '3') assert(b.row.offsetLeft > a.row.offsetLeft,'cards not side by side');
         if (layout === '2' || layout === '3') {
           a.row.focus(); f.native.press('ArrowRight');
           assert(document.activeElement === b.row,'right navigation failed');
         }
         if (name === 'compact') assert(a.row.offsetHeight < 50,'rows not compact');
-        if (name === 'oled') assert(getComputedStyle(a.row).backgroundColor === 'rgb(0, 0, 0)','OLED surface');
-        if (name === 'terminal') assert(a.row.querySelector('[data-winv-kind]').getAttribute('data-winv-kind') === 'PIN','wrong type');
+        if (name === 'oled') assert(getComputedStyle(document.body).backgroundColor === 'rgb(0, 0, 0)','OLED surface');
+        if (name === 'terminal') assert(a.row.querySelector('[data-winv-type]').getAttribute('data-winv-type') === 'PIN','wrong type');
+        if (name === 'command' || name === 'terminal') assert(document.querySelector('.winv-theme-footer'),'missing key hints');
         if (name === 'studio') {
           var pane = document.querySelector('.winv-theme-pane');
-          assert(pane && pane.textContent === 'Work email','masked preview leaked');
+          assert(pane && pane.querySelector('.winv-theme-media').textContent === 'Work email' &&
+            pane.textContent.indexOf('Hidden original') < 0,'masked preview leaked');
           b.row.focus();
-          assert(pane.textContent === 'Second\n  line','preview did not follow focus');
+          assert(pane.querySelector('.winv-theme-media').textContent === 'Second\n  line','preview did not follow focus');
+          pane.querySelector('.winv-theme-paste').click();
+          assert(b.item.selected === 1,'preview did not paste the selected row');
         }
         script(scalingAssets.restore);
-        assert(!document.querySelector('.winv-theme-pane,.winv-theme-gear,#winv-theme-style,[data-layout],[data-winv-kind]'),'theme survived reset');
+        assert(!document.querySelector('.winv-theme-pane,.winv-theme-more,.winv-theme-all,.winv-theme-footer,#winv-theme-style,' +
+          '[data-layout],[data-winv-row],[data-winv-type],[data-winv-glyph],.winv-theme-header'),'theme survived reset');
+        assert(!document.body.classList.contains('winv-theme-on') && !document.body.classList.contains('winv-theme') && !hex.row.style.getPropertyValue('--winv-swatch'),'theme surface survived reset');
       });
     });
   });
 
   test('Studio falls back at narrow widths and restores its saved layout', function (f) {
     var entry = f.add('resize','Text');
+    f.host.style.width = '280px';
     script(Object.assign({},config,{theme:'command',themeOptions:'4.2.0.0.0.0.0'}));
     return settle().then(function () {
       var list = entry.row.parentNode;
@@ -1744,6 +1772,131 @@ window.runPreviewTests = function () {
     });
   });
 
+  test('Studio stays inside the panel in Windows list wrappers', function (f) {
+    f.host.style.width = '640px';
+    var vars = document.getElementById('viewmodel-css-variables'), before = vars.textContent;
+    vars.textContent = ':root{--expanded-view-scale-ratio:1;--debug-text-scale-factor:1;--total-width-pixels:640px}';
+    var entry = f.add('wrapped', new Array(30).join('a long line of text without breaks '));
+    var list = entry.row.parentNode, outer = document.createElement('div'), inner = document.createElement('div');
+    // Windows centers the list in shrink-to-fit flex rows.
+    outer.className = 'expanded-view-content-lists-item'; inner.className = 'expanded-view-content-lists-item-font-size-container';
+    outer.style.cssText = inner.style.cssText = 'display:flex;justify-content:center';
+    list.parentNode.insertBefore(outer, list); outer.appendChild(inner); inner.appendChild(list);
+    script(Object.assign({},config,{theme:'studio'}));
+    return settle().then(function () {
+      var host = f.host.getBoundingClientRect(), box = list.getBoundingClientRect();
+      assert(list.getAttribute('data-layout') === '4','not split');
+      assert(box.left >= host.left - 1 && box.right <= host.left + host.width * 0.7,'list left the panel');
+      var pane = document.querySelector('.winv-theme-pane').getBoundingClientRect();
+      assert(pane.left >= box.right - 1 && pane.right <= host.right + 1,'preview outside the panel');
+      vars.textContent = before;
+    });
+  });
+
+  test('theme shows file names and image sources from the clip data', function (f) {
+    f.host.style.width = '640px';
+    var image = f.add('{Meta-Image}', '', false, 'image'), file = f.add('meta-file', '', false, 'none');
+    var secret = f.add('meta-secret', '', false, 'none');
+    image.row.querySelector('img').src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+    function later(value) { return Promise.resolve(value); }
+    function formats(list) { var out = { size: list.length }; list.forEach(function (v, i) { out[i] = v; }); return out; }
+    window.NativeBridge_8 = { getClipboardItemsAsync: function () { return later([
+      { id: '{META-IMAGE}', data: { availableFormats: formats(['Bitmap', 'HTML Format']), getHtmlFormatAsync: function () {
+        return later('Version:0.9\r\nSourceURL:https://www.unsplash.com/photos/x\r\n<img alt="" src="https://images.example/a/Lake%20cabin.jpg?w=1">'); } } },
+      { id: 'meta-file', dateCopied: new Date(Date.UTC(2026, 0, 2, 3, 4, 5)), data: { availableFormats: formats(['StorageItems']), getStorageItemsAsync: function () {
+        return later({ size: 2, 0: { name: 'Project notes.docx' }, 1: { name: 'b.txt' } }); } } },
+      { id: 'meta-secret', isDataProtected: true, data: { availableFormats: formats(['StorageItems']), getStorageItemsAsync: function () {
+        return later({ size: 1, 0: { name: 'secret.txt' } }); } } }
+    ]); } };
+    script(Object.assign({},config,{theme:'studio'}));
+    return settle().then(settle).then(settle).then(function () {
+      var content = function (entry) { return entry.row.querySelector('.clipboard-history-items-list-item-content'); };
+      assert(file.row.getAttribute('data-winv-row') === 'file' && content(file).getAttribute('data-winv-caption') === 'Project notes.docx  +1','missing file name');
+      assert(content(image).getAttribute('data-winv-caption') === 'Lake cabin.jpg','missing image name');
+      assert(secret.row.getAttribute('data-winv-row') !== 'file','protected clip was read');
+      image.row.focus(); window.__winvPanelTweaks.runPassSync();
+      var pane = document.querySelector('.winv-theme-pane');
+      assert(pane.querySelector('.winv-theme-title').textContent === 'Lake cabin.jpg','wrong preview title');
+      var meta = pane.querySelector('.winv-theme-meta').textContent;
+      assert(meta.indexOf('JPG') >= 0 && meta.indexOf('unsplash.com') >= 0,'missing source: ' + meta);
+      delete window.NativeBridge_8;
+    }, function (error) { delete window.NativeBridge_8; throw error; });
+  });
+
+  test('themes keep clip size, the Pinned filter, quick-paste and label editing', function (f) {
+    f.host.style.width = '640px';
+    var loose = f.add('keep-loose', 'Unpinned clip', false), pinned = f.add('keep-pinned', 'Pinned clip');
+    f.storage.setItem(storageKey(pinned.item.id), 'Saved label');
+    var list = pinned.row.parentNode, small, big;
+    var settings = Object.assign({}, config, {theme:'paper', quickPaste:true, pinnedView:true, pinnedButton:true});
+    script(Object.assign({}, settings, {itemScale:100}));
+    return settle().then(function () {
+      small = pinned.row.getBoundingClientRect().height;
+      script(Object.assign({}, settings, {itemScale:150}));
+      return settle();
+    }).then(function () {
+      big = pinned.row.getBoundingClientRect().height;
+      assert(big > small * 1.3, 'clip size ignored by the theme: ' + small + ' -> ' + big);
+      assert(loose.row.getAttribute('data-winv-index') === '1' && pinned.row.getAttribute('data-winv-index') === '2', 'wrong shortcut order');
+      f.host.querySelector('.winv-pinned-action button').click();
+      return settle();
+    }).then(function () {
+      assert(getComputedStyle(loose.row).display === 'none', 'Pinned tab did not filter');
+      assert(pinned.row.getAttribute('data-winv-index') === '1', 'shortcut did not follow the filter');
+      return openEditor(pinned);
+    }).then(function (input) {
+      assert(input && input.value === 'Saved label', 'label editor did not open under the theme');
+      assert(list.getAttribute('data-layout') === '1', 'editing did not fall back to a list');
+      // Escape returns to the clip's menu, and closing the menu ends the edit.
+      f.native.press('Escape'); return settle();
+    }).then(function () {
+      return pinned.item.hideSecondaryViewAsync().then(settle);
+    }).then(function () {
+      assert(list.getAttribute('data-layout') === '2', 'grid did not return after editing');
+    });
+  });
+
+  test('themes keep Windows tabs and the hidden-tab setting', function (f) {
+    f.add('tabs', 'Text');
+    var nav = document.createElement('div'), gif = document.createElement('div'), emoji = document.createElement('div');
+    nav.className = 'expanded-view-navigation';
+    gif.id = 'navigation-menu-item-container-gif'; emoji.id = 'navigation-menu-item-container-emoji';
+    gif.textContent = emoji.textContent = 'tab';
+    nav.appendChild(emoji); nav.appendChild(gif); document.body.appendChild(nav);
+    script(Object.assign({},config,{theme:'neo',hidden:['gif']}));
+    return settle().then(function () {
+      assert(document.body.classList.contains('winv-theme-on'),'theme is off');
+      assert(getComputedStyle(nav).display !== 'none' && emoji.offsetWidth > 0,'theme hid the Windows tabs');
+      assert(getComputedStyle(gif).display === 'none','hidden tab came back');
+      assert(getComputedStyle(nav).color !== '' && document.body.classList.contains('winv-theme'),'tabs are not themed');
+      nav.parentNode.removeChild(nav);
+    }, function (error) { nav.parentNode.removeChild(nav); throw error; });
+  });
+
+  test('theme menu clears history and opens settings', function (f) {
+    f.add('menu','Original');
+    var header = f.host.querySelector('.category-header-container'), cleared = 0;
+    var action = header.appendChild(document.createElement('div'));
+    action.className = 'category-header-action';
+    action.innerHTML = '<button class="category-header-action-content">Clear all</button>';
+    action.firstChild.addEventListener('click', function () { cleared++; });
+    script(Object.assign({},config,{theme:'command'}));
+    return settle().then(function () {
+      var more = header.querySelector('.winv-theme-more');
+      assert(getComputedStyle(action).display === 'none','native Clear all still shown');
+      assert(nativeAcceptsFocus(more),'menu button is not clickable');
+      more.click();
+      var items = document.querySelectorAll('.winv-theme-menu button');
+      assert(items.length === 2 && items[0].textContent === 'Clear all' && document.activeElement === items[0],'wrong menu');
+      f.native.press('Escape');
+      assert(!document.querySelector('.winv-theme-menu') && document.activeElement === more,'escape failed');
+      more.click(); document.querySelector('.winv-theme-menu button').click();
+      assert(cleared === 1 && !document.querySelector('.winv-theme-menu'),'Clear all not forwarded');
+      more.click(); document.querySelectorAll('.winv-theme-menu button')[1].click();
+      assert(document.querySelector('.winv-theme-dialog'),'settings did not open');
+    });
+  });
+
   test('theme draft cancels, retries and applies a grid', function (f) {
     var entry = f.add('draft','Original');
     script(Object.assign({},config,{theme:'command'}));
@@ -1752,14 +1905,17 @@ window.runPreviewTests = function () {
       assert(b,'missing ' + label); b.click();
     }
     return settle().then(function () {
-      var gear = f.host.querySelector('.winv-theme-gear');
-      assert(nativeAcceptsFocus(gear),'gear is not clickable');
-      gear.focus(); f.native.press('Enter');
+      var more = f.host.querySelector('.winv-theme-more');
+      var gear = { focus: function () { more.focus(); }, click: function () {
+        more.click(); var items = document.querySelectorAll('.winv-theme-menu button'); items[items.length - 1].click();
+      } };
+      assert(nativeAcceptsFocus(more),'menu button is not clickable');
+      more.focus(); f.native.press('Enter'); f.native.press('Enter');
       var first = document.activeElement;
       f.native.press('Tab');
       assert(first !== document.activeElement && document.activeElement.textContent.indexOf('Appearance') === 0,'theme tab failed');
       f.native.press('Enter'); f.native.press('Escape');
-      assert(document.activeElement === gear && !document.querySelector('.winv-theme-dialog'),'escape failed');
+      assert(document.activeElement === more && !document.querySelector('.winv-theme-dialog'),'escape failed');
       gear.click(); click('Layout: List'); click('Cancel');
       assert(entry.row.parentNode.getAttribute('data-layout') === '1','cancel changed layout');
       gear.click(); click('Layout: List'); f.failStore = true; click('Apply'); return settle();

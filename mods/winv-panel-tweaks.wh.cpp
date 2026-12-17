@@ -28,34 +28,51 @@ filtering, Alt+1-9 quick-paste, and a pinned-only view.
 ## Clipboard themes
 
 Choose **Clipboard theme** in Windhawk settings. **Windows default** leaves
-the panel styling alone. The themes change the clipboard header and history
-inside the Windows panel. The title bar and navigation tabs stay native.
+the panel styling alone. A theme changes how the panel looks and how clips
+are laid out, not what it can do: Windows' tabs (Emoji, GIF, Symbols and the
+rest) stay in the theme's colors, and the tabs you hide stay hidden. The
+"Emoji and more" title row is hidden; Escape closes the panel. The clipboard
+header becomes a search bar with a menu button and **All** and **Pinned**
+tabs, and each clip shows an icon for its type (image, link, labeled pin,
+command, color, email or text). Hex colors such as `#E97752` show a swatch.
+Pin and the "..." menu appear on hover or keyboard focus. Panel size, clip
+size, pinned labels, the pinned view shortcut, search and quick-paste work
+the same with every theme.
+Themes also show what Windows keeps but its rows hide: the name of a
+copied file and the file name and site of an image copied from a browser.
+These are read inside the panel and never leave it; protected and labeled
+clips are skipped.
 
-- Command, OLED, Terminal, Liquid Glass and Compact use a vertical list.
-  Compact reduces row spacing. The number of visible rows depends on panel
-  height and scaling.
-- Paper and Neo Brutalism use a two-column grid. Shelf scrolls horizontally.
-  Use the arrow keys on a focused item. Opening a menu temporarily restores
-  a single column so the actions fit.
-- Studio adds a preview beside the list. Try 180% panel width. Split needs
-  520 CSS pixels and Grid needs 310. Narrow panels use a list. Image details
-  depend on the preview Windows provides. Labeled text stays masked until
-  you reveal it.
+- Command, OLED, Terminal, Liquid Glass and Compact show one line per clip.
+  Command and Terminal add key hints at the bottom. Compact fits the most
+  rows.
+- Paper and Neo Brutalism use a two-column grid of cards. Shelf scrolls a
+  row of tall cards. Use the arrow keys on a focused card. Opening a clip's
+  menu temporarily restores a list so the actions fit.
+- Studio shows the list with a preview of the selected clip, its size and
+  Pin and Paste buttons. Studio opens 180% wide and Shelf 200% wide and
+  70% high, unless you change the panel size. Studio's split needs 320 CSS
+  pixels; narrower panels use a list.
+  Labeled text stays masked in the preview.
 
-Select the gear in a themed header for **Advanced theme settings**. Activate
-a control to cycle through its choices. With a custom accent, select each of
-the six hexadecimal digits to increment it. The sample uses example text.
-Apply saves changes for this preset and Windows account in Windhawk mod
-storage. Cancel discards edits. Use Reset to preset and then Apply to undo
+Turn on **Clipboard search box** for the search bar and **Quick-paste with
+Alt+1 to Alt+9** for the "Alt 1" shortcut chips. Without search the tabs and menu share
+one row. The "..." menu holds **Clear all** and **Theme settings**.
+
+**Theme settings** changes the layout, appearance, material, accent,
+density, corners and animation of the current preset. Activate a control
+to cycle through its choices. With a custom accent, select each of the six
+hexadecimal digits to increment it. The sample uses example text. Apply
+saves changes for this preset and Windows account in Windhawk mod storage.
+Cancel discards edits. Use Reset to preset and then Apply to undo
 customizations. Switching to Windows default keeps the saved choices.
 
 Translucent uses tinted layers inside the panel. The desktop blur depends
 on the Windows host. Windows effects and animation preferences are read
-when the script loads. Search and quick-paste keep their own settings.
+when the script loads.
 
-These examples show the clipboard area rendered in EdgeHTML with search
-enabled and sample clips. The Windows title bar and tabs are outside the
-test view.
+These examples are rendered in EdgeHTML with Windows' clipboard styles,
+search and quick-paste enabled, and sample clips.
 
 ![Command list](https://raw.githubusercontent.com/jayll1303/WindowsClipboardMods/main/images/winv-theme-command.png)
 ![Paper grid](https://raw.githubusercontent.com/jayll1303/WindowsClipboardMods/main/images/winv-theme-paper.png)
@@ -217,8 +234,8 @@ Source and research notes: https://github.com/jayll1303/WindowsClipboardMods
 - clipboardTheme: native
   $name: Clipboard theme
   $description: >-
-    Choose a look for Win+V. Use the gear in the themed clipboard header
-    for advanced options. Studio needs a wider panel (try 180% width).
+    Choose a look for Win+V. Use the "..." menu in the themed clipboard
+    header for theme settings. Studio and Shelf widen the panel.
   $options:
   - native: Windows default
   - command: Command
@@ -301,6 +318,7 @@ Source and research notes: https://github.com/jayll1303/WindowsClipboardMods
 #include <sddl.h>
 
 #include <algorithm>
+#include <limits>
 #include <atomic>
 #include <cfloat>
 #include <climits>
@@ -457,6 +475,16 @@ void LoadSettings() {
     std::wstring theme = IsTheme(preset.get()) ? preset.get() : L"";
     int widthPercent = GetPanelPercentSetting(L"panelWidth");
     int heightPercent = GetPanelPercentSetting(L"panelHeight");
+    // Studio's concept is a wide list and preview, Shelf's a wide strip of
+    // cards. They take that shape unless the panel size was changed.
+    if (widthPercent == 100 && heightPercent == 100) {
+        if (theme == L"studio") {
+            widthPercent = 180;
+        } else if (theme == L"shelf") {
+            widthPercent = 200;
+            heightPercent = 70;
+        }
+    }
     int itemScalePercent = GetClipboardItemScaleSetting();
     bool resized = widthPercent != 100 || heightPercent != 100;
     bool keepScale = resized && !Wh_GetIntSetting(L"scaleContent");
@@ -1969,16 +1997,18 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       }
     }
 
-    // Style native rows in place. Knockout uses their original order for paste,
+    // Rebuild the clipboard area as the preset's concept: a search bar with a
+    // menu, All and Pinned tabs, typed rows or cards and Alt shortcut chips.
+    // Native rows stay in place, so Knockout keeps their order for paste,
     // pinning and deletion, including while a search hides some of them.
     function installTheme() {
       var name = config.theme;
-      // Layout, palette, material, accent, density, corners, motion.
+      // Layout, appearance, material, accent, density, corners, motion.
       var defaults = {
-        command:  [1,3,1,1,2,2,2], paper: [2,2,1,1,3,3,2],
-        studio:   [4,3,1,1,2,2,2], shelf: [3,2,2,1,3,3,3],
-        oled:     [1,4,1,1,2,2,1], terminal: [1,3,1,1,1,1,1],
-        glass:    [1,2,2,1,3,3,2], neo: [2,2,1,1,3,1,1],
+        command:  [1,3,1,1,2,2,2], paper: [2,2,1,1,2,3,2],
+        studio:   [4,3,1,1,2,2,2], shelf: [3,2,2,1,2,3,3],
+        oled:     [1,4,1,1,2,3,1], terminal: [1,3,1,1,2,1,1],
+        glass:    [1,2,2,1,2,3,2], neo: [2,2,1,1,2,1,1],
         compact:  [1,1,1,1,1,2,1]
       }[name];
       if (!defaults) return null;
@@ -1991,28 +2021,101 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         ['Corners','Square','Soft','Round'],
         ['Animation','None','Fade','Slide','Spring']
       ];
-      var accents = { command:'#a5b4fc', paper:'#b44515', studio:'#7be8bb', shelf:'#7221bd',
-        oled:'#ffffff', terminal:'#56ff82', glass:'#0065df', neo:'#ffe700', compact:'#0067c0' };
-      var saved = config.themeOptions || '', header, listNode, layout, rows = [], selected, lastImage;
-      var style = document.createElement('style'), gear = document.createElement('button');
-      var pane = document.createElement('div'), dialog, disposed = false;
+      var accents = { command:'#a5b4fc', paper:'#c4501b', studio:'#7be8bb', shelf:'#7221bd',
+        oled:'#ffffff', terminal:'#5dff92', glass:'#1f6feb', neo:'#ffe600', compact:'#0067c0' };
+      // Light and dark colors taken from each concept. sel is the selected row.
+      var palettes = {
+        command:  [{bg:'#f4f5fb',card:'#ffffff',ink:'#1b1e2b',muted:'#5d6380',line:'#dfe2ee',sel:'#e5e8f8'},
+                   {bg:'#151926',card:'#1d2233',ink:'#eceef8',muted:'#9aa1bd',line:'#262b3b',sel:'#2a3047'}],
+        paper:    [{bg:'#f7ede1',card:'#fffaf2',ink:'#2b2118',muted:'#7b6a5b',line:'#e3d3c1',sel:'#fffaf2'},
+                   {bg:'#241d17',card:'#2f2720',ink:'#f4e9dc',muted:'#b9a794',line:'#3d332a',sel:'#3a3027'}],
+        studio:   [{bg:'#f3f4f6',card:'#ffffff',ink:'#16181d',muted:'#5e6470',line:'#e1e3e8',sel:'#e3f7ef'},
+                   {bg:'#1c1d21',card:'#26282d',ink:'#eef0f3',muted:'#9a9ea8',line:'#2e3036',sel:'#22352e'}],
+        shelf:    [{bg:'#e9defb',card:'#ffffff',ink:'#3b0f5e',muted:'#6d4b8c',line:'#d6c4f2',sel:'#ffffff'},
+                   {bg:'#24163a',card:'#33224f',ink:'#f3eaff',muted:'#c2acdf',line:'#40305e',sel:'#3f2b62'}],
+        oled:     [{bg:'#ffffff',card:'#ffffff',ink:'#000000',muted:'#555555',line:'#dddddd',sel:'#000000'},
+                   {bg:'#000000',card:'#000000',ink:'#ffffff',muted:'#8a8a8a',line:'#2a2a2a',sel:'#ffffff'}],
+        terminal: [{bg:'#effaf2',card:'#effaf2',ink:'#0b5a2b',muted:'#2f7a4b',line:'#7cc59a',sel:'#0b5a2b'},
+                   {bg:'#03140c',card:'#03140c',ink:'#5dff92',muted:'#3cc46d',line:'#2a8c51',sel:'#5dff92'}],
+        glass:    [{bg:'rgba(226,236,252,.86)',card:'rgba(255,255,255,.58)',ink:'#0f1f3a',muted:'#4b5b78',line:'rgba(255,255,255,.9)',sel:'rgba(160,195,255,.55)'},
+                   {bg:'rgba(22,28,44,.86)',card:'rgba(255,255,255,.08)',ink:'#eef3ff',muted:'#a9b5cf',line:'rgba(255,255,255,.18)',sel:'rgba(80,140,255,.35)'}],
+        neo:      [{bg:'#fbf5e6',card:'#ffffff',ink:'#111111',muted:'#333333',line:'#111111',sel:'#ffffff'},
+                   {bg:'#1a1a1a',card:'#2a2a2a',ink:'#ffffff',muted:'#dddddd',line:'#ffffff',sel:'#2a2a2a'}],
+        compact:  [{bg:'#eef3fb',card:'#eef3fb',ink:'#1b1b1b',muted:'#5f6b7a',line:'#d6dde8',sel:'#d8e6fa'},
+                   {bg:'#1f2228',card:'#1f2228',ink:'#f1f3f6',muted:'#a3abb8',line:'#30343c',sel:'#2a3a52'}]
+      };
+      // Inverting themes draw the selected row in the text color.
+      var inverts = name === 'oled' || name === 'terminal';
+      // Segoe Fluent Icons code points and the Terminal type labels.
+      var kinds = { img:[0xE91B,'IMG'], url:[0xE71B,'URL'], pin:[0xE718,'PIN'], cmd:[0xE756,'CMD'],
+        hex:[0xE790,'HEX'], mail:[0xE715,'MAIL'], file:[0xE7C3,'FILE'], note:[0xE8A5,'TXT'], txt:[0xE8A5,'TXT'] };
+      var commandPattern = /^(\$|>|#!|git|npm|npx|pnpm|yarn|node|python3?|py|pip|cargo|go|dotnet|docker|kubectl|ssh|scp|sudo|cd|ls|dir|cat|grep|curl|wget|winget|choco|scoop|pwsh|powershell|cmd|echo|rm|del|mv|cp|mkdir|make|cmake|code|start|set|export)(\s|$)/i;
+      var iconFont = '"Segoe Fluent Icons","Segoe MDL2 Assets",sans-serif';
+      var saved = config.themeOptions || '', header, listNode, layout, rows = [], selected, lastMedia;
+      var style = document.createElement('style'), more = document.createElement('button');
+      var all = document.createElement('button'), footer = document.createElement('div');
+      var pane = document.createElement('div'), dialog, menu, disposed = false, active = false;
       style.id = 'winv-theme-style';
       document.head.appendChild(style);
-      registerPreviewControl(gear);
-      gear.type = 'button';
-      gear.className = 'winv-theme-gear js-exclude-default-focus js-exclude-up-down-focus';
-      gear.title = 'Advanced theme settings';
-      gear.setAttribute('aria-label', gear.title);
-      gear.textContent = '\u2699';
+      [more, all].forEach(function (b) {
+        registerPreviewControl(b);
+        b.type = 'button';
+        b.onkeydown = activate;
+      });
+      more.className = 'winv-theme-more js-exclude-default-focus js-exclude-up-down-focus';
+      more.title = 'More options';
+      more.setAttribute('aria-label', more.title);
+      more.setAttribute('aria-haspopup', 'true');
+      more.textContent = String.fromCharCode(0xE712);
+      more.onclick = function (e) { stopPreviewEvent(e); if (menu) closeMenu(); else openMenu(); };
+      all.className = 'category-header-action-content winv-theme-all js-exclude-default-focus js-exclude-up-down-focus';
+      all.textContent = 'All';
+      all.onclick = function (e) {
+        stopPreviewEvent(e);
+        if (!S.pinnedOnly) return;
+        S.focusSearch = false;
+        S.pinnedOnly = false;
+        if (S.runPassSync) S.runPassSync();
+      };
+      footer.className = 'winv-theme-footer';
+      footer.setAttribute('aria-hidden', 'true');
+      footer.innerHTML = name === 'terminal' ? '<span>Enter Paste</span><span>Esc Close</span>' :
+        '<span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span><span><kbd>Enter</kbd> Paste</span><span><kbd>Esc</kbd> Close</span>';
+      pane.className = 'winv-theme-pane';
+      pane.innerHTML = '<div class="winv-theme-media"></div><div class="winv-theme-title"></div>' +
+        '<div class="winv-theme-meta"></div><div class="winv-theme-actions"></div>';
+      var paneButtons = pane.lastChild;
+      var pinButton = paneButtons.appendChild(document.createElement('button'));
+      var pasteButton = paneButtons.appendChild(document.createElement('button'));
+      [pinButton, pasteButton].forEach(function (b) {
+        registerPreviewControl(b); b.type = 'button'; b.onkeydown = activate;
+        b.className = 'js-exclude-default-focus js-exclude-up-down-focus';
+      });
+      pinButton.className += ' winv-theme-pin';
+      pinButton.textContent = String.fromCharCode(0xE718);
+      pinButton.onclick = function (e) {
+        stopPreviewEvent(e);
+        var action = pinAction(selected);
+        if (action) action.click();
+      };
+      pasteButton.className += ' winv-theme-paste';
+      pasteButton.textContent = 'Paste ↵';
+      pasteButton.onclick = function (e) { stopPreviewEvent(e); triggerPaste(selected); };
+
       function activate(e) {
         if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
           e.preventDefault(); stopPreviewEvent(e); consumeKeyRelease(e.key); e.target.click();
         }
       }
-      gear.onkeydown = activate;
-      gear.onclick = function (e) { stopPreviewEvent(e); openOptions(); };
-      pane.className = 'winv-theme-pane';
-      pane.setAttribute('aria-hidden', 'true');
+      function flag(el, name, on) {
+        if (el && el.classList.contains(name) !== !!on) el.classList.toggle(name);
+      }
+      function attr(el, name, value) {
+        if (!el) return;
+        if (value == null) { if (el.hasAttribute(name)) el.removeAttribute(name); }
+        else if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+      }
+      function remove(node) { if (node && node.parentNode) node.parentNode.removeChild(node); }
 
       function options(value) {
         var fields = value.split('.');
@@ -2022,95 +2125,489 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         }).concat(/^[0-9a-f]{6}$/.test(fields[7]) ? fields[7] : '3278ff');
       }
       function effective(o, i) { return o[i] || defaults[i]; }
-      function colors(o) {
-        var mode = effective(o, 1), light = mode === 2 || (mode === 1 && config.lightTheme);
-        var accent = [null, accents[name], 'var(--system-accent-color,#0078d4)', '#' + o[7]][effective(o, 3)];
-        var bg = light ? '#f1f5fc' : '#1b1d23', card = light ? '#fff' : '#292c34';
-        var ink = light ? '#161923' : '#f6f7fb';
-        if (light && name === 'paper') bg = '#fff3e3';
-        if (light && name === 'shelf') bg = '#e9ddff';
-        if (mode === 4) { bg = card = '#000'; ink = '#fff'; }
-        if (name === 'terminal' && mode === 3) { bg = card = '#00150f'; ink = '#62ff96'; }
-        if (effective(o, 2) === 2 && config.effects && mode !== 4) {
-          bg = light ? 'rgba(225,237,255,.91)' : 'rgba(20,24,35,.94)';
-          card = light ? 'rgba(255,255,255,.78)' : 'rgba(52,56,70,.86)';
-        }
-        return { bg:bg, card:card, ink:ink, accent:accent, light:light,
-          radius:[0,0,6,15][effective(o,5)] + 'px' };
+      function translucent(color, amount) {
+        var m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
+        return m ? 'rgba(' + parseInt(m[1],16) + ',' + parseInt(m[2],16) + ',' + parseInt(m[3],16) + ',' + amount + ')' : color;
       }
+      function colors(o) {
+        var mode = effective(o, 1), light = mode === 2 || (mode === 1 && !!config.lightTheme);
+        var c = Object.assign({}, palettes[name][light ? 0 : 1]);
+        if (mode === 4 && !inverts) {
+          c = { bg:'#000000', card:'#000000', ink:'#ffffff', muted:'#8a8a8a', line:'#262626', sel:'#1d1d1d' };
+          light = false;
+        }
+        c.accent = [null, accents[name], 'var(--system-accent-color,#0078d4)', '#' + o[7]][effective(o, 3)];
+        if (effective(o, 2) === 2 && config.effects) {
+          c.bg = translucent(c.bg, .86);
+          c.card = translucent(c.card, .72);
+        }
+        c.light = light;
+        c.radius = [0,0,6,14][effective(o,5)];
+        return c;
+      }
+
+      function pinAction(row) {
+        var found = null;
+        if (row) each('.clipboard-history-items-list-item-actions-primary-view .clipboard-history-items-list-item-action', row, function (a) {
+          var data = ko.dataFor(a);
+          if (data && (data.id === 2 || data.id === 3)) found = a;
+        });
+        return found;
+      }
+      // Windows keeps more about each clip than its rows show: the files that
+      // were copied and the page an image came from. The page's own bridge
+      // reads them. Protected and labeled clips are left alone.
+      var meta = {}, metaAsked = {}, metaLoading = false;
+      function itemKey(id) { return String(id == null ? '' : id).replace(/[{}]/g, '').toLowerCase(); }
+      function nativeBridge() {
+        for (var v = 12; v >= 0; v--) if (window['NativeBridge_' + v]) return window['NativeBridge_' + v];
+        return null;
+      }
+      function count(list) { return list ? (list.size != null ? list.size : list.length) || 0 : 0; }
+      function hostOf(url) {
+        var m = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@\/?#]*@)?([^\/?#:]+)/i.exec(String(url || ''));
+        return m ? m[1].replace(/^www\./i, '') : '';
+      }
+      function fileOf(url) {
+        var m = /\/([^\/?#]+\.(?:png|jpe?g|gif|webp|bmp|svg|avif|tiff?))(?:[?#]|$)/i.exec(String(url || ''));
+        if (!m) return '';
+        try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; }
+      }
+      function readMeta(item) {
+        var key = itemKey(item.id);
+        if (!key || meta[key] || item.isDataProtected) return;
+        var m = meta[key] = {}, data = item.data, formats = [];
+        try { var f = data.availableFormats; for (var i = 0; i < count(f); i++) formats.push(f[i]); } catch (e) { return; }
+        function done() { if (!disposed) schedule(); }
+        function read(format, call, use) {
+          if (formats.indexOf(format) < 0) return;
+          try { call().then(function (value) { use(value); done(); }, function () {}); } catch (e) {}
+        }
+        read('StorageItems', function () { return data.getStorageItemsAsync(); }, function (files) {
+          if (count(files)) { m.file = String(files[0].name); m.files = count(files); }
+        });
+        read('HTML Format', function () { return data.getHtmlFormatAsync(); }, function (html) {
+          var source = /SourceURL:(\S+)/.exec(html), image = /<img[^>]+src="([^"]+)"/i.exec(html);
+          m.host = m.host || hostOf(source && source[1]) || hostOf(image && image[1]);
+          m.name = m.name || fileOf(image && image[1]);
+        });
+        read('UniformResourceLocatorW', function () { return data.getUriAsync(); }, function (uri) {
+          var url = uri && (uri.absoluteUri || uri.rawUri);
+          m.host = m.host || hostOf(url); m.name = m.name || fileOf(url);
+        });
+      }
+      function loadMeta() {
+        var bridge = nativeBridge();
+        if (metaLoading || disposed || !bridge || typeof bridge.getClipboardItemsAsync !== 'function') return;
+        metaLoading = true;
+        try {
+          bridge.getClipboardItemsAsync().then(function (items) {
+            metaLoading = false;
+            for (var i = 0; i < count(items); i++) readMeta(items[i]);
+          }, function () { metaLoading = false; });
+        } catch (e) { metaLoading = false; }
+      }
+      function metaFor(row) {
+        var data = ko.dataFor(row), key = data ? itemKey(data.id) : '';
+        if (!key) return {};
+        if (!meta[key] && !metaAsked[key]) { metaAsked[key] = true; loadMeta(); }
+        return meta[key] || {};
+      }
+      function describe(m, parts) {
+        return parts.concat([m.host]).filter(function (p, i, all) { return p && all.indexOf(p) === i; }).join(' · ');
+      }
+      function imageSize(row) {
+        var img = row && row.querySelector('.clipboard-history-items-list-item-imageframe img');
+        return img && img.naturalWidth ? img.naturalWidth + ' × ' + img.naturalHeight : '';
+      }
+      function classify(row) {
+        if (row.querySelector('.winv-preview-label')) return { kind:'pin' };
+        var m = metaFor(row);
+        var frame = row.querySelector('.clipboard-history-items-list-item-imageframe');
+        if (frame) {
+          var name = m.name || m.file;
+          return { kind:'img', named: !!name, caption: name || imageSize(row) || frame.getAttribute('data-tooltip') || 'Image' };
+        }
+        if (m.file) return { kind:'file', named: true, caption: m.file + (m.files > 1 ? '  +' + (m.files - 1) : '') };
+        var node = row.querySelector('.clipboard-history-items-list-item-text');
+        var text = node ? node.textContent.replace(/^\s+|\s+$/g, '') : '';
+        var hex = /^#([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(text);
+        if (hex) {
+          var h = hex[1].length === 3 ? hex[1].replace(/(.)/g, '$1$1') : hex[1];
+          var r = parseInt(h.substr(0,2),16), g = parseInt(h.substr(2,2),16), b = parseInt(h.substr(4,2),16);
+          return { kind:'hex', swatch:'#' + h, swatchInk: r * .299 + g * .587 + b * .114 > 150 ? '#111111' : '#ffffff' };
+        }
+        if (/^(https?:\/\/|www\.)\S+$/i.test(text) || /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(\/\S*)?$/i.test(text)) return { kind:'url' };
+        if (/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(text)) return { kind:'mail' };
+        if (commandPattern.test(text)) return { kind:'cmd' };
+        // A short single line reads as a note; longer text stays plain.
+        return { kind: text.length <= 40 && text.indexOf('\n') < 0 ? 'note' : 'txt' };
+      }
+      function decorate(row) {
+        var info = classify(row), data = ko.dataFor(row);
+        var content = row.querySelector('.clipboard-history-items-list-item-content');
+        var pinned = info.kind !== 'pin' && data && ko.isObservable(data.isPinned) && data.isPinned.peek();
+        attr(row, 'data-winv-row', info.kind);
+        attr(row, 'data-winv-pinned', pinned ? '' : null);
+        flag(row, 'winv-theme-menu', !!row.querySelector('.clipboard-history-items-list-item-actions-secondary-view'));
+        if (info.swatch) {
+          if (row.style.getPropertyValue('--winv-swatch') !== info.swatch) row.style.setProperty('--winv-swatch', info.swatch);
+          if (row.style.getPropertyValue('--winv-swatch-ink') !== info.swatchInk) row.style.setProperty('--winv-swatch-ink', info.swatchInk);
+        } else if (row.style.getPropertyValue('--winv-swatch')) {
+          row.style.removeProperty('--winv-swatch'); row.style.removeProperty('--winv-swatch-ink');
+        }
+        attr(content, 'data-winv-glyph', String.fromCharCode(kinds[info.kind][0]));
+        attr(content, 'data-winv-type', kinds[info.kind][1]);
+        attr(content, 'data-winv-caption', info.caption || null);
+        attr(row, 'data-winv-named', info.named ? '' : null);
+      }
+      function undecorate(row) {
+        attr(row, 'data-winv-row', null); attr(row, 'data-winv-pinned', null); attr(row, 'data-winv-named', null);
+        flag(row, 'winv-theme-menu', false);
+        row.style.removeProperty('--winv-swatch'); row.style.removeProperty('--winv-swatch-ink');
+        var content = row.querySelector('.clipboard-history-items-list-item-content');
+        ['data-winv-glyph','data-winv-type','data-winv-caption'].forEach(function (n) { attr(content, n, null); });
+      }
+
       function paint() {
         var o = options(saved), c = colors(o), density = effective(o,4);
         var motion = config.animations ? effective(o,6) : 1;
-        var row = '.winv-theme-list .clipboard-history-items-list-item';
-        var normal = row + ':not(.winv-preview-editing):not(.winv-preview-menu-open)';
-        var text = '.clipboard-history-items-list-item-text';
+        var on = 'body.winv-theme-on';
+        var list = '.winv-theme-list';
+        var row = list + ' .clipboard-history-items-list-item';
+        var excl = ':not(.winv-preview-editing):not(.winv-preview-menu-open):not(.winv-theme-menu)';
+        var normal = row + excl;
+        // Rows of the list layouts and cards of the Grid and Shelf layouts.
+        var at = function (layouts, suffix) {
+          return layouts.map(function (l) {
+            return list + '[data-layout="' + l + '"] .clipboard-history-items-list-item' + excl + (suffix || '');
+          }).join(',');
+        };
+        var rowSel = function (suffix) { return at([1,4], suffix); };
+        var cardSel = function (suffix) { return at([2,3], suffix); };
+        var lit = rowSel(':focus') + ',' + rowSel(':hover');
+        var content = normal + ' .clipboard-history-items-list-item-content';
+        var text = normal + ' .clipboard-history-items-list-item-text,' + normal + ' .winv-preview-label';
+        var actions = normal + ' .clipboard-history-items-list-item-actions-primary-view';
+        var action = normal + ' .clipboard-history-items-list-item-action';
+        var chip = normal + '[data-winv-index]:after';
         var scale = ' * var(--expanded-view-scale-ratio,1) * var(--debug-text-scale-factor,1))';
-        var unit = function (n) { return 'calc(' + n + 'px' + scale; };
-        var height = [0,36,58,82][density];
+        var u = function (n) { return 'calc(' + n + 'px' + scale; };
+        var r = u(c.radius);
+        var rowHeight = [0,36,48,60][density], cardHeight = [0,100,128,156][density];
+        var shelfHeight = [0,150,180,210][density];
+        var mono = 'Consolas,"Cascadia Mono",monospace';
         var css = [
-          '.winv-theme-header,.winv-theme-list,.winv-theme-pane,.winv-theme-sample{background:' + c.bg +
-            ';color:' + c.ink + ';border-radius:' + c.radius + ';box-sizing:border-box}',
-          '.winv-theme-header{display:flex;flex-wrap:wrap;align-items:center;padding:6px 8px;box-sizing:border-box;max-width:100%}',
-          '.winv-theme-header .category-header-text{font-weight:600;font-size:15px}',
-          '.winv-theme-header .category-header-action-content:not(.winv-pinned-on){background:' + c.card +
-            '!important;color:' + c.ink + '!important;border:1px solid rgba(128,128,128,.45);border-radius:' + c.radius + ';padding:3px 7px}',
-          '.winv-theme-header .winv-search-input::-ms-input-placeholder{color:' + c.ink + ';opacity:.72}',
+          // Panel surface and the native tokens the tabs and header text use. A
+          // theme restyles the panel, not what it offers: Windows' own tabs
+          // (Emoji, GIF, Symbols, ...) stay, in the theme's colors, and the
+          // "Hide tabs" setting still applies to them.
+          'body.winv-theme{background:' + c.bg + '!important;color:' + c.ink + ';--foreground-primary-rest-color:' + c.ink +
+            ';--foreground-secondary-rest-color:' + c.muted +
+            (c.accent.indexOf('--system-accent-color') < 0 ? ';--system-accent-color:' + c.accent : '') + '}',
+          'body.winv-theme .expanded-view-top-container{background:transparent!important}',
+          '.winv-theme-header{flex-shrink:0!important;display:grid!important;grid-template-columns:auto auto minmax(0,1fr) auto;align-items:center;justify-content:stretch!important;color:' + c.ink + ';padding:' + u(2) + ' 0 0;box-sizing:border-box;max-width:100%}',
+          '.winv-theme-header>.category-header-action:not(.winv-pinned-action){display:none!important}',
+          '.winv-theme-header.winv-theme-tabs>.category-header-text{display:none}',
+          '.winv-theme-header .category-header-text{grid-row:2;grid-column:1 / 4;font-weight:600}',
+          // Search with a magnifier, then the menu button on the same line.
+          '.winv-theme-header .winv-search-wrap{grid-row:1;grid-column:1 / 4;min-width:0;margin:0 0 ' + u(6) + ';height:' + u(36) +
+            ';padding-left:' + u(34) + ';background:' + c.card + '!important;border:1px solid ' + c.line + '!important;border-radius:' + r +
+            ';position:relative;box-shadow:none}',
+          '.winv-theme-header .winv-search-wrap:before{content:"\\E721";font-family:' + iconFont + ';position:absolute;left:' + u(11) +
+            ';top:50%;transform:translateY(-50%);font-size:' + u(15) + ';color:' + c.muted + '}',
+          '.winv-theme-header .winv-search-wrap.winv-search-focused{border-color:' + c.accent + '!important}',
+          '.winv-theme-header .winv-search-input{font-size:' + u(14) + '}',
+          '.winv-theme-header .winv-search-input::-ms-input-placeholder{color:' + c.muted + ';opacity:1}',
           '.winv-theme-header .category-header-text,.winv-theme-header .winv-search-clear,.winv-theme-header .winv-search-input:not(.winv-search-input-hide-text){color:' + c.ink + '!important}',
-          '.winv-theme-header .winv-search-wrap{background:' + c.card + ';border-bottom-color:' + c.accent + '}',
-          '.winv-theme-gear{background:transparent;color:inherit;cursor:pointer;border:0;font:20px Segoe UI Symbol;padding:2px 6px}',
-          '.winv-theme-list{padding:5px!important;max-width:100%}',
-          normal + '{box-sizing:border-box;background:' + c.card + '!important;color:' + c.ink +
-            '!important;border-radius:' + c.radius + '!important;margin:3px!important;min-width:0;height:' + unit(height) +
-            '!important;min-height:0!important;width:auto!important;box-shadow:none}',
-          normal + ':before{border-radius:inherit!important;border:1px solid rgba(128,128,128,.25)!important}',
-          normal + ' ' + text + ',' + normal + ' .winv-preview-label{color:inherit!important;min-width:0;height:auto!important;max-height:100%;margin:' +
-            unit(density === 1 ? 3 : 7) + '!important;align-self:center;overflow:hidden}',
-          normal + ' .clipboard-history-items-list-item-content{min-width:0;color:inherit;background:transparent!important;border-radius:inherit;box-shadow:none}',
-          normal + ' .clipboard-history-items-list-item-action,' + normal + ' .clipboard-history-items-list-item-action-icon,' +
-            normal + '[data-winv-index]:after{color:inherit!important}',
-          normal + '[data-winv-index]:after{top:50%!important;transform:translateY(-50%);background:transparent!important;border-color:currentColor!important}',
-          normal + ' .clipboard-history-items-list-item-actions-primary-view button{background:transparent;color:inherit;border:0;cursor:pointer}',
-          normal + ' .clipboard-history-items-list-item-actions-primary-view button:hover{background:rgba(128,128,128,.24)}',
-          normal + ' .clipboard-history-items-list-item-actions-primary-view{color:inherit}',
-          normal + ' .clipboard-history-items-list-item-imageframe{min-width:0;overflow:hidden}',
-          normal + ' img{max-width:100%;max-height:100%;object-fit:contain}',
-          normal + ':focus:before,' + normal + ':hover:before{border:3px solid ' + c.accent + '!important}',
-          normal + ':focus{outline:1px solid ' + c.ink + ';outline-offset:-4px}',
-          '.winv-theme-list[data-layout="2"]{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));grid-gap:3px}',
-          '.winv-theme-list[data-layout="3"]{display:flex!important;flex-flow:row nowrap!important;overflow-x:auto!important;overflow-y:hidden;padding-bottom:12px!important}',
-          '.winv-theme-list[data-layout="3"]>li{flex:0 0 42%!important}',
-          '.winv-theme-list[data-layout="4"]{width:52%!important}',
-          '.winv-theme-list[data-layout="3"] .clipboard-history-items-list-item{height:' + unit(height + 42) + '!important}',
-          '.winv-theme-pane{position:fixed;z-index:30;overflow:auto;white-space:pre-wrap;word-break:break-all;padding:12px;font-size:15px;line-height:1.45}',
-          '.winv-theme-pane img{width:100%;height:100%;object-fit:contain}',
+          '.winv-theme-more{grid-row:1;grid-column:4;background:transparent;color:' + c.ink + ';border:0;border-radius:' + r + ';cursor:pointer;font:' + u(16) + ' ' + iconFont +
+            ';width:' + u(36) + ';height:' + u(36) + ';margin:0 0 ' + u(6) + ' ' + u(4) + '}',
+          '.winv-theme-header:not(.winv-theme-search)>*{grid-row:1!important}',
+          // Windows leaves room above and below its header; the tabs sit close to the rows.
+          '.winv-theme-header-host{flex-shrink:0!important;position:-webkit-sticky;position:sticky;top:0;z-index:30;background:' + c.bg + ';margin:0 ' + u(14) + ' ' + u(4) + '!important;padding-top:' + u(10) + '}',
+          '.winv-theme-header:not(.winv-theme-search) .winv-theme-more{height:' + u(30) + ';margin-bottom:0}',
+          '.winv-theme-more:hover{background:' + c.sel + '}',
+          // All and Pinned tabs with an accent underline.
+          '.winv-theme-header>.winv-pinned-action{grid-row:2;grid-column:2;margin:0!important}',
+          '.winv-theme-header .winv-theme-all{grid-row:2;grid-column:1}',
+          '.winv-theme-header .winv-theme-all,.winv-theme-header .winv-pinned-action .category-header-action-content{background:transparent!important;color:' + c.muted +
+            '!important;border:0!important;border-radius:0!important;box-shadow:none!important;padding:' + u(6) + ' ' + u(10) + ' ' + u(7) + '!important;margin:0 ' + u(4) + ' 0 0;font-size:' + u(14) + ';cursor:pointer;min-width:0}',
+          '.winv-theme-header .winv-theme-all.winv-tab-on,.winv-theme-header .winv-pinned-action .category-header-action-content.winv-pinned-on{color:' + c.ink +
+            '!important;font-weight:600;box-shadow:inset 0 -' + u(3) + ' 0 ' + c.accent + '!important}',
+          '.winv-theme-header .winv-pinned-empty{grid-row:3!important;grid-column:1 / 5;color:' + c.muted + '}',
+          // Rows: icon, one line of text, hover actions and the Alt chip.
+          list + '{flex-shrink:0!important;padding:' + u(4) + ' 0!important;margin:0 0 0 ' + u(16) + '!important;max-width:100%;background:transparent}',
+          normal + '{box-sizing:border-box;position:relative;background:transparent!important;color:' + c.ink + '!important;border-radius:' + r +
+            '!important;margin:0!important;height:' + u(rowHeight) + '!important;min-height:0!important;width:auto!important;min-width:0;box-shadow:none!important;overflow:hidden;outline:none}',
+          normal + ':before{display:none!important}',
+          content + '{display:flex!important;flex-direction:row;align-items:center;min-width:0;box-sizing:border-box;height:100%;background:transparent!important;border:0!important;box-shadow:none!important;border-radius:inherit!important;padding:0 ' + u(10) + '!important;color:inherit}',
+          content + ':before{content:attr(data-winv-glyph);flex:0 0 auto;width:' + u(24) + ';margin-right:' + u(10) + ';text-align:center;font:' + u(16) + '/1 ' + iconFont + ';color:' + c.muted + '}',
+          normal + '[data-winv-row="hex"] .clipboard-history-items-list-item-content:before{content:"";height:' + u(20) + ';width:' + u(20) + ';margin-left:' + u(2) + ';margin-right:' + u(12) + ';border-radius:' + u(5) + ';background:var(--winv-swatch)}',
+          normal + '[data-winv-row="img"] .clipboard-history-items-list-item-content:before{display:none}',
+          text + '{display:block!important;flex:1 1 auto;order:1;min-width:0;height:auto!important;max-height:none!important;margin:0!important;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;word-break:normal!important;color:inherit!important;' +
+            'font-size:' + u(14) + ';line-height:' + u(20) + ';-webkit-line-clamp:none}',
+          normal + ' .winv-preview-label:before{display:none}',
+          // A label masks the original text in every layout.
+          at([1,2,3,4], '.winv-has-preview-label .clipboard-history-items-list-item-text') + ',' + list + ' .winv-has-preview-label .clipboard-history-items-list-item-text{display:none!important}',
+          normal + '[data-winv-row="cmd"] .clipboard-history-items-list-item-text{font-family:' + mono + '}',
+          normal + '[data-winv-pinned] .clipboard-history-items-list-item-content:after{content:"\\E840";order:2;flex:0 0 auto;margin:0 ' + u(6) + ';font:' + u(13) + '/1 ' + iconFont + ';color:' + c.accent + '}',
+          // An image becomes a thumbnail with its size beside it.
+          normal + ' .clipboard-history-items-list-item-imageframe{flex:0 0 auto;order:0;width:' + u(rowHeight * 1.25) + ';height:' + u(rowHeight - 10) + ';margin:0 ' + u(10) + ' 0 0;border-radius:' + u(5) + ';overflow:hidden;display:flex}',
+          normal + ' .clipboard-history-items-list-item-imageframe img{width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;object-fit:cover;border-radius:0}',
+          normal + '[data-winv-row="img"] .clipboard-history-items-list-item-content:after,' + normal + '[data-winv-row="file"] .clipboard-history-items-list-item-content:after{content:attr(data-winv-caption);order:1;flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:' + u(14) + '}',
+          actions + '{order:3;flex:0 0 auto!important;flex-direction:row!important;align-items:center;justify-content:flex-end;color:inherit}',
+          action + '{opacity:0;color:inherit!important;margin:0 ' + u(1) + '!important;padding:' + u(4) + ' ' + u(6) + '!important;transition:opacity 80ms}',
+          normal + ':hover .clipboard-history-items-list-item-action,' + normal + ':focus .clipboard-history-items-list-item-action,' + action + ':focus{opacity:1}',
+          // In lists the actions float over the row end, so text keeps the full width.
+          rowSel(' .clipboard-history-items-list-item-actions-primary-view') + '{position:absolute;top:0;bottom:0;right:' + u(6) + ';z-index:22;border-radius:' + r + '}',
+          rowSel('[data-winv-index] .clipboard-history-items-list-item-actions-primary-view') + '{right:' + u(54) + '}',
+          rowSel(':hover .clipboard-history-items-list-item-actions-primary-view') + ',' + rowSel(':focus .clipboard-history-items-list-item-actions-primary-view') + '{background:' + c.sel + '}',
+          action + ':hover{background:' + translucent(c.ink.length === 7 ? c.ink : '#808080', .12) + '!important;border-color:transparent!important}',
+          normal + '[data-winv-index] .clipboard-history-items-list-item-content{padding-left:' + u(10) + '!important;padding-right:' + u(58) + '!important}',
+          chip + '{content:"Alt " attr(data-winv-index)!important;left:auto!important;right:' + u(10) + '!important;top:50%!important;transform:translateY(-50%);height:auto!important;min-width:0!important;padding:0!important;line-height:' + u(20) +
+            '!important;font-size:' + u(13) + '!important;font-weight:400!important;background:transparent!important;color:' + c.muted + '!important;border:0!important;border-radius:' + u(5) + '!important;z-index:21}',
+          'body[dir=rtl] ' + chip + '{right:auto!important;left:' + u(10) + '!important}',
+          lit + '{background:' + c.sel + '!important}',
+          rowSel(':focus') + '{box-shadow:inset 0 0 0 ' + u(2) + ' ' + c.accent + '!important}',
+          rowSel(':hover[data-winv-index]:after') + ',' + rowSel(':focus[data-winv-index]:after') + '{background:transparent!important;color:inherit!important}',
+          // Card layouts: Grid and Shelf.
+          list + '[data-layout="2"]{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));grid-gap:' + u(8) + ';padding:' + u(4) + ' ' + u(2) + '!important}',
+          list + '[data-layout="3"]{display:flex!important;flex-flow:row nowrap!important;overflow-x:auto!important;overflow-y:hidden;padding:' + u(4) + ' ' + u(2) + ' ' + u(12) + '!important}',
+          list + '[data-layout="3"]>li{flex:0 0 46%!important;margin-right:' + u(8) + '!important}',
+          cardSel() + '{height:' + u(cardHeight) + '!important;background:' + c.card + '!important;border:1px solid ' + c.line + '!important}',
+          at([3]) + '{height:' + u(shelfHeight) + '!important}',
+          cardSel(' .clipboard-history-items-list-item-content') + '{flex-direction:column;align-items:flex-start;justify-content:flex-end;overflow:hidden;padding:' + u(12) + '!important}',
+          cardSel(' .clipboard-history-items-list-item-content:before') + '{margin:0 0 auto;width:auto;font-size:' + u(24) + ';color:inherit;text-align:left}',
+          cardSel('[data-winv-row="hex"] .clipboard-history-items-list-item-content:before') + '{display:none}',
+          cardSel(' .clipboard-history-items-list-item-text') + ',' + cardSel(' .winv-preview-label') + '{flex:0 1 auto;order:1;width:100%;max-height:' + u(54) + ';display:-webkit-box!important;-webkit-box-orient:vertical;-webkit-line-clamp:3;white-space:pre-wrap!important;word-break:normal!important;word-wrap:break-word;overflow-wrap:break-word;font-size:' + u(14) + ';line-height:' + u(18) + '!important;font-weight:600}',
+          cardSel('[data-winv-row="hex"]') + '{background:var(--winv-swatch)!important;color:var(--winv-swatch-ink)!important}',
+          cardSel('[data-winv-row="hex"] .clipboard-history-items-list-item-text') + '{font-size:' + u(22) + ';line-height:' + u(28) + '!important;max-height:none}',
+          // A card image fills the card and keeps its shortcut chip on top.
+          cardSel(' .clipboard-history-items-list-item-imageframe') + '{position:absolute;top:0;left:0;right:0;bottom:0;width:auto;height:auto;margin:0;border-radius:0}',
+          cardSel('[data-winv-row="img"] .clipboard-history-items-list-item-content:after') + '{display:none}',
+          normal + '[data-winv-row="file"] .clipboard-history-items-list-item-no-preview{display:none!important}',
+          // A known file name labels an image card, as in the concepts.
+          cardSel('[data-winv-named][data-winv-row="img"] .clipboard-history-items-list-item-content:after') + '{display:block!important;position:absolute;left:' + u(10) + ';right:' + u(10) + ';bottom:' + u(8) + ';z-index:3;padding:' + u(3) + ' ' + u(8) + ';background:' + c.card + ';color:' + c.ink + ';border-radius:' + r + ';font-weight:600;font-size:' + u(13) + '}',
+          cardSel('[data-winv-row="file"] .clipboard-history-items-list-item-content:after') + '{order:1;width:100%;white-space:normal;font-weight:600}',
+          cardSel(' .clipboard-history-items-list-item-actions-primary-view') + '{position:absolute;top:' + u(4) + ';right:' + u(4) + ';z-index:22}',
+          cardSel(' .clipboard-history-items-list-item-action') + '{background:' + c.card + '!important;border-radius:' + u(6) + '!important}',
+          cardSel('[data-winv-index] .clipboard-history-items-list-item-content') + '{padding:' + u(12) + ' ' + u(12) + ' ' + u(32) + '!important}',
+          cardSel('[data-winv-index]:after') + '{top:auto!important;bottom:' + u(8) + '!important;right:' + u(8) + '!important;transform:none;padding:0 ' + u(6) +
+            '!important;font-size:' + u(12) + '!important;background:' + translucent(c.light ? '#ffffff' : '#000000', .78) + '!important;color:' + c.ink + '!important;border:1px solid ' + c.line + '!important}',
+          cardSel(':focus') + '{box-shadow:0 0 0 ' + u(2) + ' ' + c.accent + '!important;border-color:' + c.accent + '!important}',
+          // Split: the list on the left and a preview with actions on the right.
+          // The list sits in Windows' centered, shrink-to-fit wrappers, so its width
+          // comes from the panel, not from a percentage of them.
+          list + '[data-layout="4"]{width:calc((var(--total-width-pixels,100vw) - ' + u(24) + ') * .56)!important;max-width:none!important;margin-left:' + u(12) + '!important;box-sizing:border-box;padding-right:' + u(6) + '!important}',
+          on + ' .expanded-view-content-lists-item,' + on + ' .expanded-view-content-lists-item-font-size-container{justify-content:flex-start!important}',
+          // The preview has Pin and Paste, so focused rows keep their text width.
+          at([4], ':focus .clipboard-history-items-list-item-action') + '{opacity:0}',
+          at([4], ':hover .clipboard-history-items-list-item-action') + ',' + at([4], ' .clipboard-history-items-list-item-action:focus') + '{opacity:1}',
+          '.winv-theme-pane{position:fixed;z-index:30;box-sizing:border-box;display:flex;flex-direction:column;padding:' + u(4) + ' ' + u(4) + ' ' + u(8) + ' ' + u(10) + ';border-left:1px solid ' + c.line + ';color:' + c.ink + ';font-size:' + u(13) + '}',
+          '.winv-theme-media{flex:1 1 auto;min-height:0;overflow:auto;background:' + c.card + ';border-radius:' + r + ';padding:' + u(10) + ';white-space:pre-wrap;word-break:normal;word-wrap:break-word;overflow-wrap:break-word;line-height:1.45}',
+          '.winv-theme-media.winv-theme-image{padding:0;overflow:hidden;background:transparent}',
+          '.winv-theme-media img{width:100%;height:100%;object-fit:cover;border-radius:' + r + '}',
+          '.winv-theme-title{font-size:' + u(15) + ';font-weight:600;margin-top:' + u(8) + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+          '.winv-theme-title:empty{display:none}',
+          '.winv-theme-meta{color:' + c.muted + ';margin-top:' + u(2) + '}',
+          '.winv-theme-actions{display:flex;justify-content:flex-end;margin-top:' + u(8) + '}',
+          '.winv-theme-actions button{height:' + u(32) + ';border-radius:' + u(6) + ';cursor:pointer;font:600 ' + u(13) + ' Segoe UI,sans-serif;margin-left:' + u(6) + ';padding:0 ' + u(12) + '}',
+          '.winv-theme-pin{background:transparent;color:' + c.ink + ';border:1px solid ' + c.line + ';font-family:' + iconFont + '!important}',
+          '.winv-theme-paste{background:' + c.accent + ';color:' + (c.light ? '#ffffff' : '#0d2a1f') + ';border:0}',
+          '.winv-theme-actions button:focus{outline:2px solid ' + c.ink + ';outline-offset:1px}',
+          // Footer key hints.
+          '.winv-theme-footer{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;justify-content:space-between;align-items:center;box-sizing:border-box;height:' + u(36) +
+            ';padding:0 ' + u(14) + ';border-top:1px solid ' + c.line + ';background:' + c.bg + ';color:' + c.muted + ';font-size:' + u(12) + '}',
+          '.winv-theme-footer kbd{display:inline-block;font:inherit;color:' + c.ink + ';border:1px solid ' + c.line + ';border-radius:' + u(4) + ';padding:0 ' + u(5) + ';margin-right:' + u(4) + ';line-height:' + u(18) + '}',
+          on + ' .winv-theme-list.winv-theme-footed{padding-bottom:' + u(44) + '!important}',
+          // The menu and the settings view.
+          '.winv-theme-menu{position:fixed;z-index:10001;min-width:' + u(160) + ';padding:' + u(4) + ';background:' + (c.light ? '#ffffff' : '#2b2d33') + ';color:' + (c.light ? '#1b1b1b' : '#f3f3f3') +
+            ';border:1px solid ' + c.line + ';border-radius:' + u(8) + ';box-shadow:0 8px 24px rgba(0,0,0,.28);font:' + u(14) + ' Segoe UI,sans-serif}',
+          '.winv-theme-menu button{display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;border-radius:' + u(4) + ';padding:' + u(7) + ' ' + u(10) + ';font:inherit;cursor:pointer}',
+          '.winv-theme-menu button:hover,.winv-theme-menu button:focus{background:rgba(128,128,128,.2);outline:none}',
           '.winv-theme-dialog{position:fixed;top:0;bottom:0;left:0;right:0;z-index:10000;overflow:auto;background:#20232b;color:white;padding:12px;font:14px Segoe UI}',
           '.winv-theme-dialog button{font:inherit;color:inherit;background:#373c48;border:1px solid #707787;border-radius:5px;cursor:pointer;margin:2px;padding:5px}',
-          '.winv-theme-dialog button:focus,.winv-theme-gear:focus{outline:2px solid currentColor}',
-          '.winv-theme-sample{padding:7px;margin:5px 0;overflow:hidden}',
+          '.winv-theme-dialog button:focus,.winv-theme-more:focus,.winv-theme-all:focus{outline:2px solid currentColor}',
+          '.winv-theme-sample{padding:7px;margin:5px 0;overflow:hidden;box-sizing:border-box}',
           '.winv-theme-sample span{display:inline-block;box-sizing:border-box;vertical-align:top;overflow:hidden;white-space:nowrap}'
         ];
-        if (density !== 3) css.push(normal + ' .clipboard-history-items-list-item-actions-primary-view{flex-direction:row!important;align-items:center}');
-        if (name === 'terminal') css.push(normal + ' ' + text + ',' + normal + ' .winv-preview-label{font-family:Consolas,monospace!important}',
-          normal + ' .clipboard-history-items-list-item-content:before{content:attr(data-winv-kind);align-self:center;font:12px Consolas;padding:0 4px}');
-        if (name === 'neo' || name === 'paper') {
-          if (c.light) (name === 'neo' ? ['#99dbff','#ff9add','#ffef65','#c9b3ff'] :
-            ['#fffdf8','#fff0c2','#e2eee5','#ffe1ce']).forEach(function (fill,i) {
-              css.push(normal + ':nth-child(4n+' + (i+1) + '){background:' + fill + '!important}');
-            });
-          if (name === 'neo') css.push(normal + '{border:2px solid currentColor!important;box-shadow:3px 3px 0 currentColor;font-weight:700}');
-        }
-        if (name === 'glass') css.push(normal + '{box-shadow:inset 0 1px 3px rgba(255,255,255,.8),0 2px 6px rgba(20,44,90,.18)}');
-        if (name === 'oled' || name === 'terminal') css.push(normal + ':focus,' + normal + ':hover{background:' + c.ink + '!important;color:' + c.card + '!important}');
-        if (motion > 1) css.push('.winv-theme-list{animation:winv-enter 160ms ' +
+        var themed = {
+          command: [
+            at([1], ':not(:last-child)') + '{border-bottom:1px solid ' + c.line + '!important;border-radius:0!important}',
+            lit + '{border-radius:' + r + '!important;box-shadow:inset ' + u(3) + ' 0 0 ' + c.accent + '!important}',
+            chip + '{border:1px solid ' + c.muted + '!important;padding:0 ' + u(6) + '!important;color:' + c.ink + '!important}'
+          ],
+          paper: [
+            '.winv-theme-header .winv-search-wrap{background:transparent!important;border-color:transparent transparent ' + c.line + '!important;border-radius:0}',
+            normal + '[data-winv-row="pin"]{background:' + (c.light ? '#f9e6ae' : '#4a3c1a') + '!important}',
+            normal + '[data-winv-row="cmd"]{background:#262626!important;color:#f1f1f1!important}',
+            normal + '[data-winv-row="cmd"] .clipboard-history-items-list-item-content:before{content:"1";font:' + u(14) + '/1 ' + mono + ';color:#8a8a8a;border-right:1px solid #555;padding-right:' + u(10) + ';margin:0 ' + u(10) + ' 0 0}',
+            at([2], '[data-winv-row="cmd"] .clipboard-history-items-list-item-content{flex-direction:row;align-items:center;justify-content:flex-start}'),
+            at([2], '[data-winv-row="cmd"] .clipboard-history-items-list-item-text{font-weight:400}'),
+            at([2], '[data-winv-row="url"] .clipboard-history-items-list-item-content,') + at([2], '[data-winv-row="mail"] .clipboard-history-items-list-item-content{align-items:center;justify-content:center;text-align:center}'),
+            at([2], '[data-winv-row="url"] .clipboard-history-items-list-item-content:before{margin:0 0 ') + u(6) + ';font-size:' + u(30) + ';text-align:center}',
+            at([2], '[data-winv-row="pin"] .clipboard-history-items-list-item-content{flex-direction:row;align-items:center;justify-content:flex-start}'),
+            at([2], '[data-winv-row="pin"] .clipboard-history-items-list-item-content:before{margin:0 ') + u(10) + ' 0 0}',
+            normal + '[data-winv-row="note"]{background-image:repeating-linear-gradient(transparent 0,transparent ' + u(27) + ',' + c.line + ' ' + u(27) + ',' + c.line + ' ' + u(28) + ')!important}',
+            normal + '[data-winv-row="note"] .clipboard-history-items-list-item-text{font-family:"Ink Free","Segoe Print",cursive!important;font-weight:400!important;font-size:' + u(17) + '!important}',
+            normal + '[data-winv-row="note"] .clipboard-history-items-list-item-content:before{display:none}',
+            normal + ':focus{box-shadow:0 0 0 ' + u(2) + ' ' + c.accent + '!important}'
+          ],
+          studio: [
+            lit + '{box-shadow:inset 0 0 0 ' + u(1.5) + ' ' + c.accent + '!important}',
+            normal + '[data-winv-index] .clipboard-history-items-list-item-content{padding-right:' + u(48) + '!important}'
+          ],
+          shelf: [
+            '.winv-theme-header .winv-search-wrap{border-radius:' + u(18) + ';grid-column:3;margin:0 0 ' + u(6) + ' ' + u(8) + '}',
+            '.winv-theme-header>*{grid-row:1!important}',
+            '.winv-theme-header .winv-theme-all.winv-tab-on,.winv-theme-header .winv-pinned-action .category-header-action-content.winv-pinned-on{background:' + c.accent + '!important;color:#ffffff!important;border-radius:' + u(16) + '!important;box-shadow:none!important}',
+            normal + '[data-winv-row="cmd"]{background:#43105a!important;color:#ffffff!important}',
+            normal + '[data-winv-row="pin"]{background:#efe4ff!important}',
+            at([3], '[data-winv-index]:after,') + at([2], '[data-winv-index]:after{top:') + u(8) + '!important;bottom:auto!important;left:' + u(8) + '!important;right:auto!important;font-weight:600!important}',
+            at([3], '[data-winv-row="pin"] .clipboard-history-items-list-item-content:before,') + at([3], '[data-winv-row="url"] .clipboard-history-items-list-item-content:before{align-self:center;margin:auto 0;font-size:') + u(40) + '}',
+            at([3], '[data-winv-row="cmd"] .clipboard-history-items-list-item-content{justify-content:center}'),
+            at([3], '[data-winv-row="cmd"] .clipboard-history-items-list-item-content:before{display:none}'),
+            at([3], '[data-winv-row="cmd"] .clipboard-history-items-list-item-text{font-family:') + mono + ';font-size:' + u(17) + '}',
+            at([3], '[data-winv-row="note"] .clipboard-history-items-list-item-content{justify-content:center}'),
+            at([3], '[data-winv-row="note"] .clipboard-history-items-list-item-content:before{display:none}'),
+            at([3], '[data-winv-row="note"] .clipboard-history-items-list-item-text{font-size:') + u(20) + ';max-height:none}',
+            at([3], ':focus') + '{box-shadow:0 0 0 ' + u(3) + ' ' + c.accent + '!important}'
+          ],
+          oled: [
+            '.winv-theme-header .winv-search-wrap{background:transparent!important;border-color:' + c.muted + '!important}',
+            lit + '{background:' + c.sel + '!important;color:' + c.bg + '!important;box-shadow:none!important}',
+            rowSel(':focus .clipboard-history-items-list-item-content:before') + ',' + rowSel(':hover .clipboard-history-items-list-item-content:before') + '{color:inherit}',
+            normal + ' .clipboard-history-items-list-item-content:before{color:' + c.ink + '}',
+            normal + ' .clipboard-history-items-list-item-imageframe img{filter:grayscale(1)}',
+            normal + '[data-winv-row="hex"] .clipboard-history-items-list-item-content:before{content:attr(data-winv-glyph);background:transparent;height:auto;width:' + u(24) + ';margin:0 ' + u(10) + ' 0 0;border-radius:0}'
+          ],
+          terminal: [
+            on + ',' + on + ' .winv-theme-header,' + on + ' .winv-theme-list,.winv-theme-footer,.winv-theme-header .winv-search-input{font-family:' + mono + '!important}',
+            on + ':after{content:"";position:fixed;top:' + u(3) + ';left:' + u(3) + ';right:' + u(3) + ';bottom:' + u(3) + ';border:' + u(4) + ' double ' + c.line + ';pointer-events:none;z-index:40}',
+            '.winv-theme-header .winv-search-wrap{background:transparent!important;border:' + u(2) + ' solid ' + c.line + '!important;border-radius:0}',
+            '.winv-theme-header .winv-search-wrap:before{content:">";font-family:' + mono + ';color:' + c.ink + '}',
+            '.winv-theme-header .winv-theme-all.winv-tab-on,.winv-theme-header .winv-pinned-action .category-header-action-content.winv-pinned-on{background:' + c.ink + '!important;color:' + c.bg + '!important;box-shadow:none!important}',
+            '.winv-theme-header{border-bottom:1px solid ' + c.line + ';padding-bottom:' + u(6) + '}',
+            content + ':before{content:attr(data-winv-type);font:' + u(14) + '/1 ' + mono + ';width:' + u(46) + ';text-align:left;color:inherit;margin-right:' + u(8) + '}',
+            normal + '[data-winv-row="hex"] .clipboard-history-items-list-item-content:before{content:attr(data-winv-type);background:transparent;height:auto;width:' + u(46) + ';margin:0 ' + u(8) + ' 0 0;border-radius:0}',
+            normal + '[data-winv-row="img"] .clipboard-history-items-list-item-content:before{display:block}',
+            normal + '[data-winv-row="img"] .clipboard-history-items-list-item-imageframe{display:none}',
+            text + ',' + normal + '[data-winv-row="img"] .clipboard-history-items-list-item-content:after{font-family:' + mono + '!important}',
+            normal + '[data-winv-pinned] .clipboard-history-items-list-item-content:after{content:"*";font-family:' + mono + '}',
+            chip + '{color:inherit!important;font-family:' + mono + '!important}',
+            lit + '{background:' + c.sel + '!important;color:' + c.bg + '!important;box-shadow:none!important}'
+          ],
+          glass: [
+            '.winv-theme-header .winv-search-wrap{border-radius:' + u(20) + ';box-shadow:inset 0 1px 0 rgba(255,255,255,.9)}',
+            rowSel() + '{margin:0 0 ' + u(6) + '!important}',
+            at([1,2,3,4]) + '{background:' + c.card + '!important;border:1px solid ' + c.line + '!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 2px 8px rgba(30,60,120,.10)!important}',
+            content + ':before{width:' + u(30) + ';height:' + u(30) + ';line-height:' + u(30) + ';border-radius:' + u(8) + ';color:#ffffff;background:#5b6b86}',
+            normal + '[data-winv-row="url"] .clipboard-history-items-list-item-content:before{background:#24292f}',
+            normal + '[data-winv-row="mail"] .clipboard-history-items-list-item-content:before{background:#1a73e8}',
+            normal + '[data-winv-row="cmd"] .clipboard-history-items-list-item-content:before{background:#2b2f3a}',
+            normal + '[data-winv-row="pin"] .clipboard-history-items-list-item-content:before{background:#1f6feb}',
+            normal + '[data-winv-row="txt"] .clipboard-history-items-list-item-content:before,' + normal + '[data-winv-row="note"] .clipboard-history-items-list-item-content:before{background:#7b5cf0}',
+            normal + '[data-winv-row="hex"] .clipboard-history-items-list-item-content:before{width:' + u(30) + ';height:' + u(30) + ';border-radius:' + u(8) + ';margin-left:0}',
+            chip + '{border:1px solid ' + c.line + '!important;background:rgba(255,255,255,.55)!important;padding:0 ' + u(8) + '!important;color:' + c.ink + '!important;border-radius:' + u(8) + '!important}',
+            lit + '{box-shadow:0 0 0 ' + u(1.5) + ' rgba(80,140,255,.7),0 4px 14px rgba(60,120,255,.25)!important}'
+          ],
+          neo: [
+            on + '{font-weight:700}',
+            '.winv-theme-header .winv-search-wrap{background:#ffffff!important;border:' + u(3) + ' solid #111!important;border-radius:0;box-shadow:' + u(3) + ' ' + u(3) + ' 0 #111}',
+            '.winv-theme-header .winv-search-wrap:before{color:#111}',
+            '.winv-theme-header .winv-theme-all,.winv-theme-header .winv-pinned-action .category-header-action-content{border:' + u(2.5) + ' solid #111!important;color:#111!important;background:#ffffff!important;margin:0 ' + u(-2.5) + ' ' + u(6) + ' 0!important;font-weight:700}',
+            '.winv-theme-header .winv-theme-all.winv-tab-on,.winv-theme-header .winv-pinned-action .category-header-action-content.winv-pinned-on{background:' + c.accent + '!important;box-shadow:none!important}',
+            at([1,2,3,4]) + '{border:' + u(2.5) + ' solid #111!important;box-shadow:' + u(4) + ' ' + u(4) + ' 0 #111!important;color:#111!important}',
+            list + '[data-layout="2"]{grid-gap:' + u(12) + ';padding:' + u(4) + ' ' + u(6) + ' ' + u(8) + ' ' + u(2) + '!important}',
+            normal + '[data-winv-row="url"]{background:#8fd3ff!important}',
+            normal + '[data-winv-row="pin"]{background:#ff9ad5!important}',
+            normal + '[data-winv-row="cmd"]{background:#fff06a!important}',
+            normal + '[data-winv-row="txt"],' + normal + '[data-winv-row="note"]{background:#d9c8ff!important}',
+            normal + '[data-winv-row="mail"]{background:#9bf0c0!important}',
+            normal + '[data-winv-row="img"]{background:#ffffff!important}',
+            normal + '[data-winv-row="hex"]{color:#111!important}',
+            normal + '[data-winv-row="cmd"] .clipboard-history-items-list-item-content:before{content:">_";font:700 ' + u(18) + '/1 ' + mono + '}',
+            normal + ' .clipboard-history-items-list-item-content:before{color:#111!important}',
+            cardSel(' .clipboard-history-items-list-item-imageframe') + '{top:' + u(6) + ';left:' + u(6) + ';right:' + u(6) + ';bottom:' + u(6) + ';border:' + u(2) + ' solid #111}',
+            '.winv-theme-header .winv-search-wrap{margin-right:' + u(8) + '}',
+            at([2], '[data-winv-index]:after,') + at([3], '[data-winv-index]:after,') + chip +
+              '{top:' + u(6) + '!important;bottom:auto!important;right:' + u(6) + '!important;transform:none;background:#ffffff!important;color:#111!important;border:' + u(2) + ' solid #111!important;border-radius:0!important;font-weight:700!important;padding:0 ' + u(5) + '!important}',
+            at([1,2,3,4], ':focus') + '{box-shadow:' + u(4) + ' ' + u(4) + ' 0 #111,inset 0 0 0 ' + u(3) + ' ' + c.accent + '!important;border-color:#111!important}'
+          ],
+          compact: [
+            at([1], ':not(:last-child)') + '{border-bottom:1px solid ' + c.line + '!important;border-radius:0!important}',
+            content + ':before{color:' + c.accent + ';font-size:' + u(15) + '}',
+            lit + '{border-radius:' + u(4) + '!important;box-shadow:inset ' + u(3) + ' 0 0 ' + c.accent + '!important}'
+          ]
+        }[name];
+        css = css.concat(themed);
+        if (motion > 1) css.push(list + '{animation:winv-enter 160ms ' +
           (motion === 4 ? 'cubic-bezier(.2,1.6,.4,1)' : 'ease-out') + '}',
           '@keyframes winv-enter{from{opacity:0;transform:' + (motion === 3 ? 'translateY(6px)' : motion === 4 ? 'scale(.94)' : 'none') + '}to{opacity:1;transform:none}}');
-        css.push('@media (-ms-high-contrast:active){.winv-theme-list,.winv-theme-header,.winv-theme-pane,.winv-theme-dialog,' +
+        css.push('@media (-ms-high-contrast:active){' + on + ',' + list + ',.winv-theme-header,.winv-theme-pane,.winv-theme-footer,.winv-theme-dialog,.winv-theme-menu,' +
           normal + ',' + normal + ':hover{background:Window!important;color:WindowText!important}' +
           normal + ':focus{background:Highlight!important;color:HighlightText!important}}');
         style.textContent = css.join('\n');
       }
 
-      function remove(node) { if (node.parentNode) node.parentNode.removeChild(node); }
+      // Keyboard handling shared by the menu and the settings view.
+      function trapKeys(container, dismiss, busy) {
+        container.onkeyup = stopPreviewEvent;
+        container.onkeydown = function (e) {
+          stopPreviewEvent(e);
+          if (e.key === 'Escape' || e.key === 'Esc') {
+            e.preventDefault(); consumeKeyRelease(e.key);
+            if (!busy || !busy()) dismiss();
+          } else if (e.key === 'Tab' || e.key === 'ArrowDown' || e.key === 'Down' || e.key === 'ArrowUp' || e.key === 'Up') {
+            e.preventDefault(); consumeKeyRelease(e.key);
+            var visible = Array.prototype.filter.call(container.querySelectorAll('button'),isElementVisible);
+            var back = e.shiftKey || e.key === 'ArrowUp' || e.key === 'Up';
+            var i = visible.indexOf(document.activeElement);
+            visible[(i + visible.length + (back ? -1 : 1)) % visible.length].focus();
+          } else activate(e);
+        };
+      }
+
+      function clearAllButton() {
+        return header && header.querySelector('.category-header-action:not(.winv-pinned-action) .category-header-action-content');
+      }
+      function closeMenu() {
+        if (!menu) return;
+        document.removeEventListener('mousedown', outside, true);
+        remove(menu); menu = null;
+        if (S.themeDialog === closeMenu) S.themeDialog = null;
+        if (!disposed) schedule();
+      }
+      function outside(e) {
+        if (menu && !menu.contains(e.target) && e.target !== more) closeMenu();
+      }
+      function openMenu() {
+        if (menu || dialog || S.previewEditor) return;
+        S.focusSearch = false;
+        S.pasteChord = null;
+        stopSearchDelegation();
+        menu = document.createElement('div');
+        menu.className = 'winv-theme-menu';
+        menu.setAttribute('role', 'menu');
+        function item(title, action) {
+          var b = menu.appendChild(document.createElement('button'));
+          registerPreviewControl(b);
+          b.type = 'button'; b.textContent = title; b.setAttribute('role', 'menuitem');
+          b.onclick = function (e) { stopPreviewEvent(e); action(); };
+        }
+        var clear = clearAllButton();
+        if (clear && !S.pinnedOnly) item('Clear all', function () { closeMenu(); clear.click(); });
+        item('Theme settings', function () { closeMenu(); openOptions(); });
+        trapKeys(menu, function () { closeMenu(); more.focus(); });
+        S.themeDialog = closeMenu;
+        document.body.appendChild(menu);
+        var bounds = more.getBoundingClientRect();
+        menu.style.top = Math.round(bounds.bottom + 4) + 'px';
+        menu.style.left = Math.max(4, Math.round(Math.min(bounds.right, window.innerWidth - 4) - menu.offsetWidth)) + 'px';
+        document.addEventListener('mousedown', outside, true);
+        menu.firstChild.focus();
+      }
+
       function openOptions() {
         if (dialog || S.previewEditor) return;
         S.focusSearch = false;
@@ -2121,8 +2618,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         dialog.className = 'winv-theme-dialog';
         dialog.setAttribute('role','dialog');
         dialog.setAttribute('aria-modal','true');
-        dialog.setAttribute('aria-label', gear.title);
-        dialog.textContent = gear.title;
+        dialog.setAttribute('aria-label', 'Theme settings');
+        dialog.textContent = 'Theme settings';
         function child(tag) { return dialog.appendChild(document.createElement(tag)); }
         function button(title, action) {
           var b = child('button');
@@ -2157,12 +2654,12 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           });
           sample.textContent = '';
           sample.style.background = c.bg; sample.style.color = c.ink;
-          sample.style.borderRadius = c.radius;
+          sample.style.borderRadius = c.radius + 'px';
           ['Project notes','Work email','git status'].forEach(function (label,index) {
             var item = sample.appendChild(document.createElement('span'));
             item.textContent = label;
-            item.style.cssText = 'width:' + [0,100,50,33,50][shape] + '%;background:' + c.card +
-              ';border-radius:' + c.radius + ';padding:' + effective(draft,4)*3 + 'px;border:2px solid ' +
+            item.style.cssText = 'width:' + [0,100,50,33,50][shape] + '%;background:' + (index ? c.card : c.sel) +
+              ';border-radius:' + c.radius + 'px;padding:' + effective(draft,4)*3 + 'px;border:2px solid ' +
               (index ? 'transparent' : c.accent);
           });
           if (shape === 4) sample.lastChild.textContent = 'Preview';
@@ -2171,7 +2668,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           remove(dialog); dialog = null; S.themeDialog = null;
           if (!disposed) schedule();
         }
-        function dismiss() { close(); gear.focus(); }
+        function dismiss() { close(); more.focus(); }
         S.themeDialog = close;
         button('Reset to preset', function () { draft = options(''); refresh(); });
         button('Cancel', dismiss);
@@ -2190,68 +2687,108 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             } else apply.textContent = 'Retry save';
           });
         });
-        dialog.onkeyup = stopPreviewEvent;
-        dialog.onkeydown = function (e) {
-          stopPreviewEvent(e);
-          if (e.key === 'Escape' || e.key === 'Esc') {
-            e.preventDefault(); consumeKeyRelease(e.key);
-            if (!saving) dismiss();
-          } else if (e.key === 'Tab') {
-            e.preventDefault(); consumeKeyRelease(e.key);
-            var visible = Array.prototype.filter.call(dialog.querySelectorAll('button'),isElementVisible);
-            var i = visible.indexOf(document.activeElement);
-            visible[(i + visible.length + (e.shiftKey ? -1 : 1)) % visible.length].focus();
-          } else activate(e);
-        };
+        trapKeys(dialog, dismiss, function () { return saving; });
         refresh(); document.body.appendChild(dialog); buttons[0].focus();
       }
 
+      // The panel's box: Windows wraps the list in shrink-to-fit rows, so the
+      // first ancestor outside them is measured, within the window.
+      function panelBox() {
+        var node = listNode && listNode.parentNode;
+        while (node && node.classList && (node.classList.contains('expanded-view-content-lists-item') ||
+            node.classList.contains('expanded-view-content-lists-item-font-size-container'))) node = node.parentNode;
+        var box = node && node.getBoundingClientRect ? node.getBoundingClientRect() : { left: 0, right: window.innerWidth };
+        var left = Math.max(0, box.left), right = Math.min(window.innerWidth, box.right);
+        return { left: left, right: right, width: Math.max(0, right - left) };
+      }
       function preview() {
-        if (dialog || layout !== 4 || !rows.length || !listNode || !isElementVisible(header)) {
-          remove(pane); pane.textContent = ''; lastImage = null; return;
+        if (dialog || layout !== 4 || !selected || !listNode || !active) {
+          remove(pane); lastMedia = null; return;
         }
         var bounds = listNode.getBoundingClientRect();
         var rtl = document.body.dir === 'rtl';
-        pane.style.left = (rtl ? bounds.left - bounds.width * .9 : bounds.right + 4) + 'px';
+        var footerHeight = footer.parentNode ? footer.offsetHeight : 0;
+        var box = panelBox();
+        var width = Math.max(0, (rtl ? bounds.left - box.left : box.right - bounds.right) - 8);
+        pane.style.left = (rtl ? box.left + 4 : bounds.right + 2) + 'px';
         pane.style.top = Math.max(0,bounds.top) + 'px';
-        pane.style.width = (bounds.width * .88) + 'px';
-        pane.style.height = Math.max(0,Math.min(bounds.height,window.innerHeight - Math.max(0,bounds.top) - 8)) + 'px';
+        pane.style.width = width + 'px';
+        pane.style.height = Math.max(0, window.innerHeight - Math.max(0,bounds.top) - footerHeight - 8) + 'px';
+        var media = pane.firstChild, title = media.nextSibling, meta = title.nextSibling;
         var label = selected.querySelector('.winv-preview-label');
         var image = selected.querySelector('.clipboard-history-items-list-item-imageframe img');
         var source = !label && image && image.getAttribute('src');
-        if (source && /^(data:image\/|blob:)/i.test(source)) {
-          if (lastImage !== source) {
-            pane.textContent = '';
-            pane.appendChild(document.createElement('img')).src = source;
-            lastImage = source;
+        var key, heading = '', details = '';
+        if (source && /^(data:image\/|blob:|ms-appdata:|https?:)/i.test(source)) {
+          key = 'img:' + source;
+          var frame = selected.querySelector('.clipboard-history-items-list-item-imageframe');
+          var m = metaFor(selected), name = m.name || m.file;
+          heading = name || (frame && frame.getAttribute('data-tooltip')) || 'Image';
+          var ext = /\.([a-z0-9]{2,5})$/i.exec(name || '');
+          details = describe(m, [imageSize(selected), ext && ext[1].toUpperCase()]);
+          if (lastMedia !== key) {
+            media.textContent = '';
+            media.appendChild(document.createElement('img')).src = source;
           }
         } else {
           var original = selected.querySelector('.clipboard-history-items-list-item-text');
-          var content = label ? label.textContent : image ? 'Image' : original ? original.textContent : '';
-          if (lastImage || pane.textContent !== content) { pane.textContent = content; pane.scrollTop = 0; }
-          lastImage = null;
+          var content = label ? label.textContent : original ? original.textContent : '';
+          key = 'text:' + content;
+          var file = !label && metaFor(selected);
+          if (file && file.file) {
+            heading = file.file; content = file.files > 1 ? file.files + ' files' : file.file;
+            details = describe(file, [file.files > 1 ? file.files + ' files' : 'File']);
+          } else {
+            details = label ? 'Label · original hidden' : describe(metaFor(selected), [content.length + (content.length === 1 ? ' character' : ' characters')]);
+          }
+          if (lastMedia !== key) { media.textContent = content; media.scrollTop = 0; }
         }
+        flag(media, 'winv-theme-image', key.indexOf('img:') === 0);
+        lastMedia = key;
+        if (title.textContent !== heading) title.textContent = heading;
+        if (meta.textContent !== details) meta.textContent = details;
+        pinButton.style.display = pinAction(selected) ? '' : 'none';
+        var item = ko.dataFor(selected), pinned = item && ko.isObservable(item.isPinned) && item.isPinned.peek();
+        var pinLabel = pinned ? 'Unpin' : 'Pin';
+        if (pinButton.title !== pinLabel) { pinButton.title = pinLabel; pinButton.setAttribute('aria-label', pinLabel); }
         if (!pane.parentNode) document.body.appendChild(pane);
       }
       function detach() {
         if (listNode) {
           listNode.classList.remove('winv-theme-list');
+          listNode.classList.remove('winv-theme-footed');
           listNode.removeAttribute('data-layout');
-          each('[data-winv-kind]',listNode,function (el) { el.removeAttribute('data-winv-kind'); });
+          each('.clipboard-history-items-list-item', listNode, undecorate);
         }
         listNode = null;
       }
-      function update(h,items) {
+      function update(h, items) {
         if (header !== h) {
-          if (header) header.classList.remove('winv-theme-header');
-          remove(gear);
+          if (header) {
+            ['winv-theme-header','winv-theme-tabs','winv-theme-search'].forEach(function (n) { header.classList.remove(n); });
+            if (header.parentNode) header.parentNode.classList.remove('winv-theme-header-host');
+          }
+          remove(more); remove(all);
           if (S.themeDialog) S.themeDialog();
           header = h;
         }
+        active = !!header && isElementVisible(header);
+        flag(document.body, 'winv-theme-on', active);
         if (header) {
+          var tabs = !!header.querySelector('.winv-pinned-action');
           header.classList.add('winv-theme-header');
-          if (labelsEnabled && !gear.parentNode) header.insertBefore(gear,header.querySelector('.winv-search-wrap'));
+          flag(header, 'winv-theme-tabs', tabs);
+          flag(header, 'winv-theme-search', !!header.querySelector('.winv-search-wrap'));
+          flag(header.parentNode, 'winv-theme-header-host', true);
+          if (labelsEnabled && !more.parentNode) header.appendChild(more);
+          if (tabs && !all.parentNode) header.insertBefore(all, header.querySelector('.winv-pinned-action'));
+          if (!tabs) remove(all);
+          flag(all, 'winv-tab-on', !S.pinnedOnly);
+          attr(all, 'aria-pressed', String(!S.pinnedOnly));
         }
+        var footed = active && (name === 'command' || name === 'terminal');
+        if (footed && !footer.parentNode) document.body.appendChild(footer);
+        else if (!footed) remove(footer);
         rows = h ? items.filter(function (row) { return row.classList.contains('clipboard-history-items-list-item'); }) : [];
         if (rows.indexOf(selected) < 0) selected = rows[0];
         var next = rows.length ? rows[0].parentNode : null;
@@ -2259,15 +2796,12 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         layout = effective(options(saved),0);
         if (listNode) {
           listNode.classList.add('winv-theme-list');
-          var width = listNode.parentNode.clientWidth;
-          if ((layout === 4 && width < 520) || (layout === 2 && width < 310) ||
+          flag(listNode, 'winv-theme-footed', footed);
+          rows.forEach(decorate);
+          var width = panelBox().width;
+          if ((layout === 4 && width < 320) || (layout === 2 && width < 280) ||
               S.previewEditor || listNode.querySelector('.clipboard-history-items-list-item-actions-secondary-view')) layout = 1;
-          listNode.setAttribute('data-layout',String(layout));
-          if (name === 'terminal') rows.forEach(function (row) {
-            var content = row.querySelector('.clipboard-history-items-list-item-content');
-            if (content) content.setAttribute('data-winv-kind',row.querySelector('.winv-preview-label') ? 'PIN' :
-              row.querySelector('img') ? 'IMG' : /^https?:\/\//i.test(getItemText(row)) ? 'URL' : 'TXT');
-          });
+          attr(listNode, 'data-layout', String(layout));
         }
         preview();
       }
@@ -2275,7 +2809,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         if (layout !== 4) return;
         var row = e.target.closest && e.target.closest(kItemSelector);
         if (rows.indexOf(row) >= 0 && row !== selected) {
-          selected = row; pane.scrollTop = 0; preview();
+          selected = row; preview();
         }
       }
       function navigate(e,k) {
@@ -2294,18 +2828,26 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         if (target) target.focus();
         return true;
       }
+      // Image sizes are known once the native thumbnails load.
+      function loaded(e) { if (e.target && e.target.tagName === 'IMG' && !disposed) schedule(); }
       paint();
+      document.body.classList.add('winv-theme');
       document.addEventListener('focusin',select,true);
       document.addEventListener('mouseover',select,true);
       document.addEventListener('scroll',preview,true);
+      document.addEventListener('load',loaded,true);
       window.addEventListener('resize',schedule);
       S.subs.push({dispose:function () {
         disposed = true;
+        closeMenu();
+        if (S.themeDialog) S.themeDialog();
         document.removeEventListener('focusin',select,true);
         document.removeEventListener('mouseover',select,true);
         document.removeEventListener('scroll',preview,true);
+        document.removeEventListener('load',loaded,true);
         window.removeEventListener('resize',schedule);
-        update(null,[]); remove(style);
+        update(null,[]); remove(style); remove(pane); remove(footer);
+        document.body.classList.remove('winv-theme');
       }});
       return {update:update,navigate:navigate};
     }
@@ -2838,6 +3380,156 @@ wuxc::WebView FindWebView(wux::DependencyObject const& element) {
     return nullptr;
 }
 
+// Themes draw their own header, so the "Emoji and more" title row is collapsed
+// while one is active. The row is found by the names InputApp gives the title
+// text and close button, looking at the WebView's ancestors and their other
+// children, so an unknown layout leaves the panel alone. Escape still closes
+// the panel.
+struct HiddenTitlePart {
+    winrt::weak_ref<wux::UIElement> element;
+    winrt::weak_ref<wuxc::RowDefinition> row;
+    wux::GridLength rowHeight;
+};
+std::vector<HiddenTitlePart> g_hiddenTitle;
+
+// The elements between the title's grid and the WebView are sized to the
+// content row, so they are stretched over the freed title row too.
+struct StretchedPart {
+    winrt::weak_ref<wux::FrameworkElement> element;
+    double height;
+    wux::VerticalAlignment alignment;
+    int row, rowSpan;
+};
+std::vector<StretchedPart> g_stretched;
+
+bool ContainsTitle(wux::DependencyObject const& element) {
+    if (auto named = element.try_as<wux::FrameworkElement>()) {
+        auto name = named.Name();
+        if (name == L"SuggestionUIContainerTitleTextPanel" ||
+            name == L"SuggestionUIContainerTitleText" ||
+            name == L"SuggestionUIContainerCloseButton") {
+            return true;
+        }
+    }
+    int count = wuxm::VisualTreeHelper::GetChildrenCount(element);
+    for (int i = 0; i < count; i++) {
+        if (ContainsTitle(wuxm::VisualTreeHelper::GetChild(element, i))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void RestorePanelTitle() {
+    for (auto& part : g_stretched) {
+        if (auto element = part.element.get()) {
+            element.Height(part.height);
+            element.VerticalAlignment(part.alignment);
+            wuxc::Grid::SetRow(element, part.row);
+            wuxc::Grid::SetRowSpan(element, part.rowSpan);
+        }
+    }
+    g_stretched.clear();
+    for (auto& part : g_hiddenTitle) {
+        if (auto element = part.element.get()) {
+            element.Visibility(wux::Visibility::Visible);
+        }
+        if (auto row = part.row.get()) {
+            row.Height(part.rowHeight);
+        }
+    }
+    g_hiddenTitle.clear();
+}
+
+void UpdatePanelTitle(wuxc::WebView const& webView) {
+    bool themed;
+    {
+        std::lock_guard lock(g_settingsMutex);
+        themed = !g_theme.empty();
+    }
+    if (!themed || g_unloading) {
+        RestorePanelTitle();
+        return;
+    }
+    if (g_hiddenTitle.empty()) {
+        wux::DependencyObject child = webView;
+        for (int depth = 0; depth < 12 && g_hiddenTitle.empty(); depth++) {
+            auto parent = wuxm::VisualTreeHelper::GetParent(child);
+            if (!parent) break;
+            int count = wuxm::VisualTreeHelper::GetChildrenCount(parent);
+            for (int i = 0; i < count; i++) {
+                auto sibling = wuxm::VisualTreeHelper::GetChild(parent, i);
+                auto element = sibling.try_as<wux::UIElement>();
+                if (sibling == child || !element || !ContainsTitle(sibling)) {
+                    continue;
+                }
+                HiddenTitlePart part{winrt::make_weak(element)};
+                // A fixed title row would leave a gap.
+                auto grid = parent.try_as<wuxc::Grid>();
+                auto rows = grid ? grid.RowDefinitions() : nullptr;
+                int index = wuxc::Grid::GetRow(element.as<wux::FrameworkElement>());
+                if (rows && index >= 0 && index < (int)rows.Size() &&
+                    index != wuxc::Grid::GetRow(child.as<wux::FrameworkElement>())) {
+                    auto row = rows.GetAt(index);
+                    part.row = winrt::make_weak(row);
+                    part.rowHeight = row.Height();
+                }
+                g_hiddenTitle.push_back(part);
+                Wh_Log(L"Collapsing the title part %s at depth %d",
+                       winrt::get_class_name(sibling).c_str(), depth);
+            }
+            if (!g_hiddenTitle.empty()) {
+                // child holds the WebView in the title's grid.
+                for (wux::DependencyObject node = webView; node;
+                     node = wuxm::VisualTreeHelper::GetParent(node)) {
+                    auto element = node.try_as<wux::FrameworkElement>();
+                    if (element) {
+                        g_stretched.push_back({winrt::make_weak(element), element.Height(),
+                                               element.VerticalAlignment(),
+                                               wuxc::Grid::GetRow(element),
+                                               wuxc::Grid::GetRowSpan(element)});
+                    }
+                    if (node == child) break;
+                }
+            }
+            child = parent;
+        }
+        if (g_hiddenTitle.empty()) {
+            Wh_Log(L"The panel's title wasn't found");
+            return;
+        }
+    }
+    // The panel may show the title and size its content again when it reopens.
+    for (auto& part : g_stretched) {
+        if (auto element = part.element.get()) {
+            element.Height(std::numeric_limits<double>::quiet_NaN());
+            element.VerticalAlignment(wux::VerticalAlignment::Stretch);
+        }
+    }
+    if (!g_stretched.empty()) {
+        if (auto top = g_stretched.back().element.get()) {
+            wuxc::Grid::SetRow(top, 0);
+            wuxc::Grid::SetRowSpan(top, 2);
+        }
+    }
+    for (auto& part : g_hiddenTitle) {
+        if (auto element = part.element.get()) {
+            element.Visibility(wux::Visibility::Collapsed);
+        }
+        if (auto row = part.row.get()) {
+            row.Height(wux::GridLength{0, wux::GridUnitType::Pixel});
+        }
+    }
+}
+
+void UpdatePanelTitleSafely(wuxc::WebView const& webView) {
+    try {
+        UpdatePanelTitle(webView);
+    } catch (...) {
+        Wh_Log(L"UpdatePanelTitle error %08X", winrt::to_hresult());
+    }
+}
+
 // pageAbi is the ExpressiveSuggestionUIPage the hook was called for.
 void TrackPanelWebView(void* pageAbi) {
     if (g_unloading || g_webView.get()) {
@@ -2890,10 +3582,14 @@ void TrackPanelWebView(void* pageAbi) {
 
     // The page may already be loaded.
     ApplyScript(webView);
+    UpdatePanelTitleSafely(webView);
 }
 
 void WINAPI ApplyScriptOnPanelThread(PVOID) {
-    if (auto webView = g_webView.get()) ApplyScript(webView);
+    if (auto webView = g_webView.get()) {
+        ApplyScript(webView);
+        UpdatePanelTitleSafely(webView);
+    }
 }
 
 // Detaches from the WebView and runs the given script, which stops the label
@@ -2910,6 +3606,8 @@ void WINAPI ReleaseWebViewOnPanelThread(PVOID param) {
         }
         RunScript(webView, L"if(window.__winvPanelTweaks && window.__winvPanelTweaks.previewStoreStop)"
                            L"window.__winvPanelTweaks.previewStoreStop();" + script);
+        try { RestorePanelTitle(); }
+        catch (...) { Wh_Log(L"RestorePanelTitle error %08X", winrt::to_hresult()); }
         try { webView.FrameNavigationStarting(g_previewNavigationToken); }
         catch (...) { Wh_Log(L"Preview bridge revoke error %08X", winrt::to_hresult()); }
     }
@@ -3045,6 +3743,9 @@ void WINAPI ResetControlSize_Hook(void* pThis, wf::Size size) {
 
     try {
         TrackPanelWebView(pThis);
+        if (auto webView = g_webView.get(); webView && !g_unloading) {
+            UpdatePanelTitleSafely(webView);
+        }
     } catch (...) {
         Wh_Log(L"TrackPanelWebView error %08X", winrt::to_hresult());
     }
@@ -3061,6 +3762,7 @@ void WINAPI TryShow_Hook(void* pThis) {
     try {
         if (auto webView = g_webView.get(); webView && !g_unloading) {
             RunScript(webView, PanelOpenScript(ConsumePinnedViewRequest()));
+            UpdatePanelTitleSafely(webView);
         }
     } catch (...) {
         Wh_Log(L"TryShow error %08X", winrt::to_hresult());

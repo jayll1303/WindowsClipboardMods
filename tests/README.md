@@ -267,10 +267,27 @@ history. Those behaviors still require live Windhawk testing.
 
 ## Clipboard themes
 
-The EdgeHTML suite renders all nine presets with synthetic items. It checks
-grid and shelf navigation, Compact at a controlled scale, masked Studio
-previews, settings keyboard handling, failed writes, retry and cleanup.
-The native storage suite checks preset and account isolation and rejects
-untrusted option strings. For a live check, try Studio at 180% width and
-again at 100%, open a pinned label, change the layout and reopen Win+V.
-Check Windows default restores the original list and Win+. still opens emoji.
+The EdgeHTML suite renders all nine presets with synthetic items. For each
+preset it checks the layout, row types (pin, hex swatch, link, text), that a
+label still masks the original text, that the search bar and tabs sit above
+the rows, and that row text stays inside its row (one line in list layouts).
+It also checks grid and shelf navigation, Compact at a controlled scale,
+masked Studio previews and the Paste button, the "..." menu forwarding
+Clear all and opening Theme settings, settings keyboard handling, failed
+writes, retry and cleanup. The native storage suite checks preset and
+account isolation and rejects untrusted option strings.
+
+To compare the themes with the concept images, render them at the panel's
+default size:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-scaling-tests.ps1 -Gallery command,paper,studio,shelf,oled,terminal,glass,neo,compact
+```
+
+`theme-gallery.js` uses Windows' installed CSS, the production script and
+synthetic clips. Add `@180` for a wider panel or `:light` for light tokens,
+for example `studio@180` or `compact:light`. `-GalleryOut` chooses the
+output folder. For a live check, try each theme with search and quick-paste
+on, Studio at 180% and 100% width, open a pinned label, change the layout
+and reopen Win+V. Check Windows default restores the original list and
+Win+. still opens emoji.

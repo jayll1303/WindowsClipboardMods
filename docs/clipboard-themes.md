@@ -1,6 +1,6 @@
 # Win+V clipboard themes
 
-**Concept gallery.** These nine images illustrate the design direction. Version 1.5.0 styles the existing Windows clipboard header and history, retaining native tabs, action buttons and number badges. The mockups also show ideas such as site logos, syntax highlighting and custom window frames that the mod does not supply. See the [mod's embedded readme](../mods/winv-panel-tweaks.wh.cpp) for shipped behavior and settings.
+**Concept gallery.** These nine images are the target design. Each theme restyles the clipboard page to match its concept: a search bar with a "..." menu, All and Pinned tabs, a type icon or swatch per clip, Alt shortcut chips, and the preset's list, grid, shelf or split layout. A theme changes the look and layout only: Windows' tabs, the hidden-tab settings, panel and clip size, pinned labels, the pinned view, search and quick-paste keep working. Native rows, actions and pinning stay in place. File names and the site an image came from are read from Windows' clipboard data inside the panel. Site logos and syntax highlighting are not drawn; the mod uses type icons instead. See the [mod's embedded readme](../mods/winv-panel-tweaks.wh.cpp) for shipped behavior and settings.
 
 Jump to [shared interactions](#what-stays-consistent), [Advanced theme settings](#advanced-theme-settings) or the [release checks](#release-verification).
 
@@ -16,13 +16,21 @@ Jump to [shared interactions](#what-stays-consistent), [Advanced theme settings]
 | [Neo Brutalism](#neo-brutalism) | Recognizing clip types by bold shapes and colors | Heavy borders leave less room for text |
 | [Compact](#compact) | Picking from nine numbered rows | Short previews can hide differences |
 
-### Rendered examples from 1.5.0
+### Rendered examples
 
-The test WebView renders the mod with Windows' installed styles, search enabled and synthetic history. These captures show the clipboard content area. The live Windows title bar and tabs are outside this test.
+The test WebView renders each theme with Windows' installed clipboard styles, search and quick-paste enabled, and synthetic history at the default 360 x 440 panel size. Regenerate them with `tests\run-scaling-tests.ps1 -Gallery command,paper,studio,shelf,oled,terminal,glass,neo,compact -GalleryOut images`.
 
-| Command | Paper | Terminal |
+| Command | Paper | Studio |
 | --- | --- | --- |
-| ![Command list](../images/winv-theme-command.png) | ![Paper grid](../images/winv-theme-paper.png) | ![Terminal list](../images/winv-theme-terminal.png) |
+| ![Command list](../images/winv-theme-command.png) | ![Paper grid](../images/winv-theme-paper.png) | ![Studio split](../images/winv-theme-studio.png) |
+
+| Shelf | OLED | Terminal |
+| --- | --- | --- |
+| ![Shelf cards](../images/winv-theme-shelf.png) | ![OLED list](../images/winv-theme-oled.png) | ![Terminal list](../images/winv-theme-terminal.png) |
+
+| Liquid Glass | Neo Brutalism | Compact |
+| --- | --- | --- |
+| ![Liquid Glass list](../images/winv-theme-glass.png) | ![Neo Brutalism grid](../images/winv-theme-neo.png) | ![Compact list](../images/winv-theme-compact.png) |
 
 ## Command
 
@@ -85,13 +93,15 @@ Aim to show all nine quick-paste targets at once. Use a single line per clip, sm
 - Keep labeled clips masked in every preview until the user explicitly reveals the original. Paste the original content. A label provides visual discretion only.
 - Support keyboard focus as well as hover. Keep selection visible at high display scaling. If a layout cannot fit, fall back to a compact list.
 
+**Planned: source app.** The concepts show the app a clip was copied from. Windows does not record it for most desktop apps (its history items carry no app name), so it would come from the mod's own process: note the clipboard owner's app name and copy time on each change, never the content, and match notes to clips by the time Windows copied them. A prototype worked on 2026-12-17 but was left out of this release.
+
 Possible additions include Ctrl+P to toggle pinning, F2 to rename a pinned label, Ctrl+Enter for plain text, Delete to remove a clip and Space for a larger preview. Test these in list focus first. Typing in search or the label editor should continue to edit text.
 
 ## Advanced theme settings
 
-In 1.5.0, choose **Clipboard theme** in Windhawk, save the settings and open Win+V. Select the gear to customize that preset. Click a setting to cycle through values or use Tab and Enter. Choose Custom under Accent to cycle each hex digit. Apply saves changes, including a reset. Escape discards the draft.
+Choose **Clipboard theme** in Windhawk, save the settings and open Win+V. Select "..." and then **Theme settings** to customize that preset. Click a setting to cycle through values or use Tab and Enter. Choose Custom under Accent to cycle each hex digit. Apply saves changes, including a reset. Escape discards the draft.
 
-The gear opens a separate view with sample text. Studio needs 520 CSS pixels of available width and Grid needs 310. Use a wider panel for these layouts. Translucent colors blend with the host surface. Native Acrylic blur remains a design goal.
+Theme settings opens a separate view with sample text. Studio's split needs 320 CSS pixels of available width and Grid needs 280; narrower panels use a list. Studio opens 180% wide and Shelf 200% wide and 70% high unless the panel size was changed. While a theme is active the "Emoji and more" title row is hidden and Escape closes the panel. Windows' Emoji, GIF, Kaomoji and other tabs stay, in the theme's colors, and follow the hide-tab settings. Translucent colors blend with the host surface. Native Acrylic blur remains a design goal.
 
 Choose **Windows default** to restore native styling. The per-preset settings remain available if you switch back.
 

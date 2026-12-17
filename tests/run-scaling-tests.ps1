@@ -1,7 +1,10 @@
 param(
     [string]$Compiler = "$env:ProgramFiles\Windhawk\Compiler\bin\clang++.exe",
     [string]$Package = "$env:WINDIR\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\WindowsInternal.ComposableShell.Experiences.SuggestionUIUndocked\app.appx",
-    [string]$Source = (Join-Path $PSScriptRoot '..\mods\winv-panel-tweaks.wh.cpp')
+    [string]$Source = (Join-Path $PSScriptRoot '..\mods\winv-panel-tweaks.wh.cpp'),
+    # Render themes instead of testing, e.g. -Gallery command,paper,studio@180,glass:light
+    [string[]]$Gallery,
+    [string]$GalleryOut
 )
 
 $ErrorActionPreference = 'Stop'
@@ -151,6 +154,81 @@ $assets = @{ script = $scriptMatch.Groups[1].Value; configs = $native.configs;
 $restoreJson = [regex]::Replace($restore, '([,{])(\w+):', '$1"$2":')
 $assets.restore = $restoreJson | ConvertFrom-Json
 $assetsJson = ($assets | ConvertTo-Json -Depth 10 -Compress).Replace('</script', '<\/script')
+if ($Gallery) {
+    # One synthetic panel per theme, captured from the same EdgeHTML host.
+    $galleryJs = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'theme-gallery.js'))
+    $exe = Join-Path $artifacts 'scaling-webview-host.exe'
+    & $Compiler @compilerFlags -municode `
+        (Join-Path $PSScriptRoot 'scaling-webview-host.cpp') -o $exe -lole32 -loleaut32 -lruntimeobject -luser32
+    if ($LASTEXITCODE -ne 0) { throw "Test host compilation failed ($LASTEXITCODE)" }
+    if (-not $GalleryOut) { $GalleryOut = $artifacts }
+    $null = New-Item -ItemType Directory -Path $GalleryOut -Force
+    Add-Type -AssemblyName System.Drawing
+    foreach ($entry in ($Gallery -split ',' | Where-Object { $_ })) {
+        $match = [regex]::Match($entry, '^(\w+)(?:@(\d+))?(?::(light|dark))?$')
+        if (-not $match.Success) { throw "Unknown gallery entry: $entry" }
+        $theme = $match.Groups[1].Value
+        $width = if ($match.Groups[2].Success) { [int]$match.Groups[2].Value } else { 100 }
+        $light = $match.Groups[3].Value -eq 'light'
+        $settings = @{ theme = $theme; width = 100; light = $light } | ConvertTo-Json -Compress
+        $panelWidth = [int](360 * $width / 100)
+        $body = if ($light) { '#f3f3f3' } else { '#202020' }
+        $tokens = if ($light) {
+            '--foreground-primary-rest-color:#1b1b1b;--foreground-secondary-rest-color:#5f5f5f;--history-card-item-background:#ffffff;--history-card-item-content-floating-background:#ffffff;--history-card-item-border-color:rgba(0,0,0,.06);--search-box-background:#ffffff;--system-accent-color:#005fb8;--text-on-accent-color:#ffffff'
+        } else {
+            '--foreground-primary-rest-color:#ffffff;--foreground-secondary-rest-color:#c5c5c5;--history-card-item-background:#2b2b2b;--history-card-item-content-floating-background:#2d2d2d;--history-card-item-border-color:rgba(255,255,255,.08);--search-box-background:#2d2d2d;--system-accent-color:#4cc2ff;--text-on-accent-color:#000000'
+        }
+        $page = @"
+<!doctype html><html><head><meta charset="utf-8">
+<style>$css</style>
+<style id="viewmodel-css-variables">:root{--expanded-view-scale-ratio:1;--debug-text-scale-factor:1;--total-width-pixels:${panelWidth}px;$tokens}</style>
+<style>html{font-size:16px}body{margin:0;font-family:Segoe UI,sans-serif;background:$body;color:var(--foreground-primary-rest-color)}
+#gallery-panel{position:relative;width:${panelWidth}px;height:440px;overflow:hidden;box-sizing:border-box}
+#gallery-tabs{height:40px;display:flex;align-items:center;padding:0 14px;font:18px 'Segoe Fluent Icons','Segoe MDL2 Assets'}
+#gallery-tabs span{margin-right:22px}.expanded-view-content{height:400px;box-sizing:border-box}</style>
+</head><body>
+<div id="navigation-menu-container"></div>
+<div id="gallery-panel" class="suggestion-ui-floating">
+<div id="gallery-tabs" class="expanded-view-navigation"><span>&#xE728;</span><span>&#xE76E;</span><span>&#xED58;</span><span>&#xF0E3;</span></div>
+<div class="expanded-view-content js-scroll-root vertical-scrollable paging-vertical">
+<div class="expanded-view-content-lists"><div>
+<div class="category-header"><div class="category-header-container"><span class="category-header-text">Clipboard</span><div class="category-header-action"><button class="category-header-action-content js-exclude-default-focus js-exclude-up-down-focus" tabindex="0"><div class="category-header-action-content-text">Clear all</div></button></div></div></div>
+<div class="expanded-view-content-lists-item js-tabstop-container"><div class="expanded-view-content-lists-item-font-size-container"><ul class="expanded-view-list clipboard-history-items-list"></ul></div></div></div></div>
+</div></div>
+<script>$knockout</script>
+<script>var scalingAssets=$assetsJson; window.__winvGallery=$settings; window.__winvGallery.width=100;</script>
+<script>$galleryJs</script>
+</body></html>
+"@
+        $fixture = Join-Path $artifacts "gallery-$theme.html"
+        $results = Join-Path $artifacts "gallery-$theme.json"
+        $bitmap = Join-Path $artifacts "gallery-$theme.bmp"
+        [IO.File]::WriteAllText($fixture, $page, $utf8)
+        & $exe $fixture $results $bitmap $panelWidth 440
+        if ($LASTEXITCODE -ne 0) { throw "Gallery render failed for $entry ($LASTEXITCODE). Artifacts: $artifacts" }
+        $report = [IO.File]::ReadAllText($results) | ConvertFrom-Json
+        if ($report.PSObject.Properties['fatal']) { throw "Gallery page failure for ${entry}: $($report.fatal)" }
+        foreach ($pageError in @($report.preview.errors)) { Write-Output "PAGE ERROR ${entry}: $pageError" }
+        if ($env:WINV_GALLERY_DEBUG) { $report.preview.layout | ForEach-Object { Write-Output "  $_" } }
+        $rect = $report.preview.rect
+        $image = [Drawing.Image]::FromFile($bitmap)
+        try {
+            $scale = $image.Width / $panelWidth
+            $crop = New-Object Drawing.Rectangle ([int]($rect.x * $scale)), ([int]($rect.y * $scale)), ([int]($rect.width * $scale)), ([int]($rect.height * $scale))
+            $target = New-Object Drawing.Bitmap $crop.Width, $crop.Height
+            $graphics = [Drawing.Graphics]::FromImage($target)
+            $graphics.DrawImage($image, (New-Object Drawing.Rectangle 0, 0, $crop.Width, $crop.Height), $crop, [Drawing.GraphicsUnit]::Pixel)
+            $graphics.Dispose()
+            $name = $entry -replace '[@:]', '-'
+            $target.Save((Join-Path $GalleryOut "winv-theme-$name.png"), [Drawing.Imaging.ImageFormat]::Png)
+            $target.Dispose()
+        } finally { $image.Dispose() }
+        Write-Output "Rendered $entry"
+    }
+    Write-Output "Gallery: $GalleryOut"
+    exit 0
+}
+
 $testJs = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'scaling.test.js'))
 $previewTestJs = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'preview.test.js'))
 

@@ -49,6 +49,19 @@ int main(int argc, char** argv) {
                   "Theme setting missing from script");
             checks++;
         }
+        // Studio and Shelf take their concept's shape unless the size was set.
+        struct ShapeCase { PCWSTR theme; int width, height, expectedWidth, expectedHeight; };
+        for (auto c : {ShapeCase{L"studio", 100, 100, 180, 100}, {L"shelf", 100, 100, 200, 70},
+                       {L"studio", 120, 100, 120, 100}, {L"shelf", 100, 90, 100, 90},
+                       {L"command", 100, 100, 100, 100}}) {
+            themeSetting = c.theme;
+            settings = {c.width, c.height};
+            LoadSettings();
+            Check(g_panelWidthPercent == c.expectedWidth && g_panelHeightPercent == c.expectedHeight,
+                  "Wrong theme panel shape");
+            checks++;
+        }
+        settings = {};
         for (auto value : {L"native", L"oops'bad", L""}) {
             themeSetting = value;
             LoadSettings();
