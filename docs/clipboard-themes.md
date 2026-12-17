@@ -1,13 +1,20 @@
 # Win+V clipboard themes
 
-**Design proposal.** These four mockups explore how people find and paste a clip. The images are illustrative. Layout support in the Windows XAML flyout still needs testing. See the [mod's embedded readme](../mods/winv-panel-tweaks.wh.cpp) for shipped behavior and settings.
+**Design proposal.** These nine mockups explore how people find and paste a clip. Layouts and visual effects still need testing in the Windows XAML flyout. See the [mod's embedded readme](../mods/winv-panel-tweaks.wh.cpp) for shipped behavior and settings.
+
+Jump to [shared interactions](#what-stays-consistent), [Advanced theme settings](#advanced-theme-settings) or the [suggested rollout](#suggested-rollout).
 
 | Preset | Best for | Main trade-off |
 | --- | --- | --- |
-| Command | Finding text by typing or scanning | Long clips look similar when truncated |
-| Paper | Recognizing a picture, color or snippet at a glance | Fewer items fit on a narrow display |
-| Studio | Checking similar clips before pasting | The preview needs extra width |
-| Shelf | Picking a recent clip while keeping work visible above it | Long text wraps quickly |
+| [Command](#command) | Finding text by typing or scanning | Long clips look similar when truncated |
+| [Paper](#paper) | Recognizing a picture, color or snippet at a glance | Fewer items fit on a narrow display |
+| [Studio](#studio) | Checking similar clips before pasting | The preview needs extra width |
+| [Shelf](#shelf) | Picking a recent clip while keeping work visible above it | Long text wraps quickly |
+| [OLED](#oled) | Spotting the active row in a dark room | Monochrome previews lose color cues |
+| [Terminal](#terminal) | Scanning commands and URLs by type | Monospaced text takes more width |
+| [Liquid Glass](#liquid-glass) | Keeping the desktop visible around clips | Busy backgrounds can reduce contrast |
+| [Neo Brutalism](#neo-brutalism) | Recognizing clip types by bold shapes and colors | Heavy borders leave less room for text |
+| [Compact](#compact) | Picking from nine numbered rows | Short previews can hide differences |
 
 ## Command
 
@@ -33,6 +40,36 @@ Place one horizontal row of cards near the bottom of the screen. Move left or ri
 
 ![Shelf with a horizontal strip of clips and a compact search field](theme-concepts/shelf.png)
 
+## OLED
+
+Use a pure black list with thin monochrome icons. Invert the selected row so the eye can follow keyboard navigation without an accent color. Keep hex values visible and preserve the original colors when pasting.
+
+![OLED with a white selection bar on a black list](theme-concepts/oled.png)
+
+## Terminal
+
+Align short type labels, monospaced previews and shortcuts in three columns. The prompt filters history. Selecting a command such as `git status` pastes it as text and never executes it.
+
+![Terminal with green type labels and a highlighted image row](theme-concepts/terminal.png)
+
+## Liquid Glass
+
+Keep the strongest reflections around the rim. Frost the area behind each label so the text remains readable over a busy desktop. Give the selected row a distinct outline even when transparency is off.
+
+![Liquid Glass with a frosted panel and blue selection over a colorful desktop](theme-concepts/liquid-glass.png)
+
+## Neo Brutalism
+
+Use the Paper grid with heavy outlines, offset shadows and bold type. Reserve the top right of every tile for its shortcut. An extra inner frame marks the selected tile even when its background matches the accent.
+
+![Neo Brutalism with six brightly colored tiles and black outlines](theme-concepts/neo-brutalism.png)
+
+## Compact
+
+Aim to show all nine quick-paste targets at once. Use a single line per clip, small icons and a fixed shortcut column. If the available height or text scale prevents nine rows from fitting, allow scrolling and keep the focused row visible at the user's chosen text size.
+
+![Compact with nine single-line clips labeled Alt 1 through Alt 9](theme-concepts/compact.png)
+
 ## What stays consistent
 
 - Keep Win+V for all clips and respect the configured pinned shortcut (Win+Alt+V by default). Preserve the user's search and quick-paste settings when switching themes.
@@ -42,16 +79,43 @@ Place one horizontal row of cards near the bottom of the screen. Move left or ri
 
 Possible additions include Ctrl+P to toggle pinning, F2 to rename a pinned label, Ctrl+Enter for plain text, Delete to remove a clip and Space for a larger preview. Test these in list focus first. Typing in search or the label editor should continue to edit text.
 
-## Presets and customization
+## Advanced theme settings
 
-Start with a single preset picker. Keep layout independent of appearance so someone can use the Studio preview with a light palette. Optional controls could cover system or custom accent, density, corner radius and motion (none, fade, slide or spring).
+Selecting a preset should be enough to use it. Keep **Advanced** collapsed until someone wants to change a detail. Offer **Windows default** alongside the presets to restore the native appearance.
 
-Other directions to explore are **OLED** for a black background, **Terminal** for a monospaced list, **Liquid Glass** for translucency, **Neo Brutalism** for bold outlines and **Compact** for nine tightly spaced rows.
+| Control | Choices | What changes |
+| --- | --- | --- |
+| Layout | List, Grid, Shelf, Split | Arrangement and arrow-key navigation |
+| Appearance | System, Light, Dark, OLED | Base colors for text, surfaces and selection |
+| Material | Solid, Acrylic | How much of the desktop shows through |
+| Accent | Preset, Windows, custom hex | Focus outline, active tab and selection |
+| Density | Compact, Normal, Comfortable | Padding and gaps within the user's panel size |
+| Corner radius | Square through rounded | Panel, row and card corners |
+| Animation | None, Fade, Slide, Spring | Transitions that leave input immediately available |
+
+For example, start with **Studio**, set Appearance to **Light**, Density to **Compact** and Accent to **Windows**. The preview stays on the right. Changing Layout to **List** removes the preview while keeping those three choices.
+
+### Preview, save and reset
+
+1. Preview changes using sample clips so the settings screen never exposes clipboard history. **Cancel** discards the draft.
+2. **Apply** saves only the changed values for this preset. Switching to Paper and back should restore the customized Studio view. Search, shortcuts, pinned labels and panel sizing remain independent of presets.
+3. **Reset to preset** clears the active preset's overrides. Switching to **Windows default** keeps saved customizations available for later.
+
+### How settings combine
+
+Start with the preset's typography, icons, borders and control defaults. Apply the user's overrides, then respect Windows accessibility preferences and available space. A temporary fallback should leave the saved choices intact.
+
+- Use system contrast colors in high contrast mode. Keep a visible focus outline if a custom accent blends into the background.
+- Use solid surfaces when transparency is disabled or unavailable. Disable transitions when Windows animations are off.
+- If Split cannot fit, show the list and preserve the selected clip. Restore Split when space returns. If the host cannot support a themed view, restore the native panel.
 
 ## Suggested rollout
 
-1. **Command first.** Test styling the existing list and restoring the native appearance. Check search on and off, keyboard navigation, pinned labels and quick-paste before shipping an opt-in preset.
-2. **Paper and Shelf.** Validate grid and horizontal navigation separately. Check that resizing, scrolling and filtering keep keyboard focus, shortcut numbers and paste targets aligned. Ship each layout independently when it passes.
+1. **Command first, then OLED, Terminal and Compact.** Test styling the existing list and restoring the native appearance. Check search on and off, keyboard navigation, pinned labels and quick-paste. Verify all nine shortcuts with Compact at multiple display scales.
+2. **Paper, Neo Brutalism and Shelf.** Validate grid and horizontal navigation separately. Check that resizing, scrolling and filtering keep keyboard focus, shortcut numbers and paste targets aligned. Ship each layout independently when it passes.
 3. **Studio.** Verify that selection changes can update a preview without modifying the clipboard or exposing masked text. Test narrow screens and missing image metadata before enabling the second pane.
+
+4. **Liquid Glass.** Compare light, dark and busy wallpapers. Verify the opaque fallback with transparency turned off.
+5. **Advanced.** Test the Studio example above across a restart. Check Cancel, Apply and Reset, then confirm that a temporary accessibility or layout fallback preserves saved choices.
 
 For each release, check that switching back to the native view restores normal Win+V behavior and that Win+. still opens emoji. The two shortcuts share a Windows panel.
