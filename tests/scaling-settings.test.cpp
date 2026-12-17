@@ -23,7 +23,10 @@ int TestGetIntSetting(PCWSTR name, ...) {
     if (wcscmp(name, L"scaleContent") == 0) return settings.scaleContent;
     return 0;
 }
-PCWSTR TestGetStringSetting(PCWSTR, ...) { return L""; }
+PCWSTR themeSetting = L"";
+PCWSTR TestGetStringSetting(PCWSTR key, ...) {
+    return wcscmp(key, L"clipboardTheme") == 0 ? themeSetting : L"";
+}
 void TestFreeStringSetting(PCWSTR) {}
 
 #define Wh_GetIntSetting TestGetIntSetting
@@ -39,6 +42,19 @@ int main(int argc, char** argv) {
     if (argc != 2) return 2;
     try {
         int checks = 0;
+        for (auto theme : kThemes) {
+            themeSetting = theme.data();
+            LoadSettings();
+            Check(g_pageConfig.find(L"theme:'" + std::wstring(theme) + L"'") != std::wstring::npos,
+                  "Theme setting missing from script");
+            checks++;
+        }
+        for (auto value : {L"native", L"oops'bad", L""}) {
+            themeSetting = value;
+            LoadSettings();
+            Check(g_pageConfig.find(L"theme:") == std::wstring::npos, "Unexpected theme");
+            checks++;
+        }
         struct LimitCase { int input; int expected; };
         for (auto [input, expected] : {
                  LimitCase{-1, 100}, {0, 100}, {1, 50}, {49, 50}, {50, 50},

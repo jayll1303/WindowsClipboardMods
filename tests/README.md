@@ -264,3 +264,13 @@ not verify the live XAML panel's bridge origin or Windhawk storage permissions,
 inject into TextInputHost, test native panel hooks,
 exercise actual paste/delete operations, or test private browser clipboard
 history. Those behaviors still require live Windhawk testing.
+
+## Clipboard themes
+
+The EdgeHTML suite renders all nine presets with synthetic items. It checks
+grid and shelf navigation, Compact at a controlled scale, masked Studio
+previews, settings keyboard handling, failed writes, retry and cleanup.
+The native storage suite checks preset and account isolation and rejects
+untrusted option strings. For a live check, try Studio at 180% width and
+again at 100%, open a pinned label, change the layout and reopen Win+V.
+Check Windows default restores the original list and Win+. still opens emoji.

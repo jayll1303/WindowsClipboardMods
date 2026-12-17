@@ -1,8 +1,8 @@
 # Win+V clipboard themes
 
-**Design proposal.** These nine mockups explore how people find and paste a clip. Layouts and visual effects still need testing in the Windows XAML flyout. See the [mod's embedded readme](../mods/winv-panel-tweaks.wh.cpp) for shipped behavior and settings.
+**Concept gallery.** These nine images illustrate the design direction. Version 1.5.0 styles the existing Windows clipboard header and history, retaining native tabs, action buttons and number badges. The mockups also show ideas such as site logos, syntax highlighting and custom window frames that the mod does not supply. See the [mod's embedded readme](../mods/winv-panel-tweaks.wh.cpp) for shipped behavior and settings.
 
-Jump to [shared interactions](#what-stays-consistent), [Advanced theme settings](#advanced-theme-settings) or the [suggested rollout](#suggested-rollout).
+Jump to [shared interactions](#what-stays-consistent), [Advanced theme settings](#advanced-theme-settings) or the [release checks](#release-verification).
 
 | Preset | Best for | Main trade-off |
 | --- | --- | --- |
@@ -81,16 +81,20 @@ Possible additions include Ctrl+P to toggle pinning, F2 to rename a pinned label
 
 ## Advanced theme settings
 
-Selecting a preset should be enough to use it. Keep **Advanced** collapsed until someone wants to change a detail. Offer **Windows default** alongside the presets to restore the native appearance.
+In 1.5.0, choose **Clipboard theme** in Windhawk, save the settings and open Win+V. Select the gear to customize that preset. Click a setting to cycle through values or use Tab and Enter. Choose Custom under Accent to cycle each hex digit. Apply saves changes, including a reset. Escape discards the draft.
+
+The gear opens a separate view with sample text. Studio needs 520 CSS pixels of available width and Grid needs 310. Use a wider panel for these layouts. Translucent colors blend with the host surface. Native Acrylic blur remains a design goal.
+
+Choose **Windows default** to restore native styling. The per-preset settings remain available if you switch back.
 
 | Control | Choices | What changes |
 | --- | --- | --- |
 | Layout | List, Grid, Shelf, Split | Arrangement and arrow-key navigation |
 | Appearance | System, Light, Dark, OLED | Base colors for text, surfaces and selection |
-| Material | Solid, Acrylic | How much of the desktop shows through |
+| Material | Solid, Translucent | Opacity of the clipboard surfaces |
 | Accent | Preset, Windows, custom hex | Focus outline, active tab and selection |
 | Density | Compact, Normal, Comfortable | Padding and gaps within the user's panel size |
-| Corner radius | Square through rounded | Panel, row and card corners |
+| Corner radius | Square, Soft, Round | Panel, row and card corners |
 | Animation | None, Fade, Slide, Spring | Transitions that leave input immediately available |
 
 For example, start with **Studio**, set Appearance to **Light**, Density to **Compact** and Accent to **Windows**. The preview stays on the right. Changing Layout to **List** removes the preview while keeping those three choices.
@@ -109,7 +113,7 @@ Start with the preset's typography, icons, borders and control defaults. Apply t
 - Use solid surfaces when transparency is disabled or unavailable. Disable transitions when Windows animations are off.
 - If Split cannot fit, show the list and preserve the selected clip. Restore Split when space returns. If the host cannot support a themed view, restore the native panel.
 
-## Suggested rollout
+## Release verification
 
 1. **Command first, then OLED, Terminal and Compact.** Test styling the existing list and restoring the native appearance. Check search on and off, keyboard navigation, pinned labels and quick-paste. Verify all nine shortcuts with Compact at multiple display scales.
 2. **Paper, Neo Brutalism and Shelf.** Validate grid and horizontal navigation separately. Check that resizing, scrolling and filtering keep keyboard focus, shortcut numbers and paste targets aligned. Ship each layout independently when it passes.
