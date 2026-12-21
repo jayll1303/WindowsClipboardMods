@@ -1251,3 +1251,68 @@ test('only the size provider override changes the scale, and it applies without 
   assert.equal(provider.scalingInfo().expandedViewFactor, 768 / 360);
   assert.equal(provider.scalingInfo().viewWidthFactor, 1.5);
 });
+
+function createScalingProvider() {
+  const calls = [];
+  const Provider = function () {};
+  Provider.initialScalingInfo = { collapsedViewFactor: 1, expandedViewFactor: 1, viewWidthFactor: 1 };
+  Provider.prototype.onContainerViewSizeInfoUpdated = function (info) {
+    calls.push(info);
+    this.scaling = {
+      collapsedViewFactor: 1,
+      expandedViewFactor: (info.totalViewHeight - info.collapsedViewHeight) / 360,
+      viewWidthFactor: info.totalViewWidth / 360,
+    };
+  };
+  Provider.prototype.scalingInfo = function () { return this.scaling; };
+  Provider.prototype.referenceDimensions = function () {
+    return { collapsedViewHeight: 0, expandedViewHeight: 360, totalViewWidth: 360 };
+  };
+  const provider = new Provider();
+  provider.scaling = Provider.initialScalingInfo;
+  return { provider, calls };
+}
+
+const SCALE_CONFIG = (keepScale, maxItems) =>
+  `{hidden:[],keepScale:${keepScale},contentWidth:360,contentHeight:368,maxItems:${maxItems},minItems:1,pinnedView:true,pinnedButton:false,clipboardSearch:false,quickPaste:false}`;
+
+test('re-enabling the override uses the size Windows reported while it was off, not a stale one', () => {
+  const env = createMockEnv([{ text: 'one' }]);
+  env.win.addEventListener = () => {};
+  env.win.removeEventListener = () => {};
+  const { provider } = createScalingProvider();
+  env.rootVm.viewDimensionsProvider = provider;
+
+  env.runScript(SCALE_CONFIG(true, 0));
+  provider.onContainerViewSizeInfoUpdated({ totalViewWidth: 540, totalViewHeight: 768, collapsedViewHeight: 0 });
+  env.runScript(SCALE_CONFIG(false, 0));
+  // While the override is off, Windows reports the default panel size.
+  provider.onContainerViewSizeInfoUpdated({ totalViewWidth: 360, totalViewHeight: 368, collapsedViewHeight: 0 });
+  // Fitting items with scaleContent on, before the next resize.
+  env.runScript(SCALE_CONFIG(false, 8));
+  assert.equal(provider.scalingInfo().expandedViewFactor, 368 / 360, 'scale follows the current 360 width');
+  assert.equal(provider.scalingInfo().viewWidthFactor, 1);
+});
+
+test('a new size provider gets its own size, not the previous provider\'s', () => {
+  const env = createMockEnv([{ text: 'one' }]);
+  const first = createScalingProvider().provider;
+  env.rootVm.viewDimensionsProvider = first;
+  env.runScript(SCALE_CONFIG(true, 0));
+  first.onContainerViewSizeInfoUpdated({ totalViewWidth: 540, totalViewHeight: 768, collapsedViewHeight: 0 });
+
+  // The page was rebuilt with a new provider that already has a 720 x 368 size.
+  const { provider: second, calls } = createScalingProvider();
+  second.onContainerViewSizeInfoUpdated({ totalViewWidth: 720, totalViewHeight: 368, collapsedViewHeight: 0 });
+  calls.length = 0;
+  env.win.addEventListener = () => {};
+  env.win.removeEventListener = () => {};
+  env.rootVm.viewDimensionsProvider = second;
+  // Fitted items with scaleContent on: the scale follows the new 720 width.
+  env.runScript(SCALE_CONFIG(false, 8));
+  assert.equal(calls.length, 1);
+  assert.equal(second.scalingInfo().expandedViewFactor, (368 * 2) / 360, 'width comes from the new provider');
+  assert.equal(second.scalingInfo().viewWidthFactor, 2);
+  assert.equal(Object.prototype.hasOwnProperty.call(first, 'onContainerViewSizeInfoUpdated'), false,
+    'old provider is unwrapped');
+});

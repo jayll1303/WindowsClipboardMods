@@ -570,19 +570,21 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     if (!provider || typeof provider.onContainerViewSizeInfoUpdated !== 'function') return;
     var original = Object.getPrototypeOf(provider).onContainerViewSizeInfoUpdated;
     if (typeof original !== 'function') return;
-    if (!config.keepScale && !config.maxItems) {
-      if (S.provider) {
-        delete S.provider.onContainerViewSizeInfoUpdated;
-        // Give the page Windows' own scale now, not at the next resize.
-        if (S.sizeInfo) original.call(S.provider, S.sizeInfo);
-        S.provider = null;
-      }
-      return;
+    if (S.provider && (S.provider !== provider || (!config.keepScale && !config.maxItems))) {
+      var previous = S.provider;
+      delete previous.onContainerViewSizeInfoUpdated;
+      // Give the page Windows' own scale now, not at the next resize.
+      if (S.sizeInfo) Object.getPrototypeOf(previous).onContainerViewSizeInfoUpdated.call(previous, S.sizeInfo);
+      // Unwrapped, the page gets sizes the mod does not see, so the cached
+      // size would go stale. A new wrapper rebuilds it from the provider.
+      S.provider = null;
+      S.sizeInfo = null;
     }
+    if (!config.keepScale && !config.maxItems) return;
     if (S.provider !== provider) {
       // The page may have received its size before this script ran. Rebuild
       // that size from Windows' scale so the first open is already correct.
-      if (!S.sizeInfo) S.sizeInfo = nativeSizeInfo(provider);
+      S.sizeInfo = nativeSizeInfo(provider);
       provider.onContainerViewSizeInfoUpdated = wrapSizeInfo(original);
       S.provider = provider;
     }
