@@ -43,15 +43,20 @@ A manual check on real Win+V is still needed for where Windows places a centered
 
 ## 1.6.1 and 1.6.2: Win+V with Center
 
-The owner first reported that Center did nothing on their desktop with 1.6.0, then that Win+V showed no panel at all with Center turned on while TextInputHost was running. Their log showed the setting change and the panel's WebView being found, and no line about the position or size hooks, because 1.6.0 logged none. There is no log yet from their machine about which position types Windows offers.
+What the owner observed on their desktop, in two separate reports:
+
+- With 1.6.0, Center had no effect. The desktop log they attached shows `LoadSettings` reporting `centered 1` after the setting changed while TextInputHost was running, and `TrackPanelWebView` finding the panel's WebView. 1.6.0 logged nothing from the position or size hooks, so this log does not show that those hooks ran on the desktop, and a hook failure there is not ruled out.
+- Later they said directly that pressing Win+V now shows nothing at all.
+
+There is no log yet from their machine about whether the position hooks ran or which position types Windows offers.
 
 What disassembly of the installed InputApp.dll and TextInput.dll (TextInput PDB 9D65158C96A4438F97AC4F4BE30D902F, age 1) shows:
 
-- The hooks are not the problem. `ExpressiveSuggestionUIPage::TryShow` calls `ResetControlSize` every time the panel opens, at any width. The hooks are registered at start whatever the setting, and the three InputApp.dll symbol names match the installed PDB.
+- The call path the hooks rely on is there in these DLLs. `ExpressiveSuggestionUIPage::TryShow` calls `ResetControlSize` every time the panel opens, at any width. The hooks are registered at start whatever the setting, and the three InputApp.dll symbol names match the installed PDB. This shows the hooks can attach and run on these DLLs, not that they did on the owner's desktop.
 - `ShellViewPositionAndSizeManager::GetPlacement` checks that the available sizes have the sent position type. When they don't, it returns before setting the size and placement, so the panel can't be shown. When they do, it caps the requested width and height by the second of the two sizes in the entry (`[rax+8]` at GetPlacement+0x20C). `ResetControlSize` also uses the second size.
 - The available sizes come from the shell. When it sends none, `TryPopulatePositionAndSizeOptions` uses FollowingCaret (11), AboveCaretImmovable (13), RightBottomFloating (8) and CenterBottomDocked (2), without CenterScreen (10).
 
-So the way 1.6.0 can lose the panel is proven: it sent CenterScreen without checking that Windows offers it. That the owner's machine lacks a CenterScreen size is a hypothesis until their log shows it.
+So the way 1.6.0 can lose the panel is proven by disassembly and by the test harness that stands in for it: it sent CenterScreen without checking that Windows offers it, and the shell drops the placement when the key is missing. That the owner's machine lacks a CenterScreen size, and that this is why their panel didn't show, is a hypothesis until the 1.6.2 log shows it.
 
 1.6.1 sent CenterScreen only when the sizes `ResetControlSize` reads have it, checked through the map's `HasKey` and `Lookup` during that same call, but it checked only the first size. 1.6.2 requires both sizes to be finite and positive; otherwise the panel keeps the caret placement. The log shows which optional hooks were found and each change of placement decision once: `requested center`, or the reason center wasn't requested (HasKey symbol missing, no size lookup in ResetControlSize, no CenterScreen size, HasKey or Lookup failing with its HRESULT, or unusable sizes with both values). Windows still decides where the panel goes, so the log says what was requested.
 
