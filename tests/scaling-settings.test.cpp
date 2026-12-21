@@ -117,13 +117,15 @@ int g_sentInfo[0xAC / sizeof(int)];
 
 // GetPlacement in TextInput.dll drops the whole placement when it has no size
 // for the sent position type, so the panel doesn't open. Otherwise it caps
-// each requested dimension by the second size it looks up for that type.
+// each requested dimension by the second size it looks up for that type. Both
+// go through the map's HasKey and Lookup, which the mod hooks.
 float Cap(float requested, float limit) {
     return requested <= 0 || requested > limit ? limit : requested;
 }
 void Place(AvailableSizes& sizes, int const* info) {
     bool found = false;
-    TestHasKey(&sizes, info[0], &found);
+    // Without the HasKey symbol the mod installs no HasKey hook.
+    (AvailableSizeHasKey_Original ? AvailableSizeHasKey_Hook : TestHasKey)(&sizes, info[0], &found);
     if (!found) {
         g_placement = {false, info[0], 0, 0};
         return;
@@ -232,8 +234,9 @@ int main(int argc, char** argv) {
         settings = {};
 
         // The panel always opens at a size inside the work area. It is centered
-        // only when Windows offers a CenterScreen size, otherwise it keeps the
-        // caret placement. A wider panel keeps its width whether the shell
+        // with Windows' CenterScreen size, or with the FollowingCaret size when
+        // Windows offers none, and keeps the caret placement when the
+        // CenterScreen size is unusable. A wider panel keeps its width whether the shell
         // places it at once or when it is next shown, and the limit of other
         // position types stays as Windows set it.
         auto withCenterSizes = [](SizePair center) {
@@ -258,7 +261,7 @@ int main(int argc, char** argv) {
                         LoadSettings();
                         g_placeNow = placeNow;
                         OpenPanel(sizes);
-                        bool centered = center && offered == &withCenter;
+                        bool centered = center && offered != &zeroCenter;
                         Check(g_placement.shown, "The shell dropped the panel's placement");
                         Check(IsShownInWorkArea(workArea),
                               "The panel was placed outside the work area");
@@ -345,11 +348,40 @@ int main(int argc, char** argv) {
 
             AvailableSizes fallback = kFallbackSizes;
             OpenPanel(fallback);
-            Check(t_centerScreen.check == CenterScreenCheck::NoKey &&
-                      CenterNotRequestedReason(t_centerScreen).find(L"no CenterScreen size") !=
-                          std::wstring::npos,
-                  "Wrong reason for a missing CenterScreen size");
+            Check(g_placement.shown && g_placement.type == kCenterScreenPositionType &&
+                      t_centerScreen.check == CenterScreenCheck::Borrowed &&
+                      g_placement.width == kWindowsLimit,
+                  "Center was not requested with the FollowingCaret size");
             checks++;
+
+            // Without CenterScreen and FollowingCaret sizes, the caret
+            // placement is kept and the log says why.
+            AvailableSizes noCaret = kFallbackSizes;
+            noCaret.erase(kFollowingCaretPositionType);
+            g_placeNow = false;
+            OpenPanel(noCaret);
+            g_placeNow = true;
+            Check(g_sentInfo[0] == kFollowingCaretPositionType &&
+                      t_centerScreen.check == CenterScreenCheck::NoKey &&
+                      CenterNotRequestedReason(t_centerScreen)
+                              .find(L"neither a CenterScreen nor a FollowingCaret size") !=
+                          std::wstring::npos,
+                  "Wrong reason for missing CenterScreen and FollowingCaret sizes");
+            checks++;
+
+            // The borrowed entry answers only for the panel while it is sent
+            // CenterScreen: after the default placement, CenterScreen is
+            // missing again.
+            settings = {};
+            LoadSettings();
+            OpenPanel(fallback);
+            bool found = true;
+            AvailableSizeHasKey_Hook(&fallback, kCenterScreenPositionType, &found);
+            Check(!found && g_placement.type == kFollowingCaretPositionType,
+                  "CenterScreen stayed borrowed after centering was turned off");
+            checks++;
+            settings.position = L"center";
+            LoadSettings();
 
             AvailableSizeHasKey_t hasKey = nullptr;
             AvailableSizeLookup_Original = TestLookup;
@@ -391,8 +423,7 @@ int main(int argc, char** argv) {
             LoadSettings();
             OpenPanel(sizes);
             Check(g_placement.shown, "The shell dropped the panel's placement after centering");
-            Check(g_placement.type == (offered == &withCenter ? kCenterScreenPositionType
-                                                              : kFollowingCaretPositionType),
+            Check(g_placement.type == kCenterScreenPositionType,
                   "Centering turned on while running was not applied");
             Check(g_placement.width == kWindowsLimit, "The Windows size changed");
             checks++;

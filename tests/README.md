@@ -216,7 +216,7 @@ the native operation on the original history item.
 
 ## Coverage
 
-- 142 native settings cases include the production C++ source with in-memory
+- 144 native settings cases include the production C++ source with in-memory
   settings. They check input limits/defaults, visible item and text line
   limits, `scaleContent` to `keepScale` mapping (panel width or fitted items),
   independence of panel width and item size, the tab row flag, and the panel

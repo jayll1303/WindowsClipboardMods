@@ -2,7 +2,7 @@
 // @id              winv-panel-tweaks
 // @name            Win+V Panel Tweaks
 // @description     Resize the Win+V panel, scale clipboard items, search clipboard history, quick-paste with Alt+1-9, label pinned previews, show pinned items, and optionally include browser copies excluded from local history
-// @version         1.6.2
+// @version         1.6.3
 // @author          jayll1303
 // @github          https://github.com/jayll1303
 // @license         MIT
@@ -49,8 +49,9 @@ rows does not enlarge the content. Panel height (%) is no longer used; set
 "Panel position" set to "Center of the screen" asks Windows to open the panel
 in the middle of the screen, like a command palette, instead of next to the
 text cursor. Windows places it and keeps it inside the usable screen area. The
-default keeps the Windows position. Windows centers the panel only where it
-offers a centered size for it; otherwise the panel opens at the Windows
+default keeps the Windows position. Windows usually offers the panel no size
+for the centered position, so the mod gives it the size of the position next to
+the text cursor. If that size is missing too, the panel opens at the Windows
 position, and the mod log says why.
 
 ## Clipboard item size
@@ -2763,7 +2764,9 @@ std::atomic<int> g_placedPositionType = kUnknownPositionType;
 // What the available sizes ResetControlSize reads say about CenterScreen. When
 // the shell is sent a position type it has no size for, it drops the whole
 // placement and the panel doesn't open, so CenterScreen is requested only when
-// it has a usable size.
+// it has a usable size. Windows' own sizes usually have no CenterScreen entry;
+// then FollowingCaret's size is used for it (Borrowed), and the HasKey and
+// Lookup hooks answer for CenterScreen with that entry.
 enum class CenterScreenCheck {
     NotRun,
     NoHasKeySymbol,
@@ -2772,6 +2775,7 @@ enum class CenterScreenCheck {
     LookupFailed,
     InvalidSize,
     Usable,
+    Borrowed,
 };
 struct CenterScreenSize {
     CenterScreenCheck check = CenterScreenCheck::NotRun;
@@ -2781,6 +2785,9 @@ struct CenterScreenSize {
 thread_local CenterScreenSize t_centerScreen;
 thread_local bool t_inResetControlSize = false;
 thread_local bool t_inTrySetPositionAndSize = false;
+// True while the panel is sent CenterScreen with FollowingCaret's size, so the
+// shell's own HasKey and Lookup of CenterScreen get that entry.
+std::atomic<bool> g_centerSizeBorrowed = false;
 
 // The usable area of the monitor the panel opens on, in DIPs.
 wf::Size GetWorkAreaSize() {
@@ -2862,7 +2869,8 @@ std::wstring CenterNotRequestedReason(CenterScreenSize const& center) {
                          static_cast<unsigned>(center.hr));
             return text;
         case CenterScreenCheck::NoKey:
-            return L"center not requested: Windows offers no CenterScreen size";
+            return L"center not requested: Windows offers neither a CenterScreen nor a "
+                   L"FollowingCaret size";
         case CenterScreenCheck::LookupFailed:
             _snwprintf_s(text, _TRUNCATE, L"center not requested: Lookup(CenterScreen) failed with %08X",
                          static_cast<unsigned>(center.hr));
@@ -2874,6 +2882,7 @@ std::wstring CenterNotRequestedReason(CenterScreenSize const& center) {
                          center.sizes[1].Height);
             return text;
         case CenterScreenCheck::Usable:
+        case CenterScreenCheck::Borrowed:
             break;
     }
     return L"";
@@ -2883,8 +2892,9 @@ std::wstring CenterNotRequestedReason(CenterScreenSize const& center) {
 // call, starting with the position type, then the requested sizes) to the
 // shell. Windows places the panel; only the requested placement changes, and
 // only when it is the default caret placement, so other requested positions
-// stay as they are. CenterScreen is sent only when Windows offers a size for
-// it; otherwise the caret placement is kept so the panel still opens.
+// stay as they are. CenterScreen is sent only when it has a usable size, its
+// own or FollowingCaret's; otherwise the caret placement is kept so the panel
+// still opens.
 //
 // The shell keeps the info and caps its size by the available size it looks
 // up for the info's position type, now or when the panel is next shown. The
@@ -2899,12 +2909,17 @@ void WINAPI TrySetPositionAndSize_Hook(void* pThis, int* info) {
             reason = L"Windows default";
         } else if (requested != kFollowingCaretPositionType) {
             reason = L"center not requested: Windows asked for another position";
-        } else if (t_centerScreen.check != CenterScreenCheck::Usable) {
-            reason = CenterNotRequestedReason(t_centerScreen);
-        } else {
+        } else if (t_centerScreen.check == CenterScreenCheck::Usable) {
             *info = kCenterScreenPositionType;
             reason = L"requested center";
+        } else if (t_centerScreen.check == CenterScreenCheck::Borrowed) {
+            *info = kCenterScreenPositionType;
+            reason = L"requested center with the FollowingCaret size";
+        } else {
+            reason = CenterNotRequestedReason(t_centerScreen);
         }
+        g_centerSizeBorrowed = *info == kCenterScreenPositionType &&
+                               t_centerScreen.check == CenterScreenCheck::Borrowed;
         g_placedPositionType = *info;
         auto* sizes = reinterpret_cast<float*>(info + 1);
         LogPlacement(requested, *info, reason, sizes[0], sizes[1]);
@@ -2972,6 +2987,7 @@ bool IsUsableSize(wf::Size size) {
 
 // GetPlacement and ResetControlSize cap the panel by the second size. Both
 // sizes must be finite and positive, so neither can make the panel empty.
+// Without a CenterScreen entry, FollowingCaret's entry is checked instead.
 CenterScreenSize CheckCenterScreen(void* sizes) {
     CenterScreenSize center;
     if (!AvailableSizeHasKey_Original) {
@@ -2984,28 +3000,65 @@ CenterScreenSize CheckCenterScreen(void* sizes) {
         center.check = CenterScreenCheck::HasKeyFailed;
         return center;
     }
+    int key = kCenterScreenPositionType;
     if (!found) {
-        center.check = CenterScreenCheck::NoKey;
-        return center;
+        key = kFollowingCaretPositionType;
+        if (FAILED(AvailableSizeHasKey_Original(sizes, key, &found)) || !found) {
+            center.check = CenterScreenCheck::NoKey;
+            return center;
+        }
     }
     AvailableSize available{};
-    center.hr = AvailableSizeLookup_Original(sizes, kCenterScreenPositionType, &available);
+    center.hr = AvailableSizeLookup_Original(sizes, key, &available);
     if (FAILED(center.hr)) {
         center.check = CenterScreenCheck::LookupFailed;
         return center;
     }
     center.sizes[0] = available.size[0];
     center.sizes[1] = available.size[1];
-    center.check = IsUsableSize(available.size[0]) && IsUsableSize(available.size[1])
-                       ? CenterScreenCheck::Usable
-                       : CenterScreenCheck::InvalidSize;
+    if (!IsUsableSize(available.size[0]) || !IsUsableSize(available.size[1])) {
+        center.check = CenterScreenCheck::InvalidSize;
+    } else {
+        center.check = key == kCenterScreenPositionType ? CenterScreenCheck::Usable
+                                                        : CenterScreenCheck::Borrowed;
+    }
     return center;
+}
+
+// Logs once that the shell asked for the borrowed CenterScreen entry, so the
+// log shows the shell's placement went through these hooks.
+void LogBorrowedAnswer(PCWSTR call) {
+    static std::atomic<bool> hasKeyLogged, lookupLogged;
+    auto& logged = call[0] == L'H' ? hasKeyLogged : lookupLogged;
+    if (!logged.exchange(true)) {
+        Wh_Log(L"%s(CenterScreen) answered with the FollowingCaret size", call);
+    }
+}
+
+// True when a CenterScreen lookup should get FollowingCaret's entry: the panel
+// was sent CenterScreen with that size, and the map has no entry of its own.
+bool BorrowsCenterSize(int key) {
+    return key == kCenterScreenPositionType && g_centerSizeBorrowed &&
+           g_placedPositionType == kCenterScreenPositionType;
+}
+
+HRESULT WINAPI AvailableSizeHasKey_Hook(void* pThis, int key, bool* found) {
+    HRESULT hr = AvailableSizeHasKey_Original(pThis, key, found);
+    if (SUCCEEDED(hr) && found && !*found && BorrowsCenterSize(key)) {
+        hr = AvailableSizeHasKey_Original(pThis, kFollowingCaretPositionType, found);
+        if (SUCCEEDED(hr) && *found) LogBorrowedAnswer(L"HasKey");
+    }
+    return hr;
 }
 
 HRESULT WINAPI AvailableSizeLookup_Hook(void* pThis,
                                         int key,
                                         AvailableSize* result) {
     HRESULT hr = AvailableSizeLookup_Original(pThis, key, result);
+    if (FAILED(hr) && BorrowsCenterSize(key)) {
+        hr = AvailableSizeLookup_Original(pThis, kFollowingCaretPositionType, result);
+        if (SUCCEEDED(hr)) LogBorrowedAnswer(L"Lookup");
+    }
     if (t_inResetControlSize && !t_inTrySetPositionAndSize) {
         g_panelPositionType = key;
         // The same sizes are sent to the shell right after, so check here
@@ -3044,7 +3097,7 @@ bool HookTextInput(HMODULE module) {
         {
             {LR"(?__abi_Windows_Foundation_Collections_?$IMapView@W4TextInputViewPositionType@Common@TextInput@Experiences@ComposableShell@WindowsInternal@@VTextInputViewAvailableSize@23456@____abi_HasKey@?Q?$IMapView@W4TextInputViewPositionType@Common@TextInput@Experiences@ComposableShell@WindowsInternal@@VTextInputViewAvailableSize@23456@@Collections@Foundation@Windows@@?$MapView@W4TextInputViewPositionType@Common@TextInput@Experiences@ComposableShell@WindowsInternal@@VTextInputViewAvailableSize@23456@U?$less@W4TextInputViewPositionType@Common@TextInput@Experiences@ComposableShell@WindowsInternal@@@std@@$00$00@2Platform@@UE$AAAJW4TextInputViewPositionType@Common@TextInput@Experiences@ComposableShell@WindowsInternal@@PEA_N@Z)"},
             &AvailableSizeHasKey_Original,
-            nullptr,
+            AvailableSizeHasKey_Hook,
             // Optional: without it the panel is never centered.
             true,
         },

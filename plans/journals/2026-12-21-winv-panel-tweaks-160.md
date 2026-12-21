@@ -37,7 +37,7 @@ The change extends three test layers:
 - `tests/winv-panel-script.test.mjs` adds cases for hiding and restoring the tab row (live settings change and disable), Win+. on Emoji, search, the pinned view and Alt+1 with the row hidden, and the scale override applied without a new size.
 - `tests/scaling.test.js` adds cases for the normal scale on the first open when the page got its size first, scaling changes without a resize, and the tab row removed without a gap using real Windows CSS.
 - `tests/scaling-settings.test.cpp` adds cases for the panel position type sent to Windows (center, default, unknown values, outside ResetControlSize, other requested types) and the `hideTabRow` flag.
-- `tests/README.md` now reports 142 native settings cases (after 1.6.2) and fourteen additional render tests.
+- `tests/README.md` now reports 144 native settings cases (after 1.6.3) and fourteen additional render tests.
 
 A manual check on real Win+V is still needed for where Windows places a centered panel (multi-monitor, mixed DPI, taskbar) and for keyboard navigation with the row hidden.
 
@@ -63,3 +63,11 @@ So the way 1.6.0 can lose the panel is proven by disassembly and by the test har
 If the log shows no CenterScreen size, centering needs another approach, such as offering CenterScreen with FollowingCaret's size or moving the window after the shell places it. Both depend on behavior only a real desktop can show.
 
 `tests/scaling-settings.test.cpp` stands in for `ResetControlSize` and the shell's placement with entries holding two sizes. Against 1.6.0 the cases fail with "Wrong panel position type sent to Windows" and "The shell dropped the panel's placement"; against 1.6.1 with "CenterScreen was requested with an unusable size".
+
+## 1.6.3: center with the FollowingCaret size
+
+The owner tested 1.6.2 with Center selected, and Win+V still opened next to the cursor. That is the 1.6.2 fallback: Windows' own sizes for the panel (`TryPopulatePositionAndSizeOptions`) have no CenterScreen entry, so 1.6.2 never requested center. The setting was saved as `center`, with logging enabled. Only the mod's log on that desktop can confirm the reason line, because Windhawk's DbgViewMini held the debug output buffer when it was checked.
+
+1.6.3 takes the first approach listed above. When the sizes have no CenterScreen entry but have a usable FollowingCaret entry, the panel is sent CenterScreen anyway, and the map's `HasKey` and `Lookup`, now both hooked, answer CenterScreen with the FollowingCaret entry. They do this only while the panel's last placement was a borrowed center, so other views and the default placement see the map as Windows built it. The log says `requested center with the FollowingCaret size`, and the first time the shell asks `HasKey` or `Lookup` for CenterScreen it logs that the answer came from FollowingCaret. If neither entry is present, the caret placement is kept.
+
+Disassembly of the installed TextInput.dll (PDB 9D65158C96A4438F97AC4F4BE30D902F, age 1) shows the shell's check goes through the hooked functions. `GetPlacement` (RVA 0xDA778) calls `IMapView::HasKey` (0x16284) at 0xDA965 and returns without placing when it is false; that wrapper calls `__abi_HasKey` (0x162F0), the function the mod hooks. When the key is found, it calls `IMapView::Lookup` (0x18058) at 0xDA97F, which calls `__abi_Lookup` (0x180D0), and takes the cap from the second size at 0xDA984. What only a real desktop can show is where Windows puts a CenterScreen panel and that it opens. If Win+V doesn't open with Center in 1.6.3, the log should show whether `HasKey(CenterScreen) answered with the FollowingCaret size` appeared.
