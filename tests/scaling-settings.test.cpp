@@ -58,6 +58,46 @@ int SendPositionType(int type, bool inResetControlSize) {
     return g_sentPositionType;
 }
 
+// Windows' own limit for every position type.
+constexpr float kWindowsLimit = 100;
+HRESULT WINAPI TestAvailableSizeLookup(void*, int, AvailableSize* result) {
+    for (auto& size : result->size) size = {kWindowsLimit, kWindowsLimit};
+    return S_OK;
+}
+
+float LookUpWidth(int key) {
+    AvailableSize result{};
+    AvailableSizeLookup_Hook(nullptr, key, &result);
+    return result.size[0].Width;
+}
+
+// The shell caps the size it was sent by the limit for the sent position
+// type. It does so in TrySetPositionAndSize when the panel is shown, or later
+// in TryShow when it is not.
+bool g_placeNow = true;
+float g_placedWidth = 0;
+void WINAPI TestPlace(void*, int* info) {
+    if (g_placeNow) g_placedWidth = LookUpWidth(*info);
+}
+
+// ResetControlSize looks up the limit for its own position type, then sends
+// the size and position to the shell.
+void ResetSizeAndPosition(float requestedWidth) {
+    AvailableSizeLookup_Original = TestAvailableSizeLookup;
+    TrySetPositionAndSize_Original = TestPlace;
+    g_requestedWidth = requestedWidth;
+    g_requestedHeight = requestedWidth;
+    t_inResetControlSize = true;
+    LookUpWidth(kFollowingCaretPositionType);
+    int info[0xAC / sizeof(int)] = {kFollowingCaretPositionType};
+    TrySetPositionAndSize_Hook(nullptr, info);
+    if (!g_placeNow) {
+        t_inResetControlSize = false;
+        g_placedWidth = LookUpWidth(info[0]);
+    }
+    t_inResetControlSize = false;
+}
+
 int main(int argc, char** argv) {
     if (argc != 2) return 2;
     try {
@@ -116,6 +156,31 @@ int main(int argc, char** argv) {
                   "Wrong panel position type sent to Windows");
             checks++;
         }
+        settings = {};
+
+        // A wider panel keeps its width when it is centered, whether the shell
+        // places it at once or when it is next shown. Other position types
+        // keep Windows' limit.
+        float wider = std::min(kWindowsLimit * 2, GetWorkAreaSize().Width);
+        Check(wider > kWindowsLimit, "The work area is too small for the limit test");
+        for (bool center : {false, true}) {
+            for (bool placeNow : {true, false}) {
+                settings = {};
+                if (center) settings.position = L"center";
+                LoadSettings();
+                g_placeNow = placeNow;
+                ResetSizeAndPosition(kWindowsLimit * 2);
+                Check(g_placedWidth == wider, "The shell capped the wider panel");
+                Check(LookUpWidth(kFollowingCaretPositionType) == wider,
+                      "The panel's own limit was not raised");
+                Check(LookUpWidth(center ? 0 : kCenterScreenPositionType) == kWindowsLimit,
+                      "The limit of another position type was raised");
+                checks++;
+            }
+        }
+        g_placeNow = true;
+        g_requestedWidth = 0;
+        g_requestedHeight = 0;
         settings = {};
 
         // The tab row is hidden only when every tab but Clipboard is hidden.

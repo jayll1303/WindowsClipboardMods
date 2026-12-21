@@ -2754,7 +2754,11 @@ std::atomic<float> g_requestedHeight = 0;
 // such as the touch keyboard, stay as they are.
 constexpr int kUnknownPositionType = -1;
 std::atomic<int> g_panelPositionType = kUnknownPositionType;
+// The position type ResetControlSize sends to the shell. It differs from the
+// one above when the panel is centered.
+std::atomic<int> g_placedPositionType = kUnknownPositionType;
 thread_local bool t_inResetControlSize = false;
+thread_local bool t_inTrySetPositionAndSize = false;
 
 // The usable area of the monitor the panel opens on, in DIPs.
 wf::Size GetWorkAreaSize() {
@@ -2812,14 +2816,22 @@ constexpr int kFollowingCaretPositionType = 11;
 // call, starting with the position type) to the shell. Windows places the
 // panel; only the requested placement changes, and only when it is the
 // default caret placement, so other requested positions stay as they are.
+//
+// The shell keeps the info and caps its size by the available size it looks
+// up for the info's position type, now or when the panel is next shown. The
+// sent type is recorded so that lookup gets the same larger limit.
 using TrySetPositionAndSize_t = void(WINAPI*)(void* pThis, int* info);
 TrySetPositionAndSize_t TrySetPositionAndSize_Original;
 void WINAPI TrySetPositionAndSize_Hook(void* pThis, int* info) {
-    if (t_inResetControlSize && g_centerPanel && info &&
-        *info == kFollowingCaretPositionType) {
-        *info = kCenterScreenPositionType;
+    if (t_inResetControlSize && info) {
+        if (g_centerPanel && *info == kFollowingCaretPositionType) {
+            *info = kCenterScreenPositionType;
+        }
+        g_placedPositionType = *info;
     }
+    t_inTrySetPositionAndSize = true;
     TrySetPositionAndSize_Original(pThis, info);
+    t_inTrySetPositionAndSize = false;
 }
 
 void ApplyFittedHeight(int height) {
@@ -2871,10 +2883,11 @@ HRESULT WINAPI AvailableSizeLookup_Hook(void* pThis,
                                         int key,
                                         AvailableSize* result) {
     HRESULT hr = AvailableSizeLookup_Original(pThis, key, result);
-    if (t_inResetControlSize) {
+    if (t_inResetControlSize && !t_inTrySetPositionAndSize) {
         g_panelPositionType = key;
     }
-    if (FAILED(hr) || key != g_panelPositionType || g_requestedWidth <= 0) {
+    if (FAILED(hr) || g_requestedWidth <= 0 ||
+        (key != g_panelPositionType && key != g_placedPositionType)) {
         return hr;
     }
     // The layout of the struct comes from reverse engineering. Both sizes hold

@@ -12,7 +12,9 @@ Release preparation moved the Win+V Panel Tweaks mod from the 1.5.0 source to ve
 
 ## Panel position
 
-The new `panelPosition` setting has two options: `default` (Windows default) and `center` (Center of the screen). With `center`, the mod hooks `IViewPositionAndSizeManager::TrySetPositionAndSize` in InputApp.dll. Inside `ExpressiveSuggestionUIPage::ResetControlSize`, the hook changes the requested `TextInputViewPositionType` from FollowingCaret (11) to CenterScreen (10), so Windows itself places the panel; other requested types are left alone. The hook is optional: if the symbol is missing, the panel keeps the Windows position. With `default` nothing changes.
+The new `panelPosition` setting has two options: `default` (Windows default) and `center` (Center of the screen). The mod always hooks `IViewPositionAndSizeManager::TrySetPositionAndSize` in InputApp.dll, whatever the setting. The hook changes the requested `TextInputViewPositionType` from FollowingCaret (11) to CenterScreen (10) only inside `ExpressiveSuggestionUIPage::ResetControlSize` and only when `panelPosition` is `center`, so Windows itself places the panel; other requested types are left alone. The hook is optional: if the symbol is missing, the panel keeps the Windows position. With `default` nothing changes.
+
+The shell (`ShellViewPositionAndSizeManager` in TextInput.dll) keeps the sent info and caps its width and height by the available size it looks up for the info's position type. It does this in `TrySetPositionAndSize` when the panel is shown, or later in `TryShow` when it is not. The mod used to raise only the limit for the type ResetControlSize looks up (11), so a centered panel wider or taller than Windows' size could be capped by the limit for 10. The hook now records the type it sends, and the limit lookup raises both. Lookups made inside the shell's placement no longer replace the panel's own type.
 
 ## Content scale on the first open
 
