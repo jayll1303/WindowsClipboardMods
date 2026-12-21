@@ -45,6 +45,10 @@ window.runScalingTests = function () {
     var before = JSON.stringify(info);
     provider.onContainerViewSizeInfoUpdated(info);
     assert(JSON.stringify(info) === before, 'native size notification was mutated');
+    return syncCss();
+  }
+  // The page publishes its scale as a CSS variable; do the same here.
+  function syncCss() {
     var factor = provider.scalingInfo().expandedViewFactor;
     document.getElementById('viewmodel-css-variables').textContent =
       ':root{--expanded-view-scale-ratio:' + factor + ';--debug-text-scale-factor:1}';
@@ -252,6 +256,47 @@ window.runScalingTests = function () {
     assert(!document.getElementById('winv-panel-tweaks-item-scale-style'), 'custom scale CSS remained');
     assert(!Object.prototype.hasOwnProperty.call(provider, 'onContainerViewSizeInfoUpdated'),
       'native size handler was not restored');
+  });
+
+  test('the first open already has the normal scale when the page got its size first', function () {
+    reset();
+    apply(TALL, false, 75);
+    var expected = metrics();
+    reset();
+    // Windows reported the tall, wide panel before the script was injected.
+    notify(150, 200, 0);
+    script(config(TALL, false, 75));
+    near(syncCss(), 368 / provider.referenceDimensions().expandedViewHeight, 'first-open scale');
+    scaled(metrics(), expected, 1);
+  });
+
+  test('changing scaling settings applies at once without a new panel size', function () {
+    reset();
+    apply(TALL, false, 75);
+    script(config(TALL, true, 75));
+    near(syncCss(), 368 * 1.5 / provider.referenceDimensions().expandedViewHeight, 'scale follows width');
+    script(config(DEFAULT, false, 75));
+    near(syncCss(), (800 - 32) / provider.referenceDimensions().expandedViewHeight, 'Windows scale restored');
+  });
+
+  test('with only Clipboard left the tab row is removed without leaving a gap', function () {
+    reset();
+    var row = document.getElementById('navigation-row');
+    var panel = document.getElementById('panel');
+    var base = config(DEFAULT, false, 100);
+    script(base);
+    var top = panel.getBoundingClientRect().top;
+    var rowHeight = row.getBoundingClientRect().height;
+    assert(rowHeight > 0, 'fixture row has no height');
+    var only = JSON.parse(JSON.stringify(base));
+    only.hidden = ['recent', 'emoji', 'gif', 'kaomoji', 'symbol'];
+    only.hideTabRow = true;
+    script(only);
+    assert(row.hidden && row.getBoundingClientRect().height === 0, 'row still occupies space');
+    near(panel.getBoundingClientRect().top, top - rowHeight, 'content did not move up');
+    script(base);
+    assert(!row.hidden, 'row not restored by a live settings change');
+    near(panel.getBoundingClientRect().top, top, 'content did not move back');
   });
 
   reset();

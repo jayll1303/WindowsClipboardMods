@@ -163,7 +163,7 @@ $html = @"
 #header{font-size:14px}#emoji{margin-top:16px}</style>
 </head><body>
 <h2 id="summary">Win+V scaling tests</h2>
-<div id="navigation-menu-container"></div>
+<div id="navigation-row" class="expanded-view-navigation"><div id="navigation-menu-container"></div><div style="height:40px">Tabs</div></div>
 <div id="panel" class="suggestion-ui-floating">
 <div id="header" class="category-header-text"><span id="header-sample">Clipboard</span> (synthetic test data)</div>
 <ul class="expanded-view-list clipboard-history-items-list">

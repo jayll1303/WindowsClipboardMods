@@ -31,7 +31,12 @@ settings changes, cleanup, native delegation, and preview editing in a
 minimal mock DOM. The default-settings case reads the mod's declared
 defaults and checks that Win+V leaves focus and Down to the native list
 while quick-paste stays available. Separate cases cover search autofocus
-when enabled, focus after unpinning, and multi-digit Alt codes.
+when enabled, focus after unpinning, and multi-digit Alt codes. Tab row
+cases hide the row (with the `hidden` attribute the page's keyboard handler
+checks) only while Clipboard is the sole tab and the current view, show it
+when Win+. selects Emoji, restore it on a live settings change and on
+disable, and keep search, the pinned view and Alt+1 working. A size-provider
+case checks that the scale override applies without waiting for a new size.
 The tests use synthetic items and events. They run
 without starting EdgeHTML or accessing Windhawk or the live clipboard.
 
@@ -211,18 +216,22 @@ the native operation on the original history item.
 
 ## Coverage
 
-- 76 native settings cases include the production C++ source with in-memory
+- 85 native settings cases include the production C++ source with in-memory
   settings. They check input limits/defaults, visible item and text line
   limits, `scaleContent` to `keepScale` mapping (panel width or fitted items),
-  and independence of panel width and item size. The resulting production
-  configurations feed the browser tests.
+  independence of panel width and item size, the tab row flag, and the panel
+  position type sent to Windows (only "center" turns the default caret
+  placement into the centered one, and only from `ResetControlSize`). The
+  resulting production configurations feed the browser tests.
 - 120 render combinations cover six panels (width, maximum visible items and
   the rendered height), panel scaling on/off, collapsed-view heights of 0 and
   24, and item sizes of 50/75/100/150/200%.
-- Eleven additional render tests check the native baseline, repeat installs,
-  live changes to either setting, fitted heights with scaling on and off,
-  width-only changes, newly rendered rows, resetting to 100%, and disabling
-  the mod.
+- Fourteen additional render tests check the native baseline, repeat
+  installs, live changes to either setting, fitted heights with scaling on and
+  off, width-only changes, newly rendered rows, resetting to 100%, disabling
+  the mod, the normal scale on the first open when the page got its size
+  before the script, scaling changes without a new panel size, and removing
+  the tab row without a gap when only Clipboard is left.
 - 132 defined asynchronous preview scenarios retain the original 19 label,
   persistence, cleanup and failure-handling cases; add 16 native delegation,
   keyboard, composition and teardown cases; cover 45 menu/editor geometry
@@ -265,6 +274,7 @@ before computing that scale.
 These tests exercise production settings/script, native storage logic with fake
 Windhawk values, and real EdgeHTML layout/navigation on synthetic DOM. They do
 not verify the live XAML panel's bridge origin or Windhawk storage permissions,
-inject into TextInputHost, test native panel hooks,
+inject into TextInputHost, test native panel hooks or where Windows actually
+places a centered panel (multi-monitor, mixed DPI, taskbar),
 exercise actual paste/delete operations, or test private browser clipboard
 history. Those behaviors still require live Windhawk testing.

@@ -2,7 +2,7 @@
 // @id              winv-panel-tweaks
 // @name            Win+V Panel Tweaks
 // @description     Resize the Win+V panel, scale clipboard items, search clipboard history, quick-paste with Alt+1-9, label pinned previews, show pinned items, and optionally include browser copies excluded from local history
-// @version         1.5.0
+// @version         1.6.0
 // @author          jayll1303
 // @github          https://github.com/jayll1303
 // @license         MIT
@@ -44,6 +44,13 @@ limits do not change pasted text or image card size.
 rows does not enlarge the content. Panel height (%) is no longer used; set
 "Maximum visible items" to 0 to keep the Windows height.
 
+## Panel position
+
+"Panel position" set to "Center of the screen" asks Windows to open the panel
+in the middle of the screen, like a command palette, instead of next to the
+text cursor. Windows places it and keeps it inside the usable screen area. The
+default keeps the Windows position.
+
 ## Clipboard item size
 
 "Clipboard item size (%)" scales the text, buttons and height of each clipboard
@@ -81,6 +88,11 @@ markers alone.
 The Clipboard tab is always kept. Hiding a tab only removes its button: a
 shortcut that opens a view directly still opens it (e.g. Win+. still opens
 Emoji even when the Emoji tab is hidden).
+
+With all five tabs hidden, the tab row is hidden as well while Clipboard is
+shown, and the list moves up into its space. Win+. still opens Emoji; the row
+then shows the Clipboard tab so you can switch back. Turning a tab back on
+restores the row without reopening the panel.
 
 ## Pinned items
 
@@ -187,6 +199,14 @@ Source and research notes: https://github.com/jayll1303/WindowsClipboardMods
 
 // ==WindhawkModSettings==
 /*
+- panelPosition: default
+  $name: Panel position
+  $description: >-
+    Where Win+V and Win+. open. Windows default places the panel near the text
+    cursor. Center asks Windows to center it on the screen it opens on.
+  $options:
+  - default: Windows default
+  - center: Center of the screen
 - panelWidth: 100
   $name: Panel width (%)
   $description: >-
@@ -230,6 +250,9 @@ Source and research notes: https://github.com/jayll1303/WindowsClipboardMods
   $name: Hide "Kaomoji" tab
 - hideSymbols: false
   $name: Hide "Symbols" tab
+  $description: >-
+    When all five tabs are hidden, the tab row is hidden too while the
+    Clipboard view is shown.
 - pinnedView:
   - button: true
     $name: Pinned button
@@ -318,6 +341,7 @@ constexpr int kMinClipboardItemScalePercent = 50;
 constexpr int kMaxClipboardItemScalePercent = 200;
 
 std::atomic<int> g_panelWidthPercent = 100;
+std::atomic<bool> g_centerPanel;
 std::atomic<bool> g_includePrivateBrowserClipboard;
 
 // Chromium-based browsers use this registered format to say that clipboard
@@ -416,9 +440,17 @@ void LoadSettings() {
     bool keepScale = (widthPercent != 100 || maxItems > 0) &&
                      !Wh_GetIntSetting(L"scaleContent");
     g_panelWidthPercent = widthPercent;
+    {
+        auto position = WindhawkUtils::StringSetting::make(L"panelPosition");
+        g_centerPanel = wcscmp(position.get(), L"center") == 0;
+    }
     std::wstring hidden;
+    // With only Clipboard left, the tab row has nothing to switch to.
+    bool onlyClipboard = true;
     for (auto const& tab : kTabSettings) {
-        if (Wh_GetIntSetting(tab.settingName)) {
+        if (!Wh_GetIntSetting(tab.settingName)) {
+            onlyClipboard = false;
+        } else {
             if (!hidden.empty()) {
                 hidden += L",";
             }
@@ -440,6 +472,7 @@ void LoadSettings() {
         L",maxItems:" + std::to_wstring(maxItems) +
         L",minLines:" + std::to_wstring(minLines) +
         L",maxLines:" + std::to_wstring(maxLines) +
+        L",hideTabRow:" + (onlyClipboard ? L"true" : L"false") +
         L",pinnedView:true," +
         L"pinnedButton:" +
         (Wh_GetIntSetting(L"pinnedView.button") ? L"true" : L"false") +
@@ -460,8 +493,8 @@ void LoadSettings() {
 
     std::lock_guard lock(g_settingsMutex);
     g_pageConfig = config;
-    Wh_Log(L"Panel width %d%%, page config: %s", widthPercent,
-           config.c_str());
+    Wh_Log(L"Panel width %d%%, centered %d, page config: %s", widthPercent,
+           g_centerPanel.load(), config.c_str());
 }
 
 // Installs the page tweaks, or removes them with kRestorePageConfig.
@@ -528,22 +561,52 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     }
     style.textContent = hidden.map(function (h) {
       return '[id^="navigation-menu-item-container-' + h + '"]{display:none!important}';
-    }).join('\n');
+    }).join('\n') + (config.hideTabRow ? '\n.expanded-view-navigation[data-winv-hidden-row]{display:none!important}' : '');
   } else if (style) {
     style.parentNode.removeChild(style);
   }
 
   function hookSizeInfo(provider) {
     if (!provider || typeof provider.onContainerViewSizeInfoUpdated !== 'function') return;
-    if (!config.keepScale && !config.maxItems) {
-      if (S.provider) { delete S.provider.onContainerViewSizeInfoUpdated; S.provider = null; }
-      return;
-    }
-    if (S.provider === provider) return;
     var original = Object.getPrototypeOf(provider).onContainerViewSizeInfoUpdated;
     if (typeof original !== 'function') return;
-    provider.onContainerViewSizeInfoUpdated = function (info) {
-      var c = window.__winvPanelTweaks && window.__winvPanelTweaks.config;
+    if (!config.keepScale && !config.maxItems) {
+      if (S.provider) {
+        delete S.provider.onContainerViewSizeInfoUpdated;
+        // Give the page Windows' own scale now, not at the next resize.
+        if (S.sizeInfo) original.call(S.provider, S.sizeInfo);
+        S.provider = null;
+      }
+      return;
+    }
+    if (S.provider !== provider) {
+      // The page may have received its size before this script ran. Rebuild
+      // that size from Windows' scale so the first open is already correct.
+      if (!S.sizeInfo) S.sizeInfo = nativeSizeInfo(provider);
+      provider.onContainerViewSizeInfoUpdated = wrapSizeInfo(original);
+      S.provider = provider;
+    }
+    if (S.sizeInfo) provider.onContainerViewSizeInfoUpdated(S.sizeInfo);
+  }
+
+  function nativeSizeInfo(provider) {
+    var Provider = Object.getPrototypeOf(provider).constructor;
+    var scaling = typeof provider.scalingInfo === 'function' && provider.scalingInfo();
+    var reference = typeof provider.referenceDimensions === 'function' && provider.referenceDimensions();
+    if (!scaling || !reference || (Provider && scaling === Provider.initialScalingInfo)) return null;
+    var collapsed = (reference.collapsedViewHeight || 0) * (scaling.collapsedViewFactor || 1);
+    return {
+      totalViewWidth: reference.totalViewWidth * scaling.viewWidthFactor,
+      collapsedViewHeight: collapsed,
+      totalViewHeight: collapsed + reference.expandedViewHeight * scaling.expandedViewFactor
+    };
+  }
+
+  function wrapSizeInfo(original) {
+    return function (info) {
+      var s = window.__winvPanelTweaks;
+      if (s && info) s.sizeInfo = info;
+      var c = s && s.config;
       if (c && (c.keepScale || c.maxItems) && info) {
         info = Object.assign({}, info);
         if (c.keepScale && typeof info.totalViewWidth === 'number') info.totalViewWidth = c.contentWidth;
@@ -555,7 +618,6 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       }
       return original.call(this, info);
     };
-    S.provider = provider;
   }
 
   function stopSearchDelegation() {
@@ -2173,6 +2235,30 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       clearPinned();
     }
 
+    // Hide the tab row while Clipboard is the only tab left and it is the
+    // current view. Win+. still selects Emoji, so the row (with Clipboard)
+    // comes back there. The hidden attribute also tells the page's keyboard
+    // handler to skip the row.
+    var row = container.parentNode;
+    while (row && row !== document.body && !(row.classList && row.classList.contains('expanded-view-navigation'))) {
+      row = row.parentNode;
+    }
+    if (row === document.body) row = null;
+    function updateTabRow() {
+      if (!row) return;
+      var hide = !!config.hideTabRow && !(ko.unwrap(nav.navigationMenuItems) || []).some(function (item) {
+        return baseId(ko.unwrap(item.id)) !== 'clipboard' && !!ko.unwrap(item.isSelected);
+      });
+      if (hide === row.hasAttribute('data-winv-hidden-row')) return;
+      if (hide) {
+        row.setAttribute('data-winv-hidden-row', '');
+        row.hidden = true;
+      } else {
+        row.removeAttribute('data-winv-hidden-row');
+        row.hidden = false;
+      }
+    }
+
     var itemSubs = [];
     function apply() {
       itemSubs.forEach(function (s) { s.dispose(); });
@@ -2188,10 +2274,21 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           flag(false);
           delete S.changed[id];
         }
+        if (config.hideTabRow && ko.isObservable(item.isSelected)) {
+          itemSubs.push(item.isSelected.subscribe(updateTabRow));
+        }
       });
+      updateTabRow();
     }
     apply();
-    S.subs.push({ dispose: function () { itemSubs.forEach(function (s) { s.dispose(); }); itemSubs = []; } });
+    S.subs.push({ dispose: function () {
+      itemSubs.forEach(function (s) { s.dispose(); });
+      itemSubs = [];
+      if (row && row.hasAttribute('data-winv-hidden-row')) {
+        row.removeAttribute('data-winv-hidden-row');
+        row.hidden = false;
+      }
+    } });
     if (ko.isObservable(nav.navigationMenuItems)) {
       S.subs.push(nav.navigationMenuItems.subscribe(apply));
     }
@@ -2705,6 +2802,24 @@ void ResizePanel(void* pThis, wf::Size size) {
     t_inResetControlSize = false;
 }
 
+// TextInputViewPositionType values, as named by TextInputCommon.dll.
+constexpr int kCenterScreenPositionType = 10;
+constexpr int kFollowingCaretPositionType = 11;
+
+// ResetControlSize ends by sending a SizePositionInfo (a copy made for this
+// call, starting with the position type) to the shell. Windows places the
+// panel; only the requested placement changes, and only when it is the
+// default caret placement, so other requested positions stay as they are.
+using TrySetPositionAndSize_t = void(WINAPI*)(void* pThis, int* info);
+TrySetPositionAndSize_t TrySetPositionAndSize_Original;
+void WINAPI TrySetPositionAndSize_Hook(void* pThis, int* info) {
+    if (t_inResetControlSize && g_centerPanel && info &&
+        *info == kFollowingCaretPositionType) {
+        *info = kCenterScreenPositionType;
+    }
+    TrySetPositionAndSize_Original(pThis, info);
+}
+
 void ApplyFittedHeight(int height) {
     if (height == g_fittedHeight) return;
     g_fittedHeight = height;
@@ -2812,6 +2927,13 @@ bool HookInputApp(HMODULE module) {
             TryShow_Hook,
             // Optional: without it only the shortcut's pinned view is lost,
             // and resizing keeps working.
+            true,
+        },
+        {
+            {LR"(public: virtual void __cdecl WindowsInternal::ComposableShell::Experiences::TextInput::Common::IViewPositionAndSizeManager::TrySetPositionAndSize(class WindowsInternal::ComposableShell::Experiences::TextInput::Common::SizePositionInfo))"},
+            &TrySetPositionAndSize_Original,
+            TrySetPositionAndSize_Hook,
+            // Optional: without it the panel keeps the Windows position.
             true,
         },
     };

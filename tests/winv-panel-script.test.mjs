@@ -365,15 +365,21 @@ function createMockEnv(itemsSpec) {
   };
 
   // Navigation menu + root VM
+  // Mirrors the page: the tab list sits inside the navigation row.
+  const navRow = doc.createElement('div');
+  navRow.className = 'expanded-view-navigation';
+  doc.body.appendChild(navRow);
   const navContainer = doc.createElement('div');
   navContainer.id = 'navigation-menu-container';
-  doc.body.appendChild(navContainer);
+  navRow.appendChild(navContainer);
 
   const navItems = [
-    { id: observable('recent'), shouldBeHidden: observable(false) },
-    { id: observable('gif/1'), shouldBeHidden: observable(false) },
-    { id: observable('clipboard'), shouldBeHidden: observable(false) },
-  ];
+    'recent', 'emoji', 'gif/1', 'kaomoji', 'symbol', 'clipboard',
+  ].map((id) => ({
+    id: observable(id),
+    shouldBeHidden: observable(false),
+    isSelected: observable(id === 'clipboard'),
+  }));
   const stopRequests = [];
   const delegationCalls = [];
   const listenersArr = [];
@@ -518,6 +524,9 @@ function createMockEnv(itemsSpec) {
   return {
     win,
     doc,
+    navRow,
+    navItems,
+    rootVm,
     header,
     itemElements,
     koItems,
@@ -1113,4 +1122,132 @@ test('v1.3.0 previewEditor coexistence: Search delegation and Alt+1..9 yield whi
   dmListeners[0].onKeyEventNotified({ virtualKey: 18, modifierFlags: 0, isKeyDown: false });
   assert.equal(env.itemElements[0].clickCount, 0);
   assert.notEqual(env.doc.activeElement, input);
+});
+
+const ALL_TABS_HIDDEN =
+  "{hidden:['recent','emoji','gif','kaomoji','symbol'],hideTabRow:true,keepScale:false,contentWidth:360,contentHeight:368,pinnedView:true,pinnedButton:true,clipboardSearch:true,quickPaste:true}";
+const SOME_TABS_HIDDEN =
+  "{hidden:['gif','kaomoji'],hideTabRow:false,keepScale:false,contentWidth:360,contentHeight:368,pinnedView:true,pinnedButton:true,clipboardSearch:true,quickPaste:true}";
+
+function rowHidden(env) {
+  return env.navRow.hidden === true && env.navRow.hasAttribute('data-winv-hidden-row');
+}
+
+test('tab row hides with only Clipboard left and returns on a live settings change', () => {
+  const env = createMockEnv([{ text: 'one' }, { text: 'two', pinned: true }]);
+  assert.equal(env.runScript(ALL_TABS_HIDDEN), 'installed');
+  assert.ok(rowHidden(env), 'row should be hidden while only Clipboard is left');
+  const style = env.doc.getElementById('winv-panel-tweaks-style');
+  assert.match(style.textContent, /\.expanded-view-navigation\[data-winv-hidden-row\]\{display:none!important\}/);
+  for (const item of env.navItems) {
+    const isClipboard = item.id() === 'clipboard';
+    assert.equal(item.shouldBeHidden(), !isClipboard, `${item.id()} hidden state`);
+  }
+
+  // Re-enabling a tab in Windhawk re-runs the script without reopening.
+  assert.equal(env.runScript(SOME_TABS_HIDDEN), 'installed');
+  assert.equal(env.navRow.hidden, false);
+  assert.equal(env.navRow.hasAttribute('data-winv-hidden-row'), false);
+  assert.equal(env.navItems[0].shouldBeHidden(), false, 'recent restored');
+  assert.doesNotMatch(env.doc.getElementById('winv-panel-tweaks-style').textContent, /expanded-view-navigation/);
+
+  assert.equal(env.runScript(ALL_TABS_HIDDEN), 'installed');
+  assert.ok(rowHidden(env));
+  assert.equal(env.runScript(kRestorePageConfig), 'removed');
+  assert.equal(env.navRow.hidden, false, 'disabling the mod shows the row');
+  assert.equal(env.navRow.hasAttribute('data-winv-hidden-row'), false);
+});
+
+test('Win+. selecting the hidden Emoji view shows the row so Clipboard stays reachable', () => {
+  const env = createMockEnv([{ text: 'one' }]);
+  env.runScript(ALL_TABS_HIDDEN);
+  assert.ok(rowHidden(env));
+  const emoji = env.navItems.find((item) => item.id() === 'emoji');
+  const clipboard = env.navItems.find((item) => item.id() === 'clipboard');
+  clipboard.isSelected(false);
+  emoji.isSelected(true);
+  assert.equal(env.navRow.hidden, false, 'row shown on the emoji view');
+  assert.equal(emoji.shouldBeHidden(), true, 'emoji tab itself stays hidden');
+  emoji.isSelected(false);
+  clipboard.isSelected(true);
+  assert.ok(rowHidden(env), 'row hidden again on Clipboard');
+
+  // The page rebuilds its tab list when it opens; the row follows the new items.
+  const rebuilt = env.navItems.map((item) => ({
+    id: env.win.ko.observable(item.id()),
+    shouldBeHidden: env.win.ko.observable(false),
+    isSelected: env.win.ko.observable(item.id() === 'emoji'),
+  }));
+  env.rootVm.navigationMenuViewModel.navigationMenuItems(rebuilt);
+  assert.equal(env.navRow.hidden, false);
+  rebuilt.find((item) => item.id() === 'emoji').isSelected(false);
+  rebuilt.find((item) => item.id() === 'clipboard').isSelected(true);
+  assert.ok(rowHidden(env));
+});
+
+test('hidden tab row keeps search, quick-paste and the pinned view working', () => {
+  const env = createMockEnv([{ text: 'alpha' }, { text: 'beta', pinned: true }]);
+  env.runScript(ALL_TABS_HIDDEN);
+  env.flushPass();
+  assert.ok(rowHidden(env));
+  const input = env.header.querySelector('.winv-search-input');
+  assert.ok(input, 'search box present');
+  input.value = 'beta';
+  input.dispatchEvent(env.createEvent('input', input));
+  env.flushPass();
+  assert.equal(env.itemElements[0].hasAttribute('data-winv-hidden'), true);
+  assert.equal(env.itemElements[1].getAttribute('data-winv-index'), '1');
+
+  input.value = '';
+  input.dispatchEvent(env.createEvent('input', input));
+  env.runPanelOpen(true);
+  env.flushPass();
+  assert.equal(env.itemElements[0].hasAttribute('data-winv-hidden'), true, 'pinned view hides unpinned');
+  assert.ok(rowHidden(env), 'row stays hidden in the pinned view');
+
+  const alt1 = env.createEvent('keydown', env.doc.body, { altKey: true, keyCode: 49, key: '1' });
+  env.doc.body.dispatchEvent(alt1);
+  const altUp = env.createEvent('keyup', env.doc.body, { altKey: false, keyCode: 18, key: 'Alt' });
+  env.doc.body.dispatchEvent(altUp);
+  assert.equal(env.itemElements[1].clickCount, 1, 'Alt+1 pastes the first visible item');
+});
+
+test('only the size provider override changes the scale, and it applies without a new size', () => {
+  const env = createMockEnv([{ text: 'one' }]);
+  const calls = [];
+  const Provider = function () {};
+  Provider.initialScalingInfo = { collapsedViewFactor: 1, expandedViewFactor: 1, viewWidthFactor: 1 };
+  Provider.prototype.onContainerViewSizeInfoUpdated = function (info) {
+    calls.push(info);
+    this.scaling = {
+      collapsedViewFactor: 1,
+      expandedViewFactor: (info.totalViewHeight - info.collapsedViewHeight) / 360,
+      viewWidthFactor: info.totalViewWidth / 360,
+    };
+  };
+  Provider.prototype.scalingInfo = function () { return this.scaling; };
+  Provider.prototype.referenceDimensions = function () {
+    return { collapsedViewHeight: 0, expandedViewHeight: 360, totalViewWidth: 360 };
+  };
+  const provider = new Provider();
+  provider.scaling = Provider.initialScalingInfo;
+  env.rootVm.viewDimensionsProvider = provider;
+
+  // The page got its size before the script ran: a tall, wide panel.
+  provider.onContainerViewSizeInfoUpdated({ totalViewWidth: 540, totalViewHeight: 768, collapsedViewHeight: 0 });
+  calls.length = 0;
+  env.runScript(
+    '{hidden:[],keepScale:true,contentWidth:360,contentHeight:368,maxItems:0,minItems:1,pinnedView:true,pinnedButton:true,clipboardSearch:false,quickPaste:true}'
+  );
+  assert.equal(calls.length, 1, 'override applied at once');
+  assert.equal(provider.scalingInfo().expandedViewFactor, 368 / 360, 'normal content scale on first open');
+  assert.equal(provider.scalingInfo().viewWidthFactor, 1);
+
+  // Turning the override off gives back Windows' scale without a resize.
+  env.runScript(
+    '{hidden:[],keepScale:false,contentWidth:360,contentHeight:368,maxItems:0,minItems:1,pinnedView:true,pinnedButton:true,clipboardSearch:false,quickPaste:true}'
+  );
+  assert.equal(Object.prototype.hasOwnProperty.call(provider, 'onContainerViewSizeInfoUpdated'), false);
+  assert.equal(provider.scalingInfo().expandedViewFactor, 768 / 360);
+  assert.equal(provider.scalingInfo().viewWidthFactor, 1.5);
 });

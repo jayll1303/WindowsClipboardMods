@@ -17,6 +17,8 @@ struct TestSettings {
     int minItems = 1;
     int minLines = 3;
     int maxLines = 3;
+    bool hideAllTabs = false;
+    PCWSTR position = L"default";
 } settings;
 
 int TestGetIntSetting(PCWSTR name, ...) {
@@ -27,9 +29,12 @@ int TestGetIntSetting(PCWSTR name, ...) {
     if (wcscmp(name, L"maximumTextLines") == 0) return settings.maxLines;
     if (wcscmp(name, L"clipboardItemScale") == 0) return settings.itemScale;
     if (wcscmp(name, L"scaleContent") == 0) return settings.scaleContent;
+    if (wcsncmp(name, L"hide", 4) == 0) return settings.hideAllTabs;
     return 0;
 }
-PCWSTR TestGetStringSetting(PCWSTR, ...) { return L""; }
+PCWSTR TestGetStringSetting(PCWSTR name, ...) {
+    return wcscmp(name, L"panelPosition") == 0 ? settings.position : L"";
+}
 void TestFreeStringSetting(PCWSTR) {}
 
 #define Wh_GetIntSetting TestGetIntSetting
@@ -39,6 +44,18 @@ void TestFreeStringSetting(PCWSTR) {}
 
 void Check(bool condition, char const* message) {
     if (!condition) throw std::runtime_error(message);
+}
+
+int g_sentPositionType = -1;
+void WINAPI TestTrySetPositionAndSize(void*, int* info) { g_sentPositionType = *info; }
+
+int SendPositionType(int type, bool inResetControlSize) {
+    TrySetPositionAndSize_Original = TestTrySetPositionAndSize;
+    int info[0xAC / sizeof(int)] = {type};
+    t_inResetControlSize = inResetControlSize;
+    TrySetPositionAndSize_Hook(nullptr, info);
+    t_inResetControlSize = false;
+    return g_sentPositionType;
 }
 
 int main(int argc, char** argv) {
@@ -77,6 +94,37 @@ int main(int argc, char** argv) {
             LoadSettings();
             Check(g_pageConfig.find(c.expected) != std::wstring::npos,
                   "Wrong item or line limits in the generated script config");
+            checks++;
+        }
+        settings = {};
+
+        // Panel position: only "center" turns the panel's default caret
+        // placement into the centered one, and only from ResetControlSize.
+        struct PositionCase { PCWSTR setting; int type; bool inReset; int expected; };
+        for (auto c : {
+                 PositionCase{L"default", kFollowingCaretPositionType, true, kFollowingCaretPositionType},
+                 {L"", kFollowingCaretPositionType, true, kFollowingCaretPositionType},
+                 {L"Center", kFollowingCaretPositionType, true, kFollowingCaretPositionType},
+                 {L"center", kFollowingCaretPositionType, true, kCenterScreenPositionType},
+                 {L"center", kFollowingCaretPositionType, false, kFollowingCaretPositionType},
+                 {L"center", 0, true, 0},
+                 {L"center", 29, true, 29}}) {
+            settings = {};
+            settings.position = c.setting;
+            LoadSettings();
+            Check(SendPositionType(c.type, c.inReset) == c.expected,
+                  "Wrong panel position type sent to Windows");
+            checks++;
+        }
+        settings = {};
+
+        // The tab row is hidden only when every tab but Clipboard is hidden.
+        for (bool all : {false, true}) {
+            settings = {};
+            settings.hideAllTabs = all;
+            LoadSettings();
+            Check(g_pageConfig.find(all ? L"hideTabRow:true," : L"hideTabRow:false,") !=
+                      std::wstring::npos, "Wrong tab row setting");
             checks++;
         }
         settings = {};
