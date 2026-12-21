@@ -11,14 +11,20 @@
 
 struct TestSettings {
     int width = 100;
-    int height = 100;
+    int maxItems = 0;
     int itemScale = 100;
     bool scaleContent = false;
+    int minItems = 1;
+    int minLines = 3;
+    int maxLines = 3;
 } settings;
 
 int TestGetIntSetting(PCWSTR name, ...) {
     if (wcscmp(name, L"panelWidth") == 0) return settings.width;
-    if (wcscmp(name, L"panelHeight") == 0) return settings.height;
+    if (wcscmp(name, L"minimumVisibleItems") == 0) return settings.minItems;
+    if (wcscmp(name, L"maximumVisibleItems") == 0) return settings.maxItems;
+    if (wcscmp(name, L"minimumTextLines") == 0) return settings.minLines;
+    if (wcscmp(name, L"maximumTextLines") == 0) return settings.maxLines;
     if (wcscmp(name, L"clipboardItemScale") == 0) return settings.itemScale;
     if (wcscmp(name, L"scaleContent") == 0) return settings.scaleContent;
     return 0;
@@ -51,20 +57,53 @@ int main(int argc, char** argv) {
                       std::wstring::npos, "Wrong item scale in the generated script config");
             checks++;
         }
+        settings = {};
+
+        // Item and line limits: 0 items keeps the Windows height, and each
+        // maximum is raised to its minimum.
+        struct FitCase { int minItems, maxItems, minLines, maxLines;
+                         PCWSTR expected; };
+        for (auto c : {
+                 FitCase{1, 0, 3, 3, L"minItems:1,maxItems:0,minLines:3,maxLines:3,"},
+                 {0, -5, 0, 0, L"minItems:1,maxItems:0,minLines:1,maxLines:1,"},
+                 {5, 2, 4, 2, L"minItems:5,maxItems:5,minLines:4,maxLines:4,"},
+                 {3, 8, 2, 6, L"minItems:3,maxItems:8,minLines:2,maxLines:6,"},
+                 {200, 300, 200, 300, L"minItems:100,maxItems:100,minLines:100,maxLines:100,"}}) {
+            settings = {};
+            settings.minItems = c.minItems;
+            settings.maxItems = c.maxItems;
+            settings.minLines = c.minLines;
+            settings.maxLines = c.maxLines;
+            LoadSettings();
+            Check(g_pageConfig.find(c.expected) != std::wstring::npos,
+                  "Wrong item or line limits in the generated script config");
+            checks++;
+        }
+        settings = {};
 
         std::ofstream output(argv[1], std::ios::binary);
         if (!output) throw std::runtime_error("Cannot write native settings results");
         output << "{\"configs\":[";
         bool first = true;
-        for (auto [width, height] : {std::pair{100, 100}, {100, 150}, {150, 100},
-                                    {150, 150}, {150, 200}, {50, 75}}) {
+        // Each panel is {width %, maximum visible items, rendered height %}.
+        // The rendered height stands for the Windows or fitted height that
+        // the browser tests report to the page.
+        struct Panel { int width, maxItems, height; };
+        for (auto [width, maxItems, height] : {Panel{100, 0, 100}, {100, 8, 150},
+                 {150, 0, 100}, {150, 8, 150}, {150, 12, 200}, {50, 0, 75}}) {
             for (bool scaleContent : {false, true}) {
                 for (int itemScale : {50, 75, 100, 150, 200}) {
-                    settings = {width, height, itemScale, scaleContent};
+                    settings = {};
+                    settings.width = width;
+                    settings.maxItems = maxItems;
+                    settings.itemScale = itemScale;
+                    settings.scaleContent = scaleContent;
                     LoadSettings();
-                    const bool keepScale = (width != 100 || height != 100) && !scaleContent;
-                    Check(g_panelWidthPercent == width && g_panelHeightPercent == height,
-                          "Item scaling changed native panel dimensions");
+                    const bool keepScale = (width != 100 || maxItems > 0) && !scaleContent;
+                    Check(g_panelWidthPercent == width,
+                          "Item scaling changed the native panel width");
+                    Check(g_pageConfig.find(L"maxItems:" + std::to_wstring(maxItems) + L",") !=
+                              std::wstring::npos, "Wrong maximum visible items");
                     Check(g_pageConfig.find(keepScale ? L"keepScale:true," : L"keepScale:false,") !=
                               std::wstring::npos, "Wrong scaleContent/keepScale mapping");
                     Check(g_pageConfig.find(L"itemScale:" + std::to_wstring(itemScale) + L",") !=
@@ -75,7 +114,8 @@ int main(int argc, char** argv) {
                     if (!first) output << ',';
                     first = false;
                     // Emit the literal as a string; the PS runner parses its JS keys.
-                    output << "{\"width\":" << width << ",\"height\":" << height
+                    output << "{\"width\":" << width << ",\"maxItems\":" << maxItems
+                           << ",\"height\":" << height
                            << ",\"scaleContent\":" << (scaleContent ? "true" : "false")
                            << ",\"itemScale\":" << itemScale << ",\"config\":\""
                            << winrt::to_string(g_pageConfig) << "\"}";

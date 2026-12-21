@@ -26,9 +26,10 @@ window.runScalingTests = function () {
   function script(config) {
     return window.eval(scalingAssets.script.replace('%CONFIG%', JSON.stringify(config)));
   }
-  function config(width, height, scaleContent, itemScale) {
+  // A panel is [width %, maximum visible items, rendered height %].
+  function config(panel, scaleContent, itemScale) {
     var entry = scalingAssets.configs.filter(function (entry) {
-      return entry.width === width && entry.height === height &&
+      return entry.width === panel[0] && entry.maxItems === panel[1] && entry.height === panel[2] &&
         entry.scaleContent === scaleContent && entry.itemScale === itemScale;
     })[0];
     assert(entry, 'missing config from native LoadSettings tests');
@@ -49,12 +50,20 @@ window.runScalingTests = function () {
       ':root{--expanded-view-scale-ratio:' + factor + ';--debug-text-scale-factor:1}';
     return factor;
   }
-  function apply(width, height, scaleContent, itemScale, collapsed) {
-    var status = script(config(width, height, scaleContent, itemScale));
+  function apply(panel, scaleContent, itemScale, collapsed) {
+    var status = script(config(panel, scaleContent, itemScale));
     assert(status === 'installed' || status === 'removed',
       'mod did not install against the fixture');
-    return notify(width, height, collapsed);
+    return notify(panel[0], panel[2], collapsed);
   }
+  // Fitting items sets the height, so the page scales with width only.
+  function expectedFactor(panel, scaleContent, collapsed) {
+    var reference = provider.referenceDimensions().expandedViewHeight;
+    if ((panel[0] !== 100 || panel[1]) && !scaleContent) return 368 / reference;
+    if (panel[1]) return 368 * panel[0] / 100 / reference;
+    return (400 * panel[2] / 100 - 32 - collapsed) / reference;
+  }
+  var DEFAULT = [100, 0, 100], WIDE = [150, 0, 100], FITTED = [150, 8, 150], TALL = [150, 12, 200];
   function metrics() {
     // EdgeHTML's computed fontSize/lineHeight can report inherited defaults for
     // calc(var(...)) even when the rendered text scales. Measure actual glyph
@@ -99,7 +108,7 @@ window.runScalingTests = function () {
 
   test('fixture uses EdgeHTML and the Windows clipboard CSS', function () {
     assert(/Edge\//.test(navigator.userAgent), 'tests must run in legacy EdgeHTML');
-    apply(100, 100, false, 100);
+    apply(DEFAULT, false, 100);
     var m = metrics(), factor = provider.scalingInfo().expandedViewFactor;
     near(m.height / factor, 78, 'native card height');
     near(m.font, referenceGlyphHeight('text-sample', 14 * factor), 'native text size');
@@ -108,26 +117,23 @@ window.runScalingTests = function () {
     assert(m.width > 100, 'clipboard card has no layout');
   });
 
-  var panels = [[100, 100], [100, 150], [150, 100], [150, 150], [150, 200], [50, 75]];
+  var panels = [DEFAULT, [100, 8, 150], WIDE, FITTED, TALL, [50, 0, 75]];
   panels.forEach(function (panel) {
     [false, true].forEach(function (scaleContent) {
       [0, 24].forEach(function (collapsed) {
         [50, 75, 100, 150, 200].forEach(function (itemScale) {
-          var name = 'panel=' + panel.join('x') + '% content=' + scaleContent +
+          var name = 'panel=' + panel[0] + '% items=' + panel[1] + ' height=' + panel[2] + '% content=' + scaleContent +
             ' collapsed=' + collapsed + ' item=' + itemScale + '%';
           test(name, function () {
             reset();
-            var nativeFactor = apply(panel[0], panel[1], scaleContent, 100, collapsed);
+            var nativeFactor = apply(panel, scaleContent, 100, collapsed);
             var baseline = metrics();
-            var itemFactor = apply(panel[0], panel[1], scaleContent, itemScale, collapsed);
-            var expectedFactor = ((panel[0] !== 100 || panel[1] !== 100) && !scaleContent ?
-              368 : 400 * panel[1] / 100 - 32 - collapsed) /
-              provider.referenceDimensions().expandedViewHeight;
-            near(nativeFactor, expectedFactor, 'native panel scale');
+            var itemFactor = apply(panel, scaleContent, itemScale, collapsed);
+            near(nativeFactor, expectedFactor(panel, scaleContent, collapsed), 'native panel scale');
             near(itemFactor, nativeFactor, 'item setting must not alter panel scale');
             var measured = metrics();
             scaled(measured, baseline, itemScale / 100);
-            if (panel[0] === 150 && panel[1] === 200 && collapsed === 0 &&
+            if (panel === TALL && collapsed === 0 &&
                 (itemScale === 75 || itemScale === 100 || itemScale === 150)) {
               samples.push({ scaleContent: scaleContent, itemScale: itemScale,
                 cardWidth: measured.width, cardHeight: measured.height, textGlyphHeight: measured.font });
@@ -140,9 +146,9 @@ window.runScalingTests = function () {
 
   test('repeated install does not compound the item scale or duplicate styles', function () {
     reset();
-    apply(150, 200, true, 75);
+    apply(TALL, true, 75);
     var baseline = metrics();
-    for (var i = 0; i < 5; i++) apply(150, 200, true, 75);
+    for (var i = 0; i < 5; i++) apply(TALL, true, 75);
     scaled(metrics(), baseline, 1);
     assert(document.querySelectorAll('#winv-panel-tweaks-item-scale-style').length === 1,
       'item scale stylesheet was duplicated');
@@ -150,19 +156,19 @@ window.runScalingTests = function () {
 
   test('toggling panel scaling off, on and off restores the initial item size', function () {
     reset();
-    var offFactor = apply(150, 200, false, 75);
+    var offFactor = apply(TALL, false, 75);
     var off = metrics();
-    var onFactor = apply(150, 200, true, 75);
+    var onFactor = apply(TALL, true, 75);
     var on = metrics();
     near(on.height, off.height * onFactor / offFactor, 'panel scale must apply once');
     near(on.width, off.width, 'panel toggle must not change card width');
-    apply(150, 200, false, 75);
+    apply(TALL, false, 75);
     scaled(metrics(), off, 1);
   });
 
-  test('changing panel height updates the item baseline without reinstalling', function () {
+  test('changing the Windows panel height updates the item baseline without reinstalling', function () {
     reset();
-    var firstFactor = apply(150, 150, true, 75);
+    var firstFactor = apply(WIDE, true, 75);
     var first = metrics();
     var secondFactor = notify(150, 200, 0);
     var second = metrics();
@@ -173,7 +179,15 @@ window.runScalingTests = function () {
 
   test('panel height changes do not affect items while panel scaling is off', function () {
     reset();
-    apply(150, 150, false, 75);
+    apply(FITTED, false, 75);
+    var first = metrics();
+    notify(150, 200, 0);
+    scaled(metrics(), first, 1);
+  });
+
+  test('a fitted panel height does not scale items while panel scaling is on', function () {
+    reset();
+    apply(FITTED, true, 75);
     var first = metrics();
     notify(150, 200, 0);
     scaled(metrics(), first, 1);
@@ -181,9 +195,9 @@ window.runScalingTests = function () {
 
   test('changing width changes available card width without changing item scale', function () {
     reset();
-    apply(100, 150, false, 75);
+    apply([100, 8, 150], false, 75);
     var first = metrics();
-    apply(150, 150, false, 75);
+    apply(FITTED, false, 75);
     var second = metrics();
     assert(second.width > first.width, 'card did not use the wider panel');
     near(second.height, first.height, 'width-only change must not change height');
@@ -192,11 +206,11 @@ window.runScalingTests = function () {
 
   test('resetting item size to 100% removes its CSS and keeps panel scaling', function () {
     reset();
-    apply(150, 200, true, 100);
+    apply(TALL, true, 100);
     var baseline = metrics();
-    apply(150, 200, true, 50);
-    apply(150, 200, true, 200);
-    apply(150, 200, true, 100);
+    apply(TALL, true, 50);
+    apply(TALL, true, 200);
+    apply(TALL, true, 100);
     scaled(metrics(), baseline, 1);
     assert(!document.getElementById('winv-panel-tweaks-item-scale-style'),
       '100% left behind an item scale override');
@@ -204,7 +218,7 @@ window.runScalingTests = function () {
 
   test('newly rendered clipboard rows inherit the configured item scale', function () {
     reset();
-    apply(150, 150, false, 75);
+    apply(FITTED, false, 75);
     var original = document.getElementById('card');
     var clone = original.cloneNode(true);
     clone.id = 'new-card';
@@ -220,8 +234,8 @@ window.runScalingTests = function () {
 
   test('returning to the default panel size removes the size-provider override', function () {
     reset();
-    apply(150, 200, false, 75);
-    apply(100, 100, false, 75);
+    apply(TALL, false, 75);
+    apply(DEFAULT, false, 75);
     assert(!Object.prototype.hasOwnProperty.call(provider, 'onContainerViewSizeInfoUpdated'),
       'size-provider override remained at default panel size');
   });
@@ -230,7 +244,7 @@ window.runScalingTests = function () {
     reset();
     notify(150, 200, 0);
     var baseline = metrics();
-    apply(150, 200, false, 75);
+    apply(TALL, false, 75);
     assert(script(scalingAssets.restore) === 'removed', 'restore did not finish');
     notify(150, 200, 0);
     scaled(metrics(), baseline, 1);
@@ -241,7 +255,7 @@ window.runScalingTests = function () {
   });
 
   reset();
-  apply(150, 150, false, 75);
+  apply(FITTED, false, 75);
   var passed = tests.filter(function (entry) { return entry.passed; }).length;
   document.getElementById('summary').textContent = passed + '/' + tests.length + ' passed';
   return { engine: navigator.userAgent, tests: tests, samples: samples,

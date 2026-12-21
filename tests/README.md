@@ -211,15 +211,18 @@ the native operation on the original history item.
 
 ## Coverage
 
-- 71 native settings cases include the production C++ source with in-memory
-  settings. They check input limits/defaults, `scaleContent` to `keepScale`
-  mapping, and independence of panel dimensions and item size. The resulting
-  production configurations feed the browser tests.
-- 120 render combinations cover six panel sizes, panel scaling on/off,
-  collapsed-view heights of 0 and 24, and item sizes of 50/75/100/150/200%.
-- Ten additional render tests check the native baseline, repeat installs,
-  live changes to either setting, width-only changes, newly rendered rows,
-  resetting to 100%, and disabling the mod.
+- 76 native settings cases include the production C++ source with in-memory
+  settings. They check input limits/defaults, visible item and text line
+  limits, `scaleContent` to `keepScale` mapping (panel width or fitted items),
+  and independence of panel width and item size. The resulting production
+  configurations feed the browser tests.
+- 120 render combinations cover six panels (width, maximum visible items and
+  the rendered height), panel scaling on/off, collapsed-view heights of 0 and
+  24, and item sizes of 50/75/100/150/200%.
+- Eleven additional render tests check the native baseline, repeat installs,
+  live changes to either setting, fitted heights with scaling on and off,
+  width-only changes, newly rendered rows, resetting to 100%, and disabling
+  the mod.
 - 132 defined asynchronous preview scenarios retain the original 19 label,
   persistence, cleanup and failure-handling cases; add 16 native delegation,
   keyboard, composition and teardown cases; cover 45 menu/editor geometry
@@ -254,9 +257,10 @@ against fixed-pixel text rendered in the same element context.
 | On | 100% | Items follow Windows' panel content scale. |
 | On | 75% | Items use 75% of Windows' panel content scale. |
 
-The card width follows the panel width in all cases. Panel height percentage
-is not exactly the content scale: the native 32-DIP title row and collapsed
-area must be excluded before computing that scale.
+The card width follows the panel width in all cases. A fitted panel height
+never drives the content scale; with scaling on, the scale follows width. For
+the Windows height, the native 32-DIP title row and collapsed area are excluded
+before computing that scale.
 
 These tests exercise production settings/script, native storage logic with fake
 Windhawk values, and real EdgeHTML layout/navigation on synthetic DOM. They do
