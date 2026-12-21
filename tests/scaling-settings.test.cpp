@@ -4,9 +4,13 @@
 #define WH_EDITING
 #include <windhawk_api.h>
 
+#include <array>
 #include <climits>
+#include <cmath>
+#include <cstring>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <stdexcept>
 
 struct TestSettings {
@@ -17,6 +21,8 @@ struct TestSettings {
     int minItems = 1;
     int minLines = 3;
     int maxLines = 3;
+    bool hideAllTabs = false;
+    PCWSTR position = L"default";
 } settings;
 
 int TestGetIntSetting(PCWSTR name, ...) {
@@ -27,9 +33,12 @@ int TestGetIntSetting(PCWSTR name, ...) {
     if (wcscmp(name, L"maximumTextLines") == 0) return settings.maxLines;
     if (wcscmp(name, L"clipboardItemScale") == 0) return settings.itemScale;
     if (wcscmp(name, L"scaleContent") == 0) return settings.scaleContent;
+    if (wcsncmp(name, L"hide", 4) == 0) return settings.hideAllTabs;
     return 0;
 }
-PCWSTR TestGetStringSetting(PCWSTR, ...) { return L""; }
+PCWSTR TestGetStringSetting(PCWSTR name, ...) {
+    return wcscmp(name, L"panelPosition") == 0 ? settings.position : L"";
+}
 void TestFreeStringSetting(PCWSTR) {}
 
 #define Wh_GetIntSetting TestGetIntSetting
@@ -39,6 +48,127 @@ void TestFreeStringSetting(PCWSTR) {}
 
 void Check(bool condition, char const* message) {
     if (!condition) throw std::runtime_error(message);
+}
+
+int g_sentPositionType = -1;
+void WINAPI TestTrySetPositionAndSize(void*, int* info) { g_sentPositionType = *info; }
+
+int SendPositionType(int type, bool inResetControlSize, bool centerScreenUsable) {
+    TrySetPositionAndSize_Original = TestTrySetPositionAndSize;
+    int info[0xAC / sizeof(int)] = {type};
+    t_centerScreen = {};
+    t_centerScreen.check = centerScreenUsable ? CenterScreenCheck::Usable : CenterScreenCheck::NoKey;
+    t_inResetControlSize = inResetControlSize;
+    TrySetPositionAndSize_Hook(nullptr, info);
+    t_inResetControlSize = false;
+    t_centerScreen = {};
+    return g_sentPositionType;
+}
+
+// The available sizes Windows gives the panel, by position type. Each holds
+// two sizes, as TextInputViewAvailableSize does; GetPlacement and
+// ResetControlSize cap the panel by the second. When the shell sends none,
+// TextInput.dll offers FollowingCaret, AboveCaretImmovable,
+// RightBottomFloating and CenterBottomDocked, but not CenterScreen.
+using SizePair = std::array<wf::Size, 2>;
+using AvailableSizes = std::map<int, SizePair>;
+constexpr float kWindowsLimit = 100;
+SizePair Both(float limit) { return {wf::Size{limit, limit}, wf::Size{limit, limit}}; }
+AvailableSizes const kFallbackSizes = {{2, Both(kWindowsLimit * 2)},
+                                       {8, Both(kWindowsLimit)},
+                                       {11, Both(kWindowsLimit)},
+                                       {13, Both(kWindowsLimit)}};
+
+// Results HasKey and Lookup give for CenterScreen, to stand in for failures.
+HRESULT g_centerHasKeyResult = S_OK;
+HRESULT g_centerLookupResult = S_OK;
+
+HRESULT WINAPI TestHasKey(void* sizes, int key, bool* found) {
+    if (key == kCenterScreenPositionType && FAILED(g_centerHasKeyResult)) return g_centerHasKeyResult;
+    *found = static_cast<AvailableSizes*>(sizes)->contains(key);
+    return S_OK;
+}
+HRESULT WINAPI TestLookup(void* sizes, int key, AvailableSize* result) {
+    if (key == kCenterScreenPositionType && FAILED(g_centerLookupResult)) return g_centerLookupResult;
+    auto& limits = *static_cast<AvailableSizes*>(sizes);
+    auto it = limits.find(key);
+    if (it == limits.end()) return E_BOUNDS;
+    result->size[0] = it->second[0];
+    result->size[1] = it->second[1];
+    return S_OK;
+}
+
+// The size the shell caps the panel by: the second one.
+wf::Size LookUpLimit(AvailableSizes& sizes, int key) {
+    AvailableSize result{};
+    return SUCCEEDED(AvailableSizeLookup_Hook(&sizes, key, &result)) ? result.size[1] : wf::Size{};
+}
+float LookUpWidth(AvailableSizes& sizes, int key) { return LookUpLimit(sizes, key).Width; }
+
+// What the shell did with the last placement it was sent.
+struct Placement {
+    bool shown;
+    int type;
+    float width;
+    float height;
+} g_placement;
+bool g_placeNow = true;
+int g_sentInfo[0xAC / sizeof(int)];
+
+// GetPlacement in TextInput.dll drops the whole placement when it has no size
+// for the sent position type, so the panel doesn't open. Otherwise it caps
+// each requested dimension by the second size it looks up for that type. Both
+// go through the map's HasKey and Lookup, which the mod hooks.
+float Cap(float requested, float limit) {
+    return requested <= 0 || requested > limit ? limit : requested;
+}
+void Place(AvailableSizes& sizes, int const* info) {
+    bool found = false;
+    // Without the HasKey symbol the mod installs no HasKey hook.
+    (AvailableSizeHasKey_Original ? AvailableSizeHasKey_Hook : TestHasKey)(&sizes, info[0], &found);
+    if (!found) {
+        g_placement = {false, info[0], 0, 0};
+        return;
+    }
+    wf::Size limit = LookUpLimit(sizes, info[0]);
+    auto requested = reinterpret_cast<float const*>(info + 1);
+    g_placement = {true, info[0], Cap(requested[0], limit.Width), Cap(requested[1], limit.Height)};
+}
+
+// The shell places the panel at once when it is shown, or later in TryShow.
+void WINAPI TestPlaceAtOnceOrLater(void* sizes, int* info) {
+    std::memcpy(g_sentInfo, info, sizeof(g_sentInfo));
+    if (g_placeNow) Place(*static_cast<AvailableSizes*>(sizes), info);
+}
+
+// InputApp's ResetControlSize looks up the size for its position type, then
+// sends that type and its size to the shell.
+void WINAPI TestResetControlSize(void* sizes, wf::Size size) {
+    AvailableSize available{};
+    AvailableSizeLookup_Hook(sizes, kFollowingCaretPositionType, &available);
+    int info[0xAC / sizeof(int)] = {kFollowingCaretPositionType};
+    auto requested = reinterpret_cast<float*>(info + 1);
+    requested[0] = size.Width > 0 ? size.Width : available.size[1].Width;
+    requested[1] = size.Height > 0 ? size.Height : available.size[1].Height;
+    TrySetPositionAndSize_Hook(sizes, info);
+}
+
+// Opens the panel at the size Windows asks for, as TryShow does.
+void OpenPanel(AvailableSizes& sizes) {
+    AvailableSizeLookup_Original = TestLookup;
+    AvailableSizeHasKey_Original = TestHasKey;
+    TrySetPositionAndSize_Original = TestPlaceAtOnceOrLater;
+    ResetControlSize_Original = TestResetControlSize;
+    g_placement = {};
+    ResizePanel(&sizes, {-1, -1});
+    if (!g_placeNow) Place(sizes, g_sentInfo);
+}
+
+// A panel the shell can show: placed, at a finite size inside the work area.
+bool IsShownInWorkArea(wf::Size workArea) {
+    return g_placement.shown && std::isfinite(g_placement.width) &&
+           std::isfinite(g_placement.height) && g_placement.width > 0 && g_placement.height > 0 &&
+           g_placement.width <= workArea.Width && g_placement.height <= workArea.Height;
 }
 
 int main(int argc, char** argv) {
@@ -77,6 +207,239 @@ int main(int argc, char** argv) {
             LoadSettings();
             Check(g_pageConfig.find(c.expected) != std::wstring::npos,
                   "Wrong item or line limits in the generated script config");
+            checks++;
+        }
+        settings = {};
+
+        // Panel position: only "center" turns the panel's default caret
+        // placement into the centered one, and only from ResetControlSize.
+        // CenterScreen is sent only when Windows offers a size for it.
+        struct PositionCase { PCWSTR setting; int type; bool inReset; bool offered; int expected; };
+        for (auto c : {
+                 PositionCase{L"default", kFollowingCaretPositionType, true, true, kFollowingCaretPositionType},
+                 {L"", kFollowingCaretPositionType, true, true, kFollowingCaretPositionType},
+                 {L"Center", kFollowingCaretPositionType, true, true, kFollowingCaretPositionType},
+                 {L"center", kFollowingCaretPositionType, true, true, kCenterScreenPositionType},
+                 {L"center", kFollowingCaretPositionType, true, false, kFollowingCaretPositionType},
+                 {L"center", kFollowingCaretPositionType, false, true, kFollowingCaretPositionType},
+                 {L"center", 0, true, true, 0},
+                 {L"center", 29, true, true, 29}}) {
+            settings = {};
+            settings.position = c.setting;
+            LoadSettings();
+            Check(SendPositionType(c.type, c.inReset, c.offered) == c.expected,
+                  "Wrong panel position type sent to Windows");
+            checks++;
+        }
+        settings = {};
+
+        // The panel always opens at a size inside the work area. It is centered
+        // with Windows' CenterScreen size, or with the FollowingCaret size when
+        // Windows offers none, and keeps the caret placement when the
+        // CenterScreen size is unusable. A wider panel keeps its width whether the shell
+        // places it at once or when it is next shown, and the limit of other
+        // position types stays as Windows set it.
+        auto withCenterSizes = [](SizePair center) {
+            AvailableSizes sizes = kFallbackSizes;
+            sizes[kCenterScreenPositionType] = center;
+            return sizes;
+        };
+        AvailableSizes const withCenter = withCenterSizes(Both(kWindowsLimit));
+        AvailableSizes const zeroCenter = withCenterSizes(Both(0));
+        wf::Size workArea = GetWorkAreaSize();
+        float workWidth = workArea.Width;
+        float wider = std::min(kDefaultPanelWidth * 2, workWidth);
+        Check(wider > kWindowsLimit, "The work area is too small for the limit test");
+        for (auto const* offered : {&kFallbackSizes, &withCenter, &zeroCenter}) {
+            for (bool center : {false, true}) {
+                for (int width : {100, 200}) {
+                    for (bool placeNow : {true, false}) {
+                        AvailableSizes sizes = *offered;
+                        settings = {};
+                        settings.width = width;
+                        if (center) settings.position = L"center";
+                        LoadSettings();
+                        g_placeNow = placeNow;
+                        OpenPanel(sizes);
+                        bool centered = center && offered != &zeroCenter;
+                        Check(g_placement.shown, "The shell dropped the panel's placement");
+                        Check(IsShownInWorkArea(workArea),
+                              "The panel was placed outside the work area");
+                        Check(g_placement.type == (centered ? kCenterScreenPositionType
+                                                            : kFollowingCaretPositionType),
+                              "Wrong position type placed");
+                        Check(g_placement.width == (width == 100 ? kWindowsLimit : wider),
+                              "The shell capped the panel");
+                        Check(LookUpWidth(sizes, 13) == kWindowsLimit,
+                              "The limit of another position type was raised");
+                        checks++;
+                    }
+                }
+            }
+        }
+
+        // CenterScreen is requested only when both of its sizes are finite and
+        // positive. Otherwise the panel keeps the caret placement and still
+        // opens inside the work area, at once or when next shown.
+        float const nan = std::nanf("");
+        float const inf = INFINITY;
+        wf::Size const usable{kWindowsLimit, kWindowsLimit};
+        for (SizePair center : {SizePair{usable, wf::Size{0, 0}},
+                                SizePair{wf::Size{0, 0}, usable},
+                                SizePair{usable, wf::Size{kWindowsLimit, 0}},
+                                SizePair{usable, wf::Size{0, kWindowsLimit}},
+                                SizePair{usable, wf::Size{-1, kWindowsLimit}},
+                                Both(0),
+                                SizePair{usable, wf::Size{nan, kWindowsLimit}},
+                                SizePair{wf::Size{kWindowsLimit, nan}, usable},
+                                SizePair{usable, wf::Size{inf, kWindowsLimit}},
+                                SizePair{wf::Size{inf, inf}, usable},
+                                Both(nan),
+                                Both(inf)}) {
+            for (bool placeNow : {true, false}) {
+                AvailableSizes sizes = withCenterSizes(center);
+                settings = {};
+                settings.position = L"center";
+                LoadSettings();
+                g_placeNow = placeNow;
+                OpenPanel(sizes);
+                Check(g_placement.type == kFollowingCaretPositionType,
+                      "CenterScreen was requested with an unusable size");
+                Check(IsShownInWorkArea(workArea),
+                      "The panel was placed outside the work area");
+                Check(t_centerScreen.check == CenterScreenCheck::InvalidSize &&
+                          CenterNotRequestedReason(t_centerScreen).find(L"are not usable") !=
+                              std::wstring::npos,
+                      "Wrong reason for an unusable CenterScreen size");
+                checks++;
+            }
+        }
+
+        // Each reason CenterScreen isn't requested gets its own log text, and
+        // a requested center says it was requested, not that it is centered.
+        {
+            AvailableSizes sizes = withCenter;
+            settings = {};
+            settings.position = L"center";
+            LoadSettings();
+            g_placeNow = true;
+            struct ReasonCase {
+                HRESULT hasKey;
+                HRESULT lookup;
+                CenterScreenCheck check;
+                wchar_t const* text;
+            };
+            for (auto c : {ReasonCase{E_FAIL, S_OK, CenterScreenCheck::HasKeyFailed,
+                                      L"HasKey(CenterScreen) failed with 80004005"},
+                           {S_OK, E_ACCESSDENIED, CenterScreenCheck::LookupFailed,
+                            L"Lookup(CenterScreen) failed with 80070005"}}) {
+                g_centerHasKeyResult = c.hasKey;
+                g_centerLookupResult = c.lookup;
+                OpenPanel(sizes);
+                Check(g_placement.type == kFollowingCaretPositionType && IsShownInWorkArea(workArea),
+                      "A failed CenterScreen check changed the placement");
+                Check(t_centerScreen.check == c.check &&
+                          CenterNotRequestedReason(t_centerScreen).find(c.text) != std::wstring::npos,
+                      "Wrong reason for a failed CenterScreen check");
+                checks++;
+            }
+            g_centerHasKeyResult = S_OK;
+            g_centerLookupResult = S_OK;
+
+            AvailableSizes fallback = kFallbackSizes;
+            OpenPanel(fallback);
+            Check(g_placement.shown && g_placement.type == kCenterScreenPositionType &&
+                      t_centerScreen.check == CenterScreenCheck::Borrowed &&
+                      g_placement.width == kWindowsLimit,
+                  "Center was not requested with the FollowingCaret size");
+            checks++;
+
+            // Without CenterScreen and FollowingCaret sizes, the caret
+            // placement is kept and the log says why.
+            AvailableSizes noCaret = kFallbackSizes;
+            noCaret.erase(kFollowingCaretPositionType);
+            g_placeNow = false;
+            OpenPanel(noCaret);
+            g_placeNow = true;
+            Check(g_sentInfo[0] == kFollowingCaretPositionType &&
+                      t_centerScreen.check == CenterScreenCheck::NoKey &&
+                      CenterNotRequestedReason(t_centerScreen)
+                              .find(L"neither a CenterScreen nor a FollowingCaret size") !=
+                          std::wstring::npos,
+                  "Wrong reason for missing CenterScreen and FollowingCaret sizes");
+            checks++;
+
+            // The borrowed entry answers only for the panel while it is sent
+            // CenterScreen: after the default placement, CenterScreen is
+            // missing again.
+            settings = {};
+            LoadSettings();
+            OpenPanel(fallback);
+            bool found = true;
+            AvailableSizeHasKey_Hook(&fallback, kCenterScreenPositionType, &found);
+            Check(!found && g_placement.type == kFollowingCaretPositionType,
+                  "CenterScreen stayed borrowed after centering was turned off");
+            checks++;
+            settings.position = L"center";
+            LoadSettings();
+
+            AvailableSizeHasKey_t hasKey = nullptr;
+            AvailableSizeLookup_Original = TestLookup;
+            AvailableSizeHasKey_Original = hasKey;
+            TrySetPositionAndSize_Original = TestPlaceAtOnceOrLater;
+            ResetControlSize_Original = TestResetControlSize;
+            ResizePanel(&sizes, {-1, -1});
+            Check(g_sentInfo[0] == kFollowingCaretPositionType &&
+                      t_centerScreen.check == CenterScreenCheck::NoHasKeySymbol &&
+                      CenterNotRequestedReason(t_centerScreen).find(L"HasKey symbol is missing") !=
+                          std::wstring::npos,
+                  "Wrong reason without the HasKey symbol");
+            checks++;
+
+            CenterScreenSize notRun;
+            Check(CenterNotRequestedReason(notRun).find(L"no size lookup ran in ResetControlSize") !=
+                      std::wstring::npos,
+                  "Wrong reason when no size lookup ran");
+            checks++;
+
+            OpenPanel(sizes);
+            Check(g_placement.type == kCenterScreenPositionType &&
+                      t_centerScreen.check == CenterScreenCheck::Usable,
+                  "A usable CenterScreen size was not requested");
+            checks++;
+        }
+
+        // Turning centering on while TextInputHost runs applies at the next
+        // open, at the Windows size.
+        for (auto const* offered : {&kFallbackSizes, &withCenter}) {
+            AvailableSizes sizes = *offered;
+            settings = {};
+            LoadSettings();
+            g_placeNow = true;
+            OpenPanel(sizes);
+            Check(g_placement.shown && g_placement.type == kFollowingCaretPositionType,
+                  "The default placement changed");
+            settings.position = L"center";
+            LoadSettings();
+            OpenPanel(sizes);
+            Check(g_placement.shown, "The shell dropped the panel's placement after centering");
+            Check(g_placement.type == kCenterScreenPositionType,
+                  "Centering turned on while running was not applied");
+            Check(g_placement.width == kWindowsLimit, "The Windows size changed");
+            checks++;
+        }
+        g_placeNow = true;
+        g_requestedWidth = 0;
+        g_requestedHeight = 0;
+        settings = {};
+
+        // The tab row is hidden only when every tab but Clipboard is hidden.
+        for (bool all : {false, true}) {
+            settings = {};
+            settings.hideAllTabs = all;
+            LoadSettings();
+            Check(g_pageConfig.find(all ? L"hideTabRow:true," : L"hideTabRow:false,") !=
+                      std::wstring::npos, "Wrong tab row setting");
             checks++;
         }
         settings = {};
