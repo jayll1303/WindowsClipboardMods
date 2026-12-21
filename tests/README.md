@@ -216,13 +216,16 @@ the native operation on the original history item.
 
 ## Coverage
 
-- 85 native settings cases include the production C++ source with in-memory
+- 89 native settings cases include the production C++ source with in-memory
   settings. They check input limits/defaults, visible item and text line
   limits, `scaleContent` to `keepScale` mapping (panel width or fitted items),
   independence of panel width and item size, the tab row flag, and the panel
   position type sent to Windows (only "center" turns the default caret
-  placement into the centered one, and only from `ResetControlSize`). The
-  resulting production configurations feed the browser tests.
+  placement into the centered one, and only from `ResetControlSize`). Four of
+  them check that the shell keeps the larger size limit for the position type
+  it was sent, whether it places the panel at once or when the panel is next
+  shown, and that the limit of other position types stays as Windows set it.
+  The resulting production configurations feed the browser tests.
 - 120 render combinations cover six panels (width, maximum visible items and
   the rendered height), panel scaling on/off, collapsed-view heights of 0 and
   24, and item sizes of 50/75/100/150/200%.
