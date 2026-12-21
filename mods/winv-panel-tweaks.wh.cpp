@@ -2,7 +2,7 @@
 // @id              winv-panel-tweaks
 // @name            Win+V Panel Tweaks
 // @description     Resize the Win+V panel, scale clipboard items, search clipboard history, quick-paste with Alt+1-9, label pinned previews, show pinned items, and optionally include browser copies excluded from local history
-// @version         1.6.0
+// @version         1.6.1
 // @author          jayll1303
 // @github          https://github.com/jayll1303
 // @license         MIT
@@ -49,7 +49,9 @@ rows does not enlarge the content. Panel height (%) is no longer used; set
 "Panel position" set to "Center of the screen" asks Windows to open the panel
 in the middle of the screen, like a command palette, instead of next to the
 text cursor. Windows places it and keeps it inside the usable screen area. The
-default keeps the Windows position.
+default keeps the Windows position. Windows centers the panel only where it
+offers a centered size for it; otherwise the panel opens at the Windows
+position, and the mod log says why.
 
 ## Clipboard item size
 
@@ -2757,6 +2759,10 @@ std::atomic<int> g_panelPositionType = kUnknownPositionType;
 // The position type ResetControlSize sends to the shell. It differs from the
 // one above when the panel is centered.
 std::atomic<int> g_placedPositionType = kUnknownPositionType;
+// Whether the available sizes ResetControlSize reads offer CenterScreen with a
+// usable size. When the shell is sent a position type it has no size for, it
+// drops the whole placement and the panel doesn't open.
+std::atomic<bool> g_centerScreenOffered = false;
 thread_local bool t_inResetControlSize = false;
 thread_local bool t_inTrySetPositionAndSize = false;
 
@@ -2803,6 +2809,7 @@ void ResizePanel(void* pThis, wf::Size size) {
 
     g_requestedWidth = resized ? size.Width : 0;
     g_requestedHeight = resized ? size.Height : 0;
+    g_centerScreenOffered = false;
     t_inResetControlSize = true;
     ResetControlSize_Original(pThis, size);
     t_inResetControlSize = false;
@@ -2812,10 +2819,25 @@ void ResizePanel(void* pThis, wf::Size size) {
 constexpr int kCenterScreenPositionType = 10;
 constexpr int kFollowingCaretPositionType = 11;
 
+// Logs a placement decision when it differs from the last one, so opening the
+// panel again doesn't repeat it.
+void LogPlacement(int requested, int sent, PCWSTR reason, float width, float height) {
+    static int lastRequested = kUnknownPositionType, lastSent = kUnknownPositionType;
+    static PCWSTR lastReason = nullptr;
+    if (requested == lastRequested && sent == lastSent && reason == lastReason) return;
+    lastRequested = requested;
+    lastSent = sent;
+    lastReason = reason;
+    Wh_Log(L"Panel position type %d -> %d (%s), requested size %.0fx%.0f", requested, sent,
+           reason, width, height);
+}
+
 // ResetControlSize ends by sending a SizePositionInfo (a copy made for this
-// call, starting with the position type) to the shell. Windows places the
-// panel; only the requested placement changes, and only when it is the
-// default caret placement, so other requested positions stay as they are.
+// call, starting with the position type, then the requested sizes) to the
+// shell. Windows places the panel; only the requested placement changes, and
+// only when it is the default caret placement, so other requested positions
+// stay as they are. CenterScreen is sent only when Windows offers a size for
+// it; otherwise the caret placement is kept so the panel still opens.
 //
 // The shell keeps the info and caps its size by the available size it looks
 // up for the info's position type, now or when the panel is next shown. The
@@ -2824,10 +2846,21 @@ using TrySetPositionAndSize_t = void(WINAPI*)(void* pThis, int* info);
 TrySetPositionAndSize_t TrySetPositionAndSize_Original;
 void WINAPI TrySetPositionAndSize_Hook(void* pThis, int* info) {
     if (t_inResetControlSize && info) {
-        if (g_centerPanel && *info == kFollowingCaretPositionType) {
+        int requested = *info;
+        PCWSTR reason;
+        if (!g_centerPanel) {
+            reason = L"Windows default";
+        } else if (requested != kFollowingCaretPositionType) {
+            reason = L"not centered: Windows asked for another position";
+        } else if (!g_centerScreenOffered) {
+            reason = L"not centered: Windows offers no CenterScreen size";
+        } else {
             *info = kCenterScreenPositionType;
+            reason = L"centered";
         }
         g_placedPositionType = *info;
+        auto* sizes = reinterpret_cast<float*>(info + 1);
+        LogPlacement(requested, *info, reason, sizes[0], sizes[1]);
     }
     t_inTrySetPositionAndSize = true;
     TrySetPositionAndSize_Original(pThis, info);
@@ -2869,11 +2902,16 @@ void WINAPI TryShow_Hook(void* pThis) {
     }
 }
 
-// TextInputViewAvailableSize starts with two Windows::Foundation::Size, both
-// holding the available size.
+// TextInputViewAvailableSize is 0x40 bytes and starts with two
+// Windows::Foundation::Size, both holding the available size.
 struct AvailableSize {
     wf::Size size[2];
+    BYTE rest[0x30];
 };
+static_assert(sizeof(AvailableSize) == 0x40);
+
+using AvailableSizeHasKey_t = HRESULT(WINAPI*)(void* pThis, int key, bool* found);
+AvailableSizeHasKey_t AvailableSizeHasKey_Original;
 
 using AvailableSizeLookup_t = HRESULT(WINAPI*)(void* pThis,
                                                int key,
@@ -2885,6 +2923,16 @@ HRESULT WINAPI AvailableSizeLookup_Hook(void* pThis,
     HRESULT hr = AvailableSizeLookup_Original(pThis, key, result);
     if (t_inResetControlSize && !t_inTrySetPositionAndSize) {
         g_panelPositionType = key;
+        // The same sizes are sent to the shell right after, so check here
+        // whether they offer CenterScreen with a size the panel can open at.
+        bool found = false;
+        AvailableSize center{};
+        g_centerScreenOffered =
+            AvailableSizeHasKey_Original &&
+            SUCCEEDED(AvailableSizeHasKey_Original(pThis, kCenterScreenPositionType, &found)) &&
+            found &&
+            SUCCEEDED(AvailableSizeLookup_Original(pThis, kCenterScreenPositionType, &center)) &&
+            center.size[0].Width > 0 && center.size[0].Height > 0;
     }
     if (FAILED(hr) || g_requestedWidth <= 0 ||
         (key != g_panelPositionType && key != g_placedPositionType)) {
@@ -2915,6 +2963,13 @@ bool HookTextInput(HMODULE module) {
             &AvailableSizeLookup_Original,
             AvailableSizeLookup_Hook,
         },
+        {
+            {LR"(?__abi_Windows_Foundation_Collections_?$IMapView@W4TextInputViewPositionType@Common@TextInput@Experiences@ComposableShell@WindowsInternal@@VTextInputViewAvailableSize@23456@____abi_HasKey@?Q?$IMapView@W4TextInputViewPositionType@Common@TextInput@Experiences@ComposableShell@WindowsInternal@@VTextInputViewAvailableSize@23456@@Collections@Foundation@Windows@@?$MapView@W4TextInputViewPositionType@Common@TextInput@Experiences@ComposableShell@WindowsInternal@@VTextInputViewAvailableSize@23456@U?$less@W4TextInputViewPositionType@Common@TextInput@Experiences@ComposableShell@WindowsInternal@@@std@@$00$00@2Platform@@UE$AAAJW4TextInputViewPositionType@Common@TextInput@Experiences@ComposableShell@WindowsInternal@@PEA_N@Z)"},
+            &AvailableSizeHasKey_Original,
+            nullptr,
+            // Optional: without it the panel is never centered.
+            true,
+        },
     };
     // clang-format on
     if (!WindhawkUtils::HookSymbols(module, textInputDllHooks,
@@ -2923,6 +2978,8 @@ bool HookTextInput(HMODULE module) {
                L"default size");
         return false;
     }
+    Wh_Log(L"TextInput.dll hooked, CenterScreen check %s",
+           AvailableSizeHasKey_Original ? L"found" : L"missing");
     return true;
 }
 
@@ -2958,6 +3015,9 @@ bool HookInputApp(HMODULE module) {
         Wh_Log(L"Couldn't hook InputApp.dll, the panel can't be changed");
         return false;
     }
+    Wh_Log(L"InputApp.dll hooked, TryShow %s, TrySetPositionAndSize %s",
+           TryShow_Original ? L"found" : L"missing",
+           TrySetPositionAndSize_Original ? L"found" : L"missing");
     return true;
 }
 

@@ -216,15 +216,21 @@ the native operation on the original history item.
 
 ## Coverage
 
-- 89 native settings cases include the production C++ source with in-memory
+- 112 native settings cases include the production C++ source with in-memory
   settings. They check input limits/defaults, visible item and text line
   limits, `scaleContent` to `keepScale` mapping (panel width or fitted items),
   independence of panel width and item size, the tab row flag, and the panel
   position type sent to Windows (only "center" turns the default caret
-  placement into the centered one, and only from `ResetControlSize`). Four of
-  them check that the shell keeps the larger size limit for the position type
-  it was sent, whether it places the panel at once or when the panel is next
-  shown, and that the limit of other position types stays as Windows set it.
+  placement into the centered one, only from `ResetControlSize`, and only
+  when Windows offers a CenterScreen size). 26 of them stand in for
+  `ResetControlSize` and the shell's placement, which drops the panel when it
+  has no size for the sent type. With the fallback sizes TextInput.dll uses
+  (no CenterScreen), with CenterScreen offered, and with a zero CenterScreen
+  size, at 100% and 200% width, placed at once or when next shown, they check
+  that the panel always opens at a size inside the work area, is centered only
+  when CenterScreen is offered, keeps a wider size, and leaves the limit of
+  other position types as Windows set it. Two of them turn centering on while
+  the mod runs.
   The resulting production configurations feed the browser tests.
 - 120 render combinations cover six panels (width, maximum visible items and
   the rendered height), panel scaling on/off, collapsed-view heights of 0 and
