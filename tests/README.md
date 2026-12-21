@@ -216,7 +216,7 @@ the native operation on the original history item.
 
 ## Coverage
 
-- 112 native settings cases include the production C++ source with in-memory
+- 142 native settings cases include the production C++ source with in-memory
   settings. They check input limits/defaults, visible item and text line
   limits, `scaleContent` to `keepScale` mapping (panel width or fitted items),
   independence of panel width and item size, the tab row flag, and the panel
@@ -230,7 +230,10 @@ the native operation on the original history item.
   that the panel always opens at a size inside the work area, is centered only
   when CenterScreen is offered, keeps a wider size, and leaves the limit of
   other position types as Windows set it. Two of them turn centering on while
-  the mod runs.
+  the mod runs. 30 more give CenterScreen an unusable size (one of its two
+  sizes zero, negative, NaN or infinite, or both), make HasKey or Lookup fail,
+  or leave out the HasKey symbol, and check that the panel keeps the caret
+  placement inside the work area and that the log gives the matching reason.
   The resulting production configurations feed the browser tests.
 - 120 render combinations cover six panels (width, maximum visible items and
   the rendered height), panel scaling on/off, collapsed-view heights of 0 and

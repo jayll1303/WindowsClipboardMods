@@ -37,20 +37,24 @@ The change extends three test layers:
 - `tests/winv-panel-script.test.mjs` adds cases for hiding and restoring the tab row (live settings change and disable), Win+. on Emoji, search, the pinned view and Alt+1 with the row hidden, and the scale override applied without a new size.
 - `tests/scaling.test.js` adds cases for the normal scale on the first open when the page got its size first, scaling changes without a resize, and the tab row removed without a gap using real Windows CSS.
 - `tests/scaling-settings.test.cpp` adds cases for the panel position type sent to Windows (center, default, unknown values, outside ResetControlSize, other requested types) and the `hideTabRow` flag.
-- `tests/README.md` now reports 112 native settings cases (after 1.6.1) and fourteen additional render tests.
+- `tests/README.md` now reports 142 native settings cases (after 1.6.2) and fourteen additional render tests.
 
 A manual check on real Win+V is still needed for where Windows places a centered panel (multi-monitor, mixed DPI, taskbar) and for keyboard navigation with the row hidden.
 
-## 1.6.1: Win+V did not open with Center
+## 1.6.1 and 1.6.2: Win+V with Center
 
-On the owner's desktop, 1.6.0 with `center` (turned on while TextInputHost was running) made Win+V show no panel at all. Disassembly of the installed InputApp.dll and TextInput.dll, with their public symbols, showed why:
+The owner first reported that Center did nothing on their desktop with 1.6.0, then that Win+V showed no panel at all with Center turned on while TextInputHost was running. Their log showed the setting change and the panel's WebView being found, and no line about the position or size hooks, because 1.6.0 logged none. There is no log yet from their machine about which position types Windows offers.
 
-- The hooks were not the problem. `ExpressiveSuggestionUIPage::TryShow` calls `ResetControlSize` every time the panel opens, at any width; the hooks are registered at start whatever the setting; and the three InputApp.dll symbol names match the installed PDB.
-- `ShellViewPositionAndSizeManager::GetPlacement` (TextInput.dll) checks that the available sizes have the sent position type. When they don't, it returns before setting the size and placement, so the panel isn't shown.
-- Those sizes come from the shell. When it sends none, `TryPopulatePositionAndSizeOptions` uses FollowingCaret (11), AboveCaretImmovable (13), RightBottomFloating (8) and CenterBottomDocked (2), without CenterScreen (10). The 1.6.0 hook sent 10 without checking, so on such a system Win+V could not open.
+What disassembly of the installed InputApp.dll and TextInput.dll (TextInput PDB 9D65158C96A4438F97AC4F4BE30D902F, age 1) shows:
 
-1.6.1 sends CenterScreen only when the sizes ResetControlSize reads have it with a non-zero size, checked through the map's `HasKey` and `Lookup` during that same call. Otherwise the panel keeps the caret placement. The log now shows which optional hooks were found and each change of placement decision (`Panel position type 11 -> 10 (centered)` or the reason it wasn't centered), once per change.
+- The hooks are not the problem. `ExpressiveSuggestionUIPage::TryShow` calls `ResetControlSize` every time the panel opens, at any width. The hooks are registered at start whatever the setting, and the three InputApp.dll symbol names match the installed PDB.
+- `ShellViewPositionAndSizeManager::GetPlacement` checks that the available sizes have the sent position type. When they don't, it returns before setting the size and placement, so the panel can't be shown. When they do, it caps the requested width and height by the second of the two sizes in the entry (`[rax+8]` at GetPlacement+0x20C). `ResetControlSize` also uses the second size.
+- The available sizes come from the shell. When it sends none, `TryPopulatePositionAndSizeOptions` uses FollowingCaret (11), AboveCaretImmovable (13), RightBottomFloating (8) and CenterBottomDocked (2), without CenterScreen (10).
 
-Whether the owner's shell offers CenterScreen is still unknown without their log. If it doesn't, the panel opens at the caret with a log line saying so, and centering needs another approach.
+So the way 1.6.0 can lose the panel is proven: it sent CenterScreen without checking that Windows offers it. That the owner's machine lacks a CenterScreen size is a hypothesis until their log shows it.
 
-`tests/scaling-settings.test.cpp` replaces the four size limit cases with 26 placement cases. Against 1.6.0 they fail with "Wrong panel position type sent to Windows" and, past that check, "The shell dropped the panel's placement".
+1.6.1 sent CenterScreen only when the sizes `ResetControlSize` reads have it, checked through the map's `HasKey` and `Lookup` during that same call, but it checked only the first size. 1.6.2 requires both sizes to be finite and positive; otherwise the panel keeps the caret placement. The log shows which optional hooks were found and each change of placement decision once: `requested center`, or the reason center wasn't requested (HasKey symbol missing, no size lookup in ResetControlSize, no CenterScreen size, HasKey or Lookup failing with its HRESULT, or unusable sizes with both values). Windows still decides where the panel goes, so the log says what was requested.
+
+If the log shows no CenterScreen size, centering needs another approach, such as offering CenterScreen with FollowingCaret's size or moving the window after the shell places it. Both depend on behavior only a real desktop can show.
+
+`tests/scaling-settings.test.cpp` stands in for `ResetControlSize` and the shell's placement with entries holding two sizes. Against 1.6.0 the cases fail with "Wrong panel position type sent to Windows" and "The shell dropped the panel's placement"; against 1.6.1 with "CenterScreen was requested with an unusable size".

@@ -2,7 +2,7 @@
 // @id              winv-panel-tweaks
 // @name            Win+V Panel Tweaks
 // @description     Resize the Win+V panel, scale clipboard items, search clipboard history, quick-paste with Alt+1-9, label pinned previews, show pinned items, and optionally include browser copies excluded from local history
-// @version         1.6.1
+// @version         1.6.2
 // @author          jayll1303
 // @github          https://github.com/jayll1303
 // @license         MIT
@@ -294,6 +294,7 @@ Source and research notes: https://github.com/jayll1303/WindowsClipboardMods
 #include <atomic>
 #include <cfloat>
 #include <climits>
+#include <cmath>
 #include <cwctype>
 #include <mutex>
 #include <random>
@@ -2759,10 +2760,25 @@ std::atomic<int> g_panelPositionType = kUnknownPositionType;
 // The position type ResetControlSize sends to the shell. It differs from the
 // one above when the panel is centered.
 std::atomic<int> g_placedPositionType = kUnknownPositionType;
-// Whether the available sizes ResetControlSize reads offer CenterScreen with a
-// usable size. When the shell is sent a position type it has no size for, it
-// drops the whole placement and the panel doesn't open.
-std::atomic<bool> g_centerScreenOffered = false;
+// What the available sizes ResetControlSize reads say about CenterScreen. When
+// the shell is sent a position type it has no size for, it drops the whole
+// placement and the panel doesn't open, so CenterScreen is requested only when
+// it has a usable size.
+enum class CenterScreenCheck {
+    NotRun,
+    NoHasKeySymbol,
+    HasKeyFailed,
+    NoKey,
+    LookupFailed,
+    InvalidSize,
+    Usable,
+};
+struct CenterScreenSize {
+    CenterScreenCheck check = CenterScreenCheck::NotRun;
+    HRESULT hr = S_OK;
+    wf::Size sizes[2] = {};
+};
+thread_local CenterScreenSize t_centerScreen;
 thread_local bool t_inResetControlSize = false;
 thread_local bool t_inTrySetPositionAndSize = false;
 
@@ -2809,7 +2825,7 @@ void ResizePanel(void* pThis, wf::Size size) {
 
     g_requestedWidth = resized ? size.Width : 0;
     g_requestedHeight = resized ? size.Height : 0;
-    g_centerScreenOffered = false;
+    t_centerScreen = {};
     t_inResetControlSize = true;
     ResetControlSize_Original(pThis, size);
     t_inResetControlSize = false;
@@ -2820,16 +2836,47 @@ constexpr int kCenterScreenPositionType = 10;
 constexpr int kFollowingCaretPositionType = 11;
 
 // Logs a placement decision when it differs from the last one, so opening the
-// panel again doesn't repeat it.
-void LogPlacement(int requested, int sent, PCWSTR reason, float width, float height) {
-    static int lastRequested = kUnknownPositionType, lastSent = kUnknownPositionType;
-    static PCWSTR lastReason = nullptr;
-    if (requested == lastRequested && sent == lastSent && reason == lastReason) return;
-    lastRequested = requested;
-    lastSent = sent;
-    lastReason = reason;
-    Wh_Log(L"Panel position type %d -> %d (%s), requested size %.0fx%.0f", requested, sent,
-           reason, width, height);
+// panel again doesn't repeat it. Windows decides where the panel goes, so the
+// log says what was requested, not where the panel opened.
+void LogPlacement(int requested, int sent, std::wstring const& reason, float width,
+                  float height) {
+    static std::wstring last;
+    WCHAR line[256];
+    _snwprintf_s(line, _TRUNCATE, L"Panel position type %d -> %d (%s), requested size %.0fx%.0f",
+                 requested, sent, reason.c_str(), width, height);
+    if (last == line) return;
+    last = line;
+    Wh_Log(L"%s", line);
+}
+
+// Why CenterScreen is not requested, from the check of the available sizes.
+std::wstring CenterNotRequestedReason(CenterScreenSize const& center) {
+    WCHAR text[192];
+    switch (center.check) {
+        case CenterScreenCheck::NotRun:
+            return L"center not requested: no size lookup ran in ResetControlSize";
+        case CenterScreenCheck::NoHasKeySymbol:
+            return L"center not requested: the HasKey symbol is missing";
+        case CenterScreenCheck::HasKeyFailed:
+            _snwprintf_s(text, _TRUNCATE, L"center not requested: HasKey(CenterScreen) failed with %08X",
+                         static_cast<unsigned>(center.hr));
+            return text;
+        case CenterScreenCheck::NoKey:
+            return L"center not requested: Windows offers no CenterScreen size";
+        case CenterScreenCheck::LookupFailed:
+            _snwprintf_s(text, _TRUNCATE, L"center not requested: Lookup(CenterScreen) failed with %08X",
+                         static_cast<unsigned>(center.hr));
+            return text;
+        case CenterScreenCheck::InvalidSize:
+            _snwprintf_s(text, _TRUNCATE,
+                         L"center not requested: CenterScreen sizes %gx%g and %gx%g are not usable",
+                         center.sizes[0].Width, center.sizes[0].Height, center.sizes[1].Width,
+                         center.sizes[1].Height);
+            return text;
+        case CenterScreenCheck::Usable:
+            break;
+    }
+    return L"";
 }
 
 // ResetControlSize ends by sending a SizePositionInfo (a copy made for this
@@ -2847,16 +2894,16 @@ TrySetPositionAndSize_t TrySetPositionAndSize_Original;
 void WINAPI TrySetPositionAndSize_Hook(void* pThis, int* info) {
     if (t_inResetControlSize && info) {
         int requested = *info;
-        PCWSTR reason;
+        std::wstring reason;
         if (!g_centerPanel) {
             reason = L"Windows default";
         } else if (requested != kFollowingCaretPositionType) {
-            reason = L"not centered: Windows asked for another position";
-        } else if (!g_centerScreenOffered) {
-            reason = L"not centered: Windows offers no CenterScreen size";
+            reason = L"center not requested: Windows asked for another position";
+        } else if (t_centerScreen.check != CenterScreenCheck::Usable) {
+            reason = CenterNotRequestedReason(t_centerScreen);
         } else {
             *info = kCenterScreenPositionType;
-            reason = L"centered";
+            reason = L"requested center";
         }
         g_placedPositionType = *info;
         auto* sizes = reinterpret_cast<float*>(info + 1);
@@ -2917,6 +2964,44 @@ using AvailableSizeLookup_t = HRESULT(WINAPI*)(void* pThis,
                                                int key,
                                                AvailableSize* result);
 AvailableSizeLookup_t AvailableSizeLookup_Original;
+
+bool IsUsableSize(wf::Size size) {
+    return std::isfinite(size.Width) && std::isfinite(size.Height) && size.Width > 0 &&
+           size.Height > 0;
+}
+
+// GetPlacement and ResetControlSize cap the panel by the second size. Both
+// sizes must be finite and positive, so neither can make the panel empty.
+CenterScreenSize CheckCenterScreen(void* sizes) {
+    CenterScreenSize center;
+    if (!AvailableSizeHasKey_Original) {
+        center.check = CenterScreenCheck::NoHasKeySymbol;
+        return center;
+    }
+    bool found = false;
+    center.hr = AvailableSizeHasKey_Original(sizes, kCenterScreenPositionType, &found);
+    if (FAILED(center.hr)) {
+        center.check = CenterScreenCheck::HasKeyFailed;
+        return center;
+    }
+    if (!found) {
+        center.check = CenterScreenCheck::NoKey;
+        return center;
+    }
+    AvailableSize available{};
+    center.hr = AvailableSizeLookup_Original(sizes, kCenterScreenPositionType, &available);
+    if (FAILED(center.hr)) {
+        center.check = CenterScreenCheck::LookupFailed;
+        return center;
+    }
+    center.sizes[0] = available.size[0];
+    center.sizes[1] = available.size[1];
+    center.check = IsUsableSize(available.size[0]) && IsUsableSize(available.size[1])
+                       ? CenterScreenCheck::Usable
+                       : CenterScreenCheck::InvalidSize;
+    return center;
+}
+
 HRESULT WINAPI AvailableSizeLookup_Hook(void* pThis,
                                         int key,
                                         AvailableSize* result) {
@@ -2925,14 +3010,7 @@ HRESULT WINAPI AvailableSizeLookup_Hook(void* pThis,
         g_panelPositionType = key;
         // The same sizes are sent to the shell right after, so check here
         // whether they offer CenterScreen with a size the panel can open at.
-        bool found = false;
-        AvailableSize center{};
-        g_centerScreenOffered =
-            AvailableSizeHasKey_Original &&
-            SUCCEEDED(AvailableSizeHasKey_Original(pThis, kCenterScreenPositionType, &found)) &&
-            found &&
-            SUCCEEDED(AvailableSizeLookup_Original(pThis, kCenterScreenPositionType, &center)) &&
-            center.size[0].Width > 0 && center.size[0].Height > 0;
+        t_centerScreen = CheckCenterScreen(pThis);
     }
     if (FAILED(hr) || g_requestedWidth <= 0 ||
         (key != g_panelPositionType && key != g_placedPositionType)) {
