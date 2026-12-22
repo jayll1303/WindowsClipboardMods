@@ -260,7 +260,7 @@ the native operation on the original history item.
   scale rules with Command (default, wider, fitted and tall panels with and
   without content scaling, including a live change) and the gapless tab row
   removal under Command.
-- 157 defined asynchronous preview scenarios. Twenty-five are Command theme cases
+- 159 defined asynchronous preview scenarios. Twenty-seven are Command theme cases
   (see [Clipboard themes](#clipboard-themes)); the others retain the original 19 label,
   persistence, cleanup and failure-handling cases; add 16 native delegation,
   keyboard, composition and teardown cases; cover 45 menu/editor geometry
@@ -315,7 +315,7 @@ history. Those behaviors still require live Windhawk testing.
 ## Clipboard themes
 
 1.7.0 ships the theme engine with one theme, Command, and one layout, List.
-The twenty-five EdgeHTML theme cases use synthetic items and Windows' installed CSS:
+The twenty-seven EdgeHTML theme cases use synthetic items and Windows' installed CSS:
 
 - Command draws one-line rows of the same height under the search bar and
   tabs, with the right type per row (labeled pin, text, hex swatch, link,
@@ -381,13 +381,18 @@ The twenty-five EdgeHTML theme cases use synthetic items and Windows' installed 
 - The System appearance follows Windows light and dark mode; high contrast
   colors are present.
 - In a panel fitted to one labeled clip (150 px of list), the clip menu, the
-  header menu, Theme settings and the label editor stay inside the panel and
-  scroll; arrow keys reach Delete and Apply and keep them in view, and a
-  focused Save is scrolled into view.
+  header menu, Theme settings and the label editor stay inside the panel on
+  both axes and scroll; arrow keys reach Delete and Apply and keep them in
+  view, and every action is on top at its center.
+- The same four popups keep every control inside the panel and on top at its
+  center over 64 combinations: panel width 50% and 100%, clip size 50%, 100%,
+  150% and 200%, a panel fitted to one clip and the default height, search on
+  and off, and the first and last clip of a scrolled list. The run also notes
+  rows whose text gets too narrow in the samples of results.json.
 - Clip details are read only for image and no-preview clips without a label:
   a labeled clip is never read, a result that arrives after the clip got a
   label or after disable is dropped, and a clip that leaves the history is
-  forgotten.
+  forgotten, even when search hides every row while the lookup is pending.
 - Windows' tabs stay in the theme's colors, hidden tabs stay hidden, and the
   hidden tab row stays hidden under the theme.
 - The header "..." menu forwards Clear all and opens Theme settings; Escape

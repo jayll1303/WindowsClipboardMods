@@ -126,7 +126,7 @@ int wmain(int argc, wchar_t** argv) {
             result = Await(host.view.InvokeScriptAsync(
                 L"eval", {L"window.__winvTestResult ? JSON.stringify(window.__winvTestResult) : ''"}));
             return !result.empty();
-        }, 90000);
+        }, 240000);
         std::ofstream output(std::filesystem::path(argv[2]), std::ios::binary);
         output << winrt::to_string(result);
         if (!output) throw std::runtime_error("Cannot write test results");

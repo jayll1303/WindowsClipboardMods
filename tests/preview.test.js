@@ -2370,40 +2370,71 @@ window.runPreviewTests = function () {
     });
   });
 
+  function rectOf(outer) {
+    var b = outer.getBoundingClientRect ? outer.getBoundingClientRect() : outer;
+    return { left: b.left, right: b.right, top: b.top, bottom: b.bottom };
+  }
+  // Inside the bounds on both axes.
   function inside(inner, outer, label) {
-    var a = inner.getBoundingClientRect(), b = outer.getBoundingClientRect ? outer.getBoundingClientRect() : outer;
-    assert(a.top >= b.top - 1 && a.bottom <= b.bottom + 1, label + ' (' + Math.round(a.top) + '-' + Math.round(a.bottom) +
-      ' outside ' + Math.round(b.top) + '-' + Math.round(b.bottom) + ')');
+    var a = inner.getBoundingClientRect(), b = rectOf(outer);
+    assert(a.top >= b.top - 1 && a.bottom <= b.bottom + 1 && a.left >= b.left - 1 && a.right <= b.right + 1,
+      label + ' (' + [a.left, a.right, a.top, a.bottom].map(Math.round).join() + ' outside ' + [b.left, b.right, b.top, b.bottom].map(Math.round).join() + ')');
+  }
+  // Scrolled into view, inside the bounds, and the topmost element at its center.
+  function reachable(control, bounds, label) {
+    if (typeof control.focus === 'function') control.focus();
+    inside(control, bounds, label + ' is out of reach');
+    var r = control.getBoundingClientRect(), hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    assert(r.width > 0 && r.height > 0 && hit && (hit === control || control.contains(hit)),
+      label + ' is covered at its center by ' + (hit ? hit.className || hit.tagName : 'nothing'));
+  }
+  function menuActions(menu) {
+    return Array.prototype.filter.call(menu.querySelectorAll('.clipboard-history-items-list-item-action'), function (a) {
+      return a.parentNode === menu && a.offsetWidth > 0;
+    }).sort(function (x, y) { return x.getBoundingClientRect().top - y.getBoundingClientRect().top; });
+  }
+  function visibleButtons(container) {
+    return Array.prototype.filter.call(container.querySelectorAll('button,input'), function (b) { return b.offsetWidth > 0 && b.offsetHeight > 0; });
+  }
+  function addPinAction(entry) {
+    var li = document.createElement('li');
+    li.className = 'clipboard-history-items-list-item-action';
+    entry.row.querySelector('.clipboard-history-items-list-item-actions-primary-view').appendChild(li);
+    ko.applyBindings({ id: entry.item.isPinned() ? 3 : 2 }, li);
+    li.addEventListener('click', function (event) { event.stopPropagation(); });
+  }
+  // A panel at the top of the window whose list area is the scroller.
+  function panelScroller(f, width, height) {
+    windowsWrappers(f);
+    var scroller = f.wrapScroll(height);
+    scroller.classList.add('expanded-view-content');
+    scroller.style.position = 'fixed'; scroller.style.top = '0'; scroller.style.left = '0'; scroller.style.zIndex = '5';
+    scroller.style.width = width + 'px'; f.host.style.width = width + 'px';
+    return scroller;
   }
 
   test('Command popups stay inside a panel fitted to one clip and scroll to every action', function (f) {
     var entry = f.add('small-label', 'secret original token');
     f.storage.setItem(storageKey(entry.item.id), 'Work email');
     // Windows' Unpin action, so the menu holds the same five entries as the panel.
-    var unpin = document.createElement('li');
-    unpin.className = 'clipboard-history-items-list-item-action';
-    entry.row.querySelector('.clipboard-history-items-list-item-actions-primary-view').appendChild(unpin);
-    ko.applyBindings({ id: 3 }, unpin);
+    addPinAction(entry);
     // The panel fitted to one labeled clip: 150 px of list under the tabs.
-    var scroller = f.wrapScroll(150);
-    scroller.classList.add('expanded-view-content');
-    // At the top of the window, as in the panel.
-    scroller.style.position = 'fixed'; scroller.style.top = '0'; scroller.style.left = '0'; scroller.style.zIndex = '5';
+    var scroller = panelScroller(f, 360, 150);
     script(command({clipboardSearch:false, minItems:1, maxItems:1}));
     function menuOf() { return entry.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view'); }
     return settle().then(function () { return openMenu(entry); }).then(function () {
       var menu = menuOf();
       inside(menu, scroller, 'the clip menu leaves the panel');
       assert(menu.scrollHeight > menu.clientHeight + 1, 'the clip menu fits, so the small panel was not reproduced');
-      var items = Array.prototype.filter.call(menu.querySelectorAll('.clipboard-history-items-list-item-action'), function (a) { return a.parentNode === menu; })
-        .sort(function (x, y) { return x.getBoundingClientRect().top - y.getBoundingClientRect().top; });
+      var items = menuActions(menu);
       items[0].focus();
       f.native.press('ArrowUp');
       var last = document.activeElement;
-      assert(last.getAttribute('data-winv-label') === 'Delete', 'ArrowUp from the first action did not reach Delete: ' + (last.getAttribute('data-winv-label') || last.getAttribute('aria-label') || last.className) + ' / ' + items.map(function (a) { return a.getAttribute('data-winv-label') || a.getAttribute('aria-label'); }).join());
+      assert(last.getAttribute('data-winv-label') === 'Delete', 'ArrowUp from the first action did not reach Delete');
       inside(last, menu, 'Delete is not scrolled into view');
       f.native.press('ArrowDown');
       inside(document.activeElement, menu, 'the first action is not scrolled back into view');
+      items.forEach(function (item) { reachable(item, scroller, 'clip menu item ' + (item.getAttribute('data-winv-label') || item.getAttribute('aria-label'))); });
       f.native.press('Escape');
       return settle();
     }).then(function () {
@@ -2413,14 +2444,18 @@ window.runPreviewTests = function () {
       inside(menu, scroller, 'the header menu leaves the panel');
       f.native.press('ArrowUp');
       inside(document.activeElement, menu, 'the last header menu item is not in view');
-      document.activeElement.click();
+      visibleButtons(menu).forEach(function (b) { reachable(b, scroller, 'header menu item ' + b.textContent); });
+      visibleButtons(menu).pop().click();
       var dialog = document.querySelector('.winv-theme-dialog');
       assert(dialog, 'theme settings did not open');
-      inside(dialog, scroller, 'theme settings leave the panel');
+      var view = { left: scroller.getBoundingClientRect().left, right: scroller.getBoundingClientRect().right, top: 0, bottom: scroller.getBoundingClientRect().bottom };
+      inside(dialog, view, 'theme settings leave the panel');
       assert(dialog.scrollHeight > dialog.clientHeight + 1, 'theme settings fit, so the small panel was not reproduced');
+      visibleButtons(dialog)[0].focus();
       f.native.press('ArrowUp');
       assert(document.activeElement.textContent === 'Apply', 'ArrowUp from the first setting did not reach Apply');
       inside(document.activeElement, dialog, 'Apply is not scrolled into view');
+      visibleButtons(dialog).forEach(function (b) { reachable(b, view, 'setting ' + b.textContent); });
       f.native.press('Escape');
       return settle();
     }).then(function () {
@@ -2429,12 +2464,136 @@ window.runPreviewTests = function () {
       var menu = menuOf();
       inside(menu, scroller, 'the label editor leaves the panel');
       inside(input, menu, 'the label field is not in view');
-      var save = menu.querySelector('.winv-preview-editor .winv-preview-save');
-      save.focus();
-      inside(save, menu, 'Save is not scrolled into view');
+      visibleButtons(menu.querySelector('.winv-preview-editor')).forEach(function (b) { reachable(b, scroller, 'editor control ' + (b.textContent || b.tagName)); });
       f.native.press('Escape');
       return settle();
     });
+  });
+
+  // Every popup over the extremes of the valid settings: the smallest (50%)
+  // and default panel width, clip size 50% (minimum), 100, 150 and 200%
+  // (maximum), a panel fitted to one clip and the default height, search on
+  // and off, and the first and last clip of a scrolled list.
+  test('Command popups keep every control reachable across panel widths, clip sizes, heights, search and list ends', function (f) {
+    var entries = [];
+    for (var i = 0; i < 8; i++) entries.push(f.add('sweep-' + i, 'Clip number ' + i + ' with some longer text', i === 0 || i === 7));
+    f.storage.setItem(storageKey('sweep-0'), 'First label');
+    f.storage.setItem(storageKey('sweep-7'), 'Last label');
+    addPinAction(entries[0]); addPinAction(entries[7]);
+    var scroller = panelScroller(f, 360, 332), failures = [], notes = [], combos = [];
+    [180, 360].forEach(function (width) {
+      [50, 100, 150, 200].forEach(function (size) {
+        ['one', 'default'].forEach(function (height) {
+          [false, true].forEach(function (search) {
+            ['first', 'last'].forEach(function (end) { combos.push({ width: width, size: size, height: height, search: search, end: end }); });
+          });
+        });
+      });
+    });
+    function menuOf(entry) { return entry.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view'); }
+    function S() { return window.__winvPanelTweaks || {}; }
+    function attempt(name, check) { try { check(); } catch (error) { failures.push(name + ': ' + error.message); } }
+    function run(c) {
+      var name = c.width + 'px ' + c.size + '% ' + c.height + (c.search ? ' search' : ' no-search') + ' ' + c.end;
+      var entry = c.end === 'first' ? entries[0] : entries[7], view, panel;
+      function stage(label, next) {
+        return function (value) {
+          try { return Promise.resolve(next(value)).then(null, function (error) { failures.push(name + ' ' + label + ': ' + error.message); }); }
+          catch (error) { failures.push(name + ' ' + label + ': ' + error.message); }
+        };
+      }
+      if (S().themeDialog) S().themeDialog();
+      scroller.style.height = '332px'; scroller.scrollTop = 0;
+      f.host.style.width = c.width + 'px'; scroller.style.width = c.width + 'px';
+      script(command({clipboardSearch:c.search, itemScale:c.size}));
+      return settle().then(function () {
+        var top = scroller.getBoundingClientRect().top;
+        // One visible clip: the list ends under the first clip.
+        if (c.height === 'one') scroller.style.height = Math.ceil(entries[0].row.getBoundingClientRect().bottom - top + 2) + 'px';
+        if (c.end === 'last') scroller.scrollTop = scroller.scrollHeight;
+        window.__winvPanelTweaks.runPassSync();
+        var s = scroller.getBoundingClientRect(), footer = document.querySelector('.winv-theme-footer');
+        view = { left: s.left, right: s.right, top: s.top, bottom: Math.min(s.bottom, window.innerHeight - footer.offsetHeight) };
+        panel = { left: s.left, right: s.right, top: 0, bottom: s.bottom };
+        // Rows, chips and the search field.
+        var row = entry.row.getBoundingClientRect(), text = entry.row.querySelector('.winv-preview-label') || entry.row.querySelector('.clipboard-history-items-list-item-text');
+        attempt(name + ' row', function () { inside(entry.row, { left: s.left, right: s.right, top: -1e6, bottom: 1e6 }, 'row is wider than the panel'); });
+        var textWidth = text ? text.getBoundingClientRect().width : 0;
+        if (textWidth < 24) notes.push(name + ': row text is ' + Math.round(textWidth) + ' px wide');
+        if (row.height > view.bottom - view.top) notes.push(name + ': a row (' + Math.round(row.height) + ' px) is taller than the list area');
+        var input = f.host.querySelector('.winv-search-input');
+        if (c.search && input && input.getBoundingClientRect().width < 60) notes.push(name + ': search field is ' + Math.round(input.getBoundingClientRect().width) + ' px wide');
+        // The Alt digit chip is drawn in the row's right padding.
+        var content = entry.row.querySelector('.clipboard-history-items-list-item-content');
+        if (content && content.getBoundingClientRect().right > s.right + 1) notes.push(name + ': the Alt digit chip area is cut off');
+      }).then(stage('clip menu', function () { return openMenu(entry).then(function () {
+        var menu = menuOf(entry);
+        attempt(name + ' clip menu', function () {
+          assert(menu, 'clip menu did not open');
+          inside(menu, view, 'clip menu leaves the panel');
+          menuActions(menu).forEach(function (item) { reachable(item, view, 'clip menu item ' + (item.getAttribute('data-winv-label') || item.getAttribute('aria-label'))); });
+        });
+        f.native.press('Escape');
+        return settle().then(function () { return entry.item.hideSecondaryViewAsync(); }).then(settle);
+      }); })).then(stage('label editor', function () { return openEditor(entry).then(function () {
+        var menu = menuOf(entry), editor = menu && menu.querySelector('.winv-preview-editor');
+        attempt(name + ' label editor', function () {
+          assert(editor, 'label editor did not open');
+          inside(menu, view, 'label editor leaves the panel');
+          visibleButtons(editor).forEach(function (b) { reachable(b, view, 'editor control ' + (b.textContent || b.tagName)); });
+        });
+        f.native.press('Escape');
+        return settle().then(function () { return entry.item.hideSecondaryViewAsync(); }).then(settle);
+      }); })).then(stage('header menu', function () {
+        var more = f.host.querySelector('.winv-theme-more');
+        more.click();
+        var menu = document.querySelector('.winv-theme-menu');
+        attempt(name + ' header menu', function () {
+          assert(menu, 'header menu did not open');
+          inside(menu, view, 'header menu leaves the panel');
+          visibleButtons(menu).forEach(function (b) { reachable(b, view, 'header menu item ' + b.textContent); });
+        });
+        if (!menu) return settle();
+        visibleButtons(menu).pop().click();
+        var dialog = document.querySelector('.winv-theme-dialog');
+        attempt(name + ' theme settings', function () {
+          assert(dialog, 'theme settings did not open');
+          inside(dialog, panel, 'theme settings leave the panel');
+          visibleButtons(dialog).forEach(function (b) { reachable(b, panel, 'setting ' + b.textContent); });
+        });
+        f.native.press('Escape');
+        return settle();
+      }));
+    }
+    var chain = settle();
+    combos.forEach(function (c) { chain = chain.then(function () { return run(c); }); });
+    return chain.then(function () {
+      samples.push({ name: 'Command popup sweep', combos: combos.length, notes: notes });
+      assert(!failures.length, failures.length + ' unreachable: ' + failures.join(' | '));
+    });
+  });
+
+  test('Command does not read a clip deleted while the lookup is pending when the filter hides every row', function (f) {
+    var image = f.add('pend-image', 'Image', false, 'image'), other = f.add('pend-text', 'Alpha text', false);
+    var reads = [], answer;
+    window.NativeBridge_8 = { getClipboardItemsAsync: function () {
+      return new Promise(function (resolve) { answer = resolve; });
+    } };
+    script(command());
+    return settle().then(function () {
+      assert(typeof answer === 'function', 'the history lookup did not start');
+      return typeSearch(f, 'zzz');
+    }).then(function () {
+      assert(getComputedStyle(other.row).display === 'none' && getComputedStyle(image.row).display === 'none', 'the filter did not hide every row');
+      f.list.items.remove(image.item); image.row.parentNode.removeChild(image.row);
+      window.__winvPanelTweaks.runPassSync();
+      answer([{ id: '{PEND-IMAGE}', data: { availableFormats: { size: 1, 0: 'HTML Format' },
+        getHtmlFormatAsync: function () { reads.push('pend-image'); return Promise.resolve('<img src="https://images.example/gone.png">'); } } }]);
+      return settle();
+    }).then(function () {
+      assert(!reads.length, 'a deleted clip was read: ' + reads.join());
+      delete window.NativeBridge_8;
+    }, function (error) { delete window.NativeBridge_8; throw error; });
   });
 
   test('Command reads clip details only for clips without a label and forgets clips that leave the history', function (f) {
