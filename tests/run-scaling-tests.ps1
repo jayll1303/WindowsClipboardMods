@@ -143,9 +143,10 @@ $nativeHistoryItemDiffMethods = $windowsJs.Substring($itemDiffStart, $itemDiffEn
 $sourceText = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $Source))
 $scriptMatch = [regex]::Match($sourceText, '(?s)kScriptTemplate\[\]\s*=\s*LR"JS\((.*?)\)JS";')
 $restoreMatch = [regex]::Match($sourceText, '(?s)kRestorePageConfig\[\]\s*=\s*(.*?);')
-if (-not $scriptMatch.Success -or -not $restoreMatch.Success) { throw 'Could not extract the production page script/config.' }
+$openMatch = [regex]::Match($sourceText, '(?s)PanelOpenScript\(bool pinnedOnly\) \{\s*return std::wstring\(LR"JS\((.*?)\)JS"\)')
+if (-not $scriptMatch.Success -or -not $restoreMatch.Success -or -not $openMatch.Success) { throw 'Could not extract the production page script/config.' }
 $restore = ([regex]::Matches($restoreMatch.Groups[1].Value, 'L"([^"]*)"') | ForEach-Object { $_.Groups[1].Value }) -join ''
-$assets = @{ script = $scriptMatch.Groups[1].Value; configs = $native.configs;
+$assets = @{ script = $scriptMatch.Groups[1].Value; panelOpen = $openMatch.Groups[1].Value; configs = $native.configs;
     nativeUpdateViewListBinding = $nativeUpdateViewListBinding; nativeCreateMessageView = $nativeCreateMessageView;
     nativeUpdateViewListBindingWithoutLayoutManager = $nativeUpdateViewListBindingWithoutLayoutManager;
     nativeDelegationModel = $nativeDelegationModel; nativeKeyboardHandler = $nativeKeyboardHandler;

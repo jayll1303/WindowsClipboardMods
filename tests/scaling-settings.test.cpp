@@ -328,6 +328,37 @@ int main(int argc, char** argv) {
             }
         }
 
+        // Command with a wider, centered panel and fitted items: the width and
+        // position stay as set and the collapsed title row leaves the fitted
+        // height, whether the shell places the panel at once or later.
+        for (bool placeNow : {true, false}) {
+            AvailableSizes sizes = withCenter;
+            settings = {};
+            settings.width = 200;
+            settings.maxItems = 4;
+            settings.hideAllTabs = true;
+            settings.position = L"center";
+            themeSetting = L"command";
+            LoadSettings();
+            Check(g_theme == L"command" && g_centerPanel && g_panelWidthPercent == 200,
+                  "Command changed the width or position settings");
+            g_placeNow = placeNow;
+            g_fittedHeight = 300;
+            g_hiddenTitle.push_back({});
+            OpenPanel(sizes);
+            float fitted = std::min(300.0f - (kDefaultPanelHeight - kDefaultContentHeight), workArea.Height);
+            Check(g_placement.shown && IsShownInWorkArea(workArea), "Command's panel was not placed");
+            Check(g_placement.type == kCenterScreenPositionType, "Command's panel was not centered");
+            Check(g_placement.width == wider, "Command's panel lost its width");
+            Check(g_requestedHeight == fitted && g_placement.height == fitted,
+                  "Command's fitted height kept the collapsed title row");
+            g_hiddenTitle.clear();
+            g_fittedHeight = 0;
+            themeSetting = L"";
+            settings = {};
+            checks++;
+        }
+
         // CenterScreen is requested only when both of its sizes are finite and
         // positive. Otherwise the panel keeps the caret placement and still
         // opens inside the work area, at once or when next shown.

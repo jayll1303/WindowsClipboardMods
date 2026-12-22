@@ -299,6 +299,49 @@ window.runScalingTests = function () {
     near(panel.getBoundingClientRect().top, top, 'content did not move back');
   });
 
+  // The same panels with the Command theme: the theme adds only its name to
+  // the configuration, so Windows' scale and the mod's overrides stay as they are.
+  function command(panel, scaleContent, itemScale) {
+    return Object.assign(JSON.parse(JSON.stringify(config(panel, scaleContent, itemScale))), { theme: 'command' });
+  }
+  test('Command keeps the scale for the default, wider and fitted panels with and without content scaling', function () {
+    [DEFAULT, WIDE, FITTED, TALL].forEach(function (panel) {
+      [false, true].forEach(function (scaleContent) {
+        reset();
+        var status = script(command(panel, scaleContent, 100));
+        assert(status === 'installed' && document.body.classList.contains('winv-theme'), 'Command did not install');
+        near(notify(panel[0], panel[2], 0), expectedFactor(panel, scaleContent, 0),
+          'Command scale for ' + panel.join('/') + (scaleContent ? ' with' : ' without') + ' content scaling');
+        // A settings change while the panel is open keeps the rule.
+        script(command(panel, !scaleContent, 100));
+        near(syncCss(), expectedFactor(panel, !scaleContent, 0), 'Command scale after a live change for ' + panel.join('/'));
+      });
+    });
+    reset();
+    assert(!document.body.classList.contains('winv-theme'), 'Command survived disable');
+    near(notify(100, 100, 0), expectedFactor(DEFAULT, false, 0), 'Windows scale not restored after Command');
+  });
+
+  test('Command with only Clipboard left removes the tab row without a gap and brings it back', function () {
+    reset();
+    var row = document.getElementById('navigation-row');
+    var panel = document.getElementById('panel');
+    var base = command(DEFAULT, false, 100);
+    script(base);
+    var top = panel.getBoundingClientRect().top, rowHeight = row.getBoundingClientRect().height;
+    assert(rowHeight > 0, 'fixture row has no height under Command');
+    var only = JSON.parse(JSON.stringify(base));
+    only.hidden = ['recent', 'emoji', 'gif', 'kaomoji', 'symbol'];
+    only.hideTabRow = true;
+    script(only);
+    assert(row.hidden && row.getBoundingClientRect().height === 0, 'row still occupies space under Command');
+    near(panel.getBoundingClientRect().top, top - rowHeight, 'content did not move up under Command');
+    script(base);
+    assert(!row.hidden, 'row not restored under Command');
+    near(panel.getBoundingClientRect().top, top, 'content did not move back under Command');
+    reset();
+  });
+
   reset();
   apply(FITTED, false, 75);
   var passed = tests.filter(function (entry) { return entry.passed; }).length;

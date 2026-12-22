@@ -2051,6 +2051,325 @@ window.runPreviewTests = function () {
     });
   });
 
+  function lastHeight(f) {
+    var heights = (f.storeMessages || []).filter(function (m) { return m.op === 'height'; });
+    return heights.length ? heights[heights.length - 1].height : 0;
+  }
+  function altDigit(f, digit) {
+    var code = 48 + digit;
+    f.native.shortcut(code, true, 64); f.native.shortcut(code, false, 64); f.native.shortcut(18, false, 0);
+  }
+  function visibleRows(entries) {
+    return entries.filter(function (e) { return getComputedStyle(e.row).display !== 'none'; });
+  }
+  function badges(entries) { return entries.map(function (e) { return e.row.getAttribute('data-winv-index') || '-'; }).join(); }
+  function searchInput(f) { return f.host.querySelector('.winv-search-input'); }
+  function typeSearch(f, text) {
+    searchInput(f).focus();
+    return settle().then(function () { f.native.type(text); return settle(); });
+  }
+  var ALL_TABS = ['recent', 'emoji', 'gif', 'kaomoji', 'symbol'];
+
+  test('Command fits its rows with the hidden tab row, minimum visible items and a larger scale', function (f) {
+    var nav = document.createElement('div');
+    nav.className = 'expanded-view-navigation'; nav.style.height = '40px';
+    nav.setAttribute('data-winv-hidden-row', ''); nav.hidden = true;
+    f.host.parentNode.insertBefore(nav, f.host);
+    var entries = [f.add('scale-a', 'One', false), f.add('scale-b', 'Two', false)];
+    cssVariables('--expanded-view-scale-ratio:1.5;--debug-text-scale-factor:1');
+    script(command({hidden:ALL_TABS, hideTabRow:true, minItems:5, maxItems:6, itemScale:150}));
+    return settle().then(settle).then(function () {
+      assert(getComputedStyle(nav).display === 'none' && nav.getBoundingClientRect().height === 0, 'the hidden tab row came back under Command');
+      var rows = entries.map(function (e) { return e.row.getBoundingClientRect(); }), step = rows[1].top - rows[0].top;
+      // Density Normal is 48 px per row, times the panel scale and the clip size.
+      assert(Math.abs(step - 48 * 1.5 * 1.5) < 2, 'rows ignore the scale or the clip size: ' + step);
+      var footer = document.querySelector('.winv-theme-footer');
+      assert(Math.abs(footer.offsetHeight - 36 * 1.5) < 2, 'key hints ignore the panel scale: ' + footer.offsetHeight);
+      var expected = Math.ceil(32 + rows[1].bottom + 3 * step + footer.offsetHeight + 4), sent = lastHeight(f);
+      assert(Math.abs(sent - expected) <= 1, 'fitted height ' + sent + ' does not reserve three scaled Command rows (' + expected + ')');
+      script(command({hidden:ALL_TABS, hideTabRow:true, minItems:5, maxItems:6, itemScale:100}));
+      return settle();
+    }).then(function () {
+      var rows = entries.map(function (e) { return e.row.getBoundingClientRect(); }), step = rows[1].top - rows[0].top;
+      assert(Math.abs(step - 48 * 1.5) < 2, 'a live clip size change did not resize the rows: ' + step);
+      var footer = document.querySelector('.winv-theme-footer');
+      var expected = Math.ceil(32 + rows[1].bottom + 3 * step + footer.offsetHeight + 4);
+      assert(Math.abs(lastHeight(f) - expected) <= 1, 'fitted height did not follow the live clip size change');
+    }).then(function () {
+      cssVariables('--expanded-view-scale-ratio:1;--debug-text-scale-factor:1');
+      nav.parentNode.removeChild(nav);
+    }, function (error) {
+      cssVariables('--expanded-view-scale-ratio:1;--debug-text-scale-factor:1');
+      nav.parentNode.removeChild(nav);
+      throw error;
+    });
+  });
+
+  test('Command search inside the Pinned view numbers and pastes only matching pinned clips', function (f) {
+    var loose = f.add('sp-loose', 'Alpha loose', false), first = f.add('sp-first', 'Alpha pinned');
+    var other = f.add('sp-other', 'Beta pinned'), second = f.add('sp-second', 'Alpha second');
+    var all = [loose, first, other, second];
+    script(command());
+    return settle().then(function () {
+      f.host.querySelector('.winv-pinned-action button').click();
+      return settle();
+    }).then(function () {
+      assert(badges(all) === '-,1,2,3', 'Pinned numbering is wrong: ' + badges(all));
+      return typeSearch(f, 'alpha');
+    }).then(function () {
+      assert(visibleRows(all).map(function (e) { return e.item.id; }).join() === 'sp-first,sp-second', 'search in Pinned shows the wrong clips');
+      assert(badges(all) === '-,1,-,2', 'search in Pinned numbers the wrong clips: ' + badges(all));
+      altDigit(f, 2);
+      assert(second.item.selected === 1 && first.item.selected === 0 && loose.item.selected === 0, 'Alt+2 pasted the wrong clip');
+      f.native.press('Escape');
+      return settle();
+    }).then(function () {
+      assert(f.native.stats.collapses === 0, 'the first Escape closed the panel');
+      assert(f.host.querySelector('.winv-pinned-on') && getComputedStyle(loose.row).display === 'none', 'Escape left the Pinned view');
+      assert(badges(all) === '-,1,2,3', 'numbers did not come back after clearing the search: ' + badges(all));
+      f.host.querySelector('.winv-theme-all').click();
+      return settle();
+    }).then(function () {
+      assert(badges(all) === '1,2,3,4', 'All did not number every clip: ' + badges(all));
+    });
+  });
+
+  test('Command search finds a labeled clip by its label and its original while the label keeps masking it', function (f) {
+    var plain = f.add('ls-plain', 'Something else', false), labeled = f.add('ls-label', 'secret original token');
+    f.storage.setItem(storageKey(labeled.item.id), 'Work email');
+    script(command());
+    return settle().then(function () {
+      return typeSearch(f, 'work');
+    }).then(function () {
+      assert(getComputedStyle(plain.row).display === 'none' && getComputedStyle(labeled.row).display !== 'none', 'the label did not match');
+      assert(!nativeTextShown(labeled) && labeled.row.querySelector('.winv-preview-label'), 'searching by label showed the original');
+      assert(labeled.row.getAttribute('data-winv-index') === '1', 'the labeled match is not number 1');
+      f.native.press('Escape');
+      return settle();
+    }).then(function () {
+      return typeSearch(f, 'token');
+    }).then(function () {
+      assert(getComputedStyle(plain.row).display === 'none' && getComputedStyle(labeled.row).display !== 'none', 'the masked original did not match');
+      assert(!nativeTextShown(labeled), 'searching by the original showed it');
+      altDigit(f, 1);
+      assert(labeled.item.selected === 1 && plain.item.selected === 0, 'Alt+1 did not paste the labeled clip');
+    });
+  });
+
+  test('switching between Windows default and Command while the panel is open keeps the settings and the view', function (f) {
+    var loose = f.add('sw-loose', 'Apple loose', false), pinned = f.add('sw-pin', 'Apple pinned original');
+    var other = f.add('sw-other', 'Banana pinned');
+    var all = [loose, pinned, other];
+    f.storage.setItem(storageKey(pinned.item.id), 'Apple label');
+    var shared = {clipboardSearch:true, quickPaste:true, pinnedView:true, pinnedButton:true, itemScale:150, minItems:5, maxItems:3, hidden:['gif']};
+    var nativeSettings = Object.assign({}, config, shared), commandSettings = command(shared);
+    var nativeBox, nativeHeight, nativeStyle;
+    function viewKept(label) {
+      assert(getComputedStyle(loose.row).display === 'none' && getComputedStyle(other.row).display === 'none' &&
+        getComputedStyle(pinned.row).display !== 'none', label + ': the Pinned view or the search filter was lost');
+      assert(pinned.row.getAttribute('data-winv-index') === '1', label + ': the shortcut number was lost');
+      assert(!nativeTextShown(pinned) && pinned.row.querySelector('.winv-preview-label'), label + ': the label stopped masking the clip');
+      assert(searchInput(f) && f.host.querySelectorAll('.winv-search-input').length === 1, label + ': search box missing or duplicated');
+    }
+    script(nativeSettings);
+    return settle().then(function () {
+      f.host.querySelector('.winv-pinned-action button').click();
+      return settle();
+    }).then(function () {
+      return typeSearch(f, 'apple');
+    }).then(function () {
+      viewKept('Windows default');
+      nativeBox = rowBox(pinned); nativeHeight = lastHeight(f);
+      nativeStyle = document.getElementById('winv-panel-tweaks-item-scale-style').textContent;
+      assert(nativeHeight > 0, 'Windows default sent no fitted height');
+      script(commandSettings);
+      return settle();
+    }).then(function () {
+      viewKept('Command');
+      assert(document.body.classList.contains('winv-theme-on') && pinned.row.parentNode.getAttribute('data-layout') === '1', 'Command did not take over');
+      assert(f.host.querySelector('.winv-pinned-on') && !f.host.querySelector('.winv-theme-all.winv-tab-on'), 'Command did not show the Pinned tab as active');
+      var row = pinned.row.getBoundingClientRect(), footer = document.querySelector('.winv-theme-footer');
+      var expected = Math.ceil(32 + row.bottom + 4 * row.height + footer.offsetHeight + 4);
+      assert(Math.abs(lastHeight(f) - expected) <= 1, 'Command did not refit: ' + lastHeight(f) + ' instead of ' + expected);
+      altDigit(f, 1);
+      assert(pinned.item.selected === 1 && loose.item.selected === 0, 'Alt+1 under Command pasted the wrong clip');
+      script(nativeSettings);
+      return settle();
+    }).then(function () {
+      viewKept('back to Windows default');
+      assert(!themeArtifacts(), 'Windows default kept theme state');
+      assert(rowBox(pinned) === nativeBox, 'the native row did not get its size back');
+      assert(document.getElementById('winv-panel-tweaks-item-scale-style').textContent === nativeStyle, 'the clip size changed');
+      assert(Math.abs(lastHeight(f) - nativeHeight) <= 1, 'the native fitted height did not come back: ' + lastHeight(f) + ' instead of ' + nativeHeight);
+      script(commandSettings);
+      return settle();
+    }).then(function () {
+      viewKept('Command again');
+      ['.winv-theme-more', '.winv-theme-all', '.winv-theme-footer', '#winv-theme-style'].forEach(function (sel) {
+        assert(document.querySelectorAll(sel).length === 1, 'switching twice duplicated ' + sel);
+      });
+      script(scalingAssets.restore);
+      assert(!themeArtifacts() && badges(all) === '-,-,-', 'disable after switching left mod state');
+    });
+  });
+
+  test('Command shows image and no-preview clips as rows of the same height', function (f) {
+    var image = f.add('ic-image', 'Image', false, 'image'), none = f.add('ic-none', 'Unused', false, 'none'), text = f.add('ic-text', 'Text', false);
+    script(command());
+    return settle().then(function () {
+      assert(image.row.getAttribute('data-winv-row') === 'img', 'image clip is not an image row');
+      var height = text.row.getBoundingClientRect().height;
+      [image, none].forEach(function (entry) {
+        assert(Math.abs(entry.row.getBoundingClientRect().height - height) < 1.5, 'row height differs: ' + entry.item.id);
+      });
+      var row = image.row.getBoundingClientRect(), frame = image.row.querySelector('.clipboard-history-items-list-item-imageframe').getBoundingClientRect();
+      assert(frame.width > 0 && frame.top >= row.top - 1 && frame.bottom <= row.bottom + 1, 'thumbnail does not fit its row');
+      assert(image.row.getAttribute('data-winv-index') === '1' && none.row.getAttribute('data-winv-index') === '2', 'image and no-preview clips lost their numbers');
+    });
+  });
+
+  test('Command clip menu pins, unpins and deletes through Windows actions without pasting', function (f) {
+    var pinned = f.add('mp-pinned', 'Pinned clip'), loose = f.add('mp-loose', 'Loose clip', false), clicks = [];
+    [pinned, loose].forEach(function (entry) {
+      var li = document.createElement('li');
+      li.className = 'clipboard-history-items-list-item-action';
+      entry.row.querySelector('.clipboard-history-items-list-item-actions-primary-view').appendChild(li);
+      ko.applyBindings({ id: entry.item.isPinned() ? 3 : 2 }, li);
+      // Like the fixture's other Windows actions, an action click is not a row selection.
+      li.addEventListener('click', function (event) { event.stopPropagation(); clicks.push(entry.item.id); entry.item.isPinned(!entry.item.isPinned()); });
+    });
+    function menuOf(e) { return e.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view'); }
+    script(command({clipboardSearch:false}));
+    return settle().then(function () {
+      return openMenu(loose);
+    }).then(function () {
+      var cell = menuOf(loose).querySelector('.winv-theme-pin-cell');
+      assert(cell && cell.getAttribute('aria-label') === 'Pin', 'menu has no Pin for an unpinned clip');
+      cell.click();
+      return settle();
+    }).then(function () {
+      assert(clicks.join() === 'mp-loose' && loose.item.isPinned(), 'Pin did not use the Windows action');
+      assert(loose.item.selected === 0 && pinned.item.selected === 0, 'Pin pasted a clip');
+      assert(loose.item.hidden === 1 && loose.row.hasAttribute('data-winv-pinned'), 'Pin did not close the menu or mark the clip');
+      return openMenu(pinned);
+    }).then(function () {
+      var menu = menuOf(pinned);
+      assert(menu.querySelector('.winv-theme-pin-cell').getAttribute('aria-label') === 'Unpin', 'menu has no Unpin for a pinned clip');
+      var remove = Array.prototype.filter.call(menu.querySelectorAll('.clipboard-history-items-list-item-action'), function (a) {
+        return a.getAttribute('data-winv-label') === 'Delete';
+      })[0];
+      assert(remove, 'menu has no Delete');
+      remove.click();
+      assert(pinned.item.nativeActionsClicked === 1, 'Delete did not reach the Windows action');
+      assert(pinned.item.selected === 0 && loose.item.selected === 0, 'a menu action pasted a clip');
+    });
+  });
+
+  test('opening the panel under Command resets the search, closes theme settings and honors the pinned shortcut', function (f) {
+    var loose = f.add('po-loose', 'Loose clip', false), pinned = f.add('po-pin', 'Pinned clip');
+    function open(pinnedOnly) { window.eval(scalingAssets.panelOpen + pinnedOnly + ')'); return settle(); }
+    script(command());
+    return settle().then(function () {
+      return typeSearch(f, 'loose');
+    }).then(function () {
+      assert(getComputedStyle(pinned.row).display === 'none', 'search did not filter');
+      var more = f.host.querySelector('.winv-theme-more');
+      more.click(); var items = document.querySelectorAll('.winv-theme-menu button'); items[items.length - 1].click();
+      assert(document.querySelector('.winv-theme-dialog'), 'theme settings did not open');
+      return open(true);
+    }).then(function () {
+      assert(!document.querySelector('.winv-theme-dialog'), 'opening the panel left theme settings open');
+      assert(searchInput(f).value === '' && getComputedStyle(pinned.row).display !== 'none', 'opening the panel kept the old search');
+      assert(f.host.querySelector('.winv-pinned-on') && getComputedStyle(loose.row).display === 'none', 'the pinned shortcut did not open Pinned');
+      assert(pinned.row.getAttribute('data-winv-index') === '1', 'Pinned numbering is wrong after opening');
+      assert(document.activeElement === searchInput(f), 'search was not focused on open');
+      return open(false);
+    }).then(function () {
+      assert(f.host.querySelector('.winv-theme-all.winv-tab-on') && getComputedStyle(loose.row).display !== 'none', 'Win+V did not open All');
+      assert(loose.row.getAttribute('data-winv-index') === '1', 'All numbering is wrong after opening');
+    });
+  });
+
+  test('Command label editor opened from a filtered list takes typing and Escape before the search', function (f) {
+    var plain = f.add('le-plain', 'Something else', false), labeled = f.add('le-label', 'secret original token');
+    f.storage.setItem(storageKey(labeled.item.id), 'Work email');
+    var editor;
+    script(command());
+    return settle().then(function () {
+      return typeSearch(f, 'work');
+    }).then(function () {
+      assert(getComputedStyle(plain.row).display === 'none', 'search did not filter');
+      return openEditor(labeled);
+    }).then(function (input) {
+      editor = input;
+      assert(editor.value === 'Work email', 'editor did not open with the label');
+      f.native.type('z');
+      return settle();
+    }).then(function () {
+      assert(/z$/.test(editor.value), 'typing did not reach the label editor: ' + editor.value);
+      assert(searchInput(f).value === 'work' && getComputedStyle(plain.row).display === 'none', 'typing in the editor changed the search');
+      altDigit(f, 1);
+      assert(labeled.item.selected === 0, 'Alt+1 pasted while the label editor was open');
+      f.native.press('Escape');
+      return settle();
+    }).then(function () {
+      assert(!labeled.row.querySelector('.winv-preview-editor input'), 'Escape did not close the editor');
+      assert(searchInput(f).value === 'work' && getComputedStyle(plain.row).display === 'none', 'Escape in the editor cleared the search');
+      assert(f.native.stats.collapses === 0, 'Escape in the editor closed the panel');
+      return labeled.item.hideSecondaryViewAsync().then(settle);
+    }).then(function () {
+      assert(!nativeTextShown(labeled) && labeled.row.querySelector('.winv-preview-label').textContent.indexOf('Work email') >= 0, 'the discarded draft changed the label');
+    });
+  });
+
+  test('Command with the System appearance follows Windows light and dark mode', function (f) {
+    f.add('appearance', 'Text', false);
+    script(command({themeOptions:'0.1', lightTheme:true}));
+    return settle().then(function () {
+      assert(getComputedStyle(document.body).backgroundColor === 'rgb(244, 245, 251)', 'System did not use the light palette: ' + getComputedStyle(document.body).backgroundColor);
+      script(command({themeOptions:'0.1', lightTheme:false}));
+      return settle();
+    }).then(function () {
+      assert(getComputedStyle(document.body).backgroundColor === 'rgb(21, 25, 38)', 'System did not use the dark palette: ' + getComputedStyle(document.body).backgroundColor);
+      var css = document.getElementById('winv-theme-style').textContent;
+      assert(css.indexOf('@media (-ms-high-contrast:active)') >= 0, 'high contrast colors are missing');
+    });
+  });
+
+  test('Command label menu shows the original, brings the label back, saves a new label and clears it', function (f) {
+    var entry = f.add('cl-label', 'secret original token');
+    f.storage.setItem(storageKey(entry.item.id), 'Saved preview');
+    script(command({clipboardSearch:false}));
+    return settle().then(function () { return openMenu(entry); }).then(function () {
+      assert(entry.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view').getAttribute('data-winv-place') === 'pop', 'the label menu is not the Command popup');
+      revealCell(entry).click(); return settle();
+    }).then(function () {
+      assert(!entry.row.querySelector('.winv-preview-label') && nativeTextShown(entry), 'Show original did not show the original under Command');
+      assert(entry.item.selected === 0 && f.storage.getItem(storageKey(entry.item.id)) === 'Saved preview', 'Show original pasted or changed the label');
+      return openMenu(entry);
+    }).then(function () {
+      revealCell(entry).click(); return settle();
+    }).then(function () {
+      assert(entry.row.querySelector('.winv-preview-label') && !nativeTextShown(entry), 'the label did not come back under Command');
+      return openEditor(entry);
+    }).then(function (input) {
+      input.value = 'New label';
+      entry.row.querySelector('.winv-preview-editor .winv-preview-save').click();
+      return settle().then(settle);
+    }).then(function () {
+      assert(f.storage.getItem(storageKey(entry.item.id)) === 'New label' && entry.row.querySelector('.winv-preview-label').textContent.indexOf('New label') >= 0,
+        'Save did not store and show the new label under Command');
+      return openEditor(entry);
+    }).then(function () {
+      entry.row.querySelector('.winv-preview-editor .winv-preview-clear').click();
+      return settle().then(settle);
+    }).then(function () {
+      assert(f.storage.length === 0 && nativeTextShown(entry) && !entry.row.querySelector('.winv-preview-label'), 'Clear did not remove the label under Command');
+      assert(entry.row.getAttribute('data-winv-row') !== 'pin', 'the cleared clip still shows the label mark');
+      assert(entry.item.selected === 0, 'label editing pasted the clip');
+    });
+  });
+
   test('themes keep Windows tabs, the hidden tabs and the hidden tab row', function (f) {
     f.add('tabs', 'Text');
     var nav = document.createElement('div'), gif = document.createElement('div'), emoji = document.createElement('div');

@@ -218,7 +218,7 @@ the native operation on the original history item.
 
 ## Coverage
 
-- 160 native settings cases include the production C++ source with in-memory
+- 162 native settings cases include the production C++ source with in-memory
   settings. They check input limits/defaults, visible item and text line
   limits, `scaleContent` to `keepScale` mapping (panel width or fitted items),
   independence of panel width and item size, the tab row flag, and the panel
@@ -241,7 +241,9 @@ the native operation on the original history item.
   invalid values leave the page configuration exactly as without a theme;
   Command adds only its name and keeps width, item and line limits, position
   and the tab row flag; and a fitted height drops the 32-DIP title row only
-  while a theme has collapsed it.
+  while a theme has collapsed it. Two more open a Command panel at 200% width,
+  centered, with fitted items and the title row collapsed, placed at once or
+  later: it stays centered and wide and its height leaves out the title row.
   The resulting production configurations feed the browser tests.
 - 120 render combinations cover six panels (width, maximum visible items and
   the rendered height), panel scaling on/off, collapsed-view heights of 0 and
@@ -251,8 +253,11 @@ the native operation on the original history item.
   off, width-only changes, newly rendered rows, resetting to 100%, disabling
   the mod, the normal scale on the first open when the page got its size
   before the script, scaling changes without a new panel size, and removing
-  the tab row without a gap when only Clipboard is left.
-- 145 defined asynchronous preview scenarios. Thirteen are Command theme cases
+  the tab row without a gap when only Clipboard is left. Two more repeat the
+  scale rules with Command (default, wider, fitted and tall panels with and
+  without content scaling, including a live change) and the gapless tab row
+  removal under Command.
+- 155 defined asynchronous preview scenarios. Twenty-three are Command theme cases
   (see [Clipboard themes](#clipboard-themes)); the others retain the original 19 label,
   persistence, cleanup and failure-handling cases; add 16 native delegation,
   keyboard, composition and teardown cases; cover 45 menu/editor geometry
@@ -307,7 +312,7 @@ history. Those behaviors still require live Windhawk testing.
 ## Clipboard themes
 
 1.7.0 ships the theme engine with one theme, Command, and one layout, List.
-The thirteen EdgeHTML theme cases use synthetic items and Windows' installed CSS:
+The twenty-three EdgeHTML theme cases use synthetic items and Windows' installed CSS:
 
 - Command draws one-line rows of the same height under the search bar and
   tabs, with the right type per row (labeled pin, text, hex swatch, link,
@@ -345,6 +350,33 @@ The thirteen EdgeHTML theme cases use synthetic items and Windows' installed CSS
 - With 30 clips, no row is cut by the key hints: they start where the last
   whole row ends, grow by less than one row, and the list can scroll its last
   row clear of them. Disable removes the inline sizing.
+- With the hidden tab row, Minimum visible items 5, a 1.5x panel scale and
+  150% clip size, the fitted height reserves the missing rows at the scaled
+  Command row height and the scaled key hints, also after a live clip size
+  change.
+- Search inside the Pinned view shows and numbers only matching pinned clips,
+  Alt+2 pastes the second match, and Escape clears the search but keeps
+  Pinned.
+- Search finds a labeled clip by its label and by its masked original without
+  showing the original, and Alt+1 pastes the clip. The label editor opened from
+  a filtered list takes typing and the first Escape, blocks Alt+1, and leaves
+  the search as it was.
+- Switching between Windows default and Command while the panel is open, with
+  search, a Pinned view, a label, clip size, item limits and hidden tabs set,
+  keeps the filter, the Pinned view, the numbers and the mask, refits the panel
+  for each, gives the native row and fitted height back exactly, and does not
+  duplicate theme elements.
+- Image and no-preview clips are rows of the same height with the thumbnail
+  inside the row.
+- The label menu under Command shows the original, brings the label back,
+  saves a new label and clears it without pasting.
+- The clip menu's Pin and Unpin use Windows' own action, and Delete reaches
+  Windows' action, without pasting.
+- Opening the panel (the production open script) clears the search, closes
+  Theme settings, opens Pinned for the pinned shortcut and All for Win+V, and
+  focuses search.
+- The System appearance follows Windows light and dark mode; high contrast
+  colors are present.
 - Windows' tabs stay in the theme's colors, hidden tabs stay hidden, and the
   hidden tab row stays hidden under the theme.
 - The header "..." menu forwards Clear all and opens Theme settings; Escape
