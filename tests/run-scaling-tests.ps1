@@ -2,7 +2,7 @@ param(
     [string]$Compiler = "$env:ProgramFiles\Windhawk\Compiler\bin\clang++.exe",
     [string]$Package = "$env:WINDIR\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\WindowsInternal.ComposableShell.Experiences.SuggestionUIUndocked\app.appx",
     [string]$Source = (Join-Path $PSScriptRoot '..\mods\winv-panel-tweaks.wh.cpp'),
-    # Render themes instead of testing, e.g. -Gallery command,paper,studio@180,glass:light
+    # Render themes instead of testing, e.g. -Gallery command,command@150,command:light
     # :light or :dark picks Windows' mode, =light or =dark the theme's Appearance.
     # Add +menu to show the labeled clip's menu, or +edit for its label editor.
     [string[]]$Gallery,

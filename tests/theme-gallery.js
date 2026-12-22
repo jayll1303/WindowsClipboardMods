@@ -166,7 +166,7 @@
     }
     // Windows' action list for the labeled clip, as its "..." opens it.
     function openMenu() {
-      var row = listElement.querySelectorAll('li[ux-test-class]')[gallery.theme === 'shelf' ? 1 : 2];
+      var row = listElement.querySelectorAll('li[ux-test-class]')[2];
       var icon = '<span class="clipboard-history-items-list-item-action-icon" style="font-family:Segoe Fluent Icons,Segoe MDL2 Assets">';
       var menu = document.createElement('ul');
       menu.className = 'clipboard-history-items-list-item-actions-secondary-view js-tabstop-container';
