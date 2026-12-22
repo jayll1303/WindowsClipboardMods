@@ -23,6 +23,30 @@ The concept image is the acceptance target. The repository's
 Windows' clipboard styles and synthetic clips; it is not a screenshot of the
 live panel.
 
+The render matches the concept's structure: the search field with the "..."
+button inside its right end and a rule under it, All and Pinned (with a pin
+glyph) with an accent underline under the active tab, an accent bar at the
+left of the selected row, a pin after a pinned clip's name, a tag for labeled
+clips, `</>` for commands, lines for text, and the key hints. The rows and the
+search field share the same left and right edges at any panel width and
+scale. Known differences:
+
+- Windows' own tab strip (Emoji, GIF, ...) stays above the search bar; the
+  hidden tab row setting removes it.
+- At the default panel height a row band can stay empty above the key hints,
+  because the hints start where the last whole row ends (see below).
+- An image row shows the image's name when Windows knows it, and its size
+  otherwise; the concept shows the size.
+- Row height, font sizes and the search caret follow Windows' panel scale and
+  the Density setting rather than the concept's proportions.
+- Windows' icon fonts have no angle-bracket code icon, so the command mark is
+  the text `</>` in the code font.
+
+Windows centers the clipboard list inside two wrappers and sizes it from the
+panel width. Command overrides both so the list takes the header's margins;
+the EdgeHTML suite checks the edges at 280, 360 and 540 px and at 1x and 1.5x
+scale.
+
 ## What stays the same
 
 - **Windows default** (`clipboardTheme: native`, the default) leaves the panel
@@ -50,7 +74,9 @@ Command shows one line per clip, so "Minimum text lines" and "Maximum text
 lines" apply only to Windows' native cards. "Maximum visible items" fits the
 first visible Command rows, and "Minimum visible items" reserves missing rows
 at Command's row height. The fitted height includes the key hints at the
-bottom. The page counts the native 32-DIP title row; while the theme has
+bottom. When the panel is not fitted, the key hints start where the last whole
+row ends instead of cutting a row in half; item fitting still counts only the
+hints' own height, so the two do not feed each other. The page counts the native 32-DIP title row; while the theme has
 collapsed that row, the native side leaves it out of the requested height.
 
 ## Theme settings

@@ -252,7 +252,7 @@ the native operation on the original history item.
   the mod, the normal scale on the first open when the page got its size
   before the script, scaling changes without a new panel size, and removing
   the tab row without a gap when only Clipboard is left.
-- 142 defined asynchronous preview scenarios. Ten are Command theme cases
+- 145 defined asynchronous preview scenarios. Thirteen are Command theme cases
   (see [Clipboard themes](#clipboard-themes)); the others retain the original 19 label,
   persistence, cleanup and failure-handling cases; add 16 native delegation,
   keyboard, composition and teardown cases; cover 45 menu/editor geometry
@@ -275,6 +275,10 @@ EdgeHTML can return inherited defaults from `getComputedStyle().fontSize` for
 `calc(var(...))` while rendering correctly. Tests therefore use text ranges to
 measure rendered glyphs and line spacing. The fixture baseline is checked
 against fixed-pixel text rendered in the same element context.
+
+For pseudo-elements, EdgeHTML reports scaled lengths as `calc(3px)` and the
+parent's font family. The theme cases parse the number out of the length and
+read the theme's stylesheet to check fonts.
 
 ## Expected interaction
 
@@ -303,7 +307,7 @@ history. Those behaviors still require live Windhawk testing.
 ## Clipboard themes
 
 1.7.0 ships the theme engine with one theme, Command, and one layout, List.
-The ten EdgeHTML theme cases use synthetic items and Windows' installed CSS:
+The thirteen EdgeHTML theme cases use synthetic items and Windows' installed CSS:
 
 - Command draws one-line rows of the same height under the search bar and
   tabs, with the right type per row (labeled pin, text, hex swatch, link,
@@ -330,6 +334,17 @@ The ten EdgeHTML theme cases use synthetic items and Windows' installed CSS:
   covers three Command rows, two missing rows measured as Command rows (not
   Windows cards), the key hints and the title row. Text line limits do not
   apply to Command rows.
+- Inside Windows' list wrappers, the rows' left and right edges line up with
+  the search field and the tabs at 280, 360 and 540 px and at 1x and 1.5x
+  scale, inset by the scaled margin on both sides.
+- The concept's details are drawn: the active tab's accent underline, the pin
+  glyph beside Pinned, the "..." inside the right end of the search field with
+  a rule under it, the accent bar on the selected row only, a filled pin right
+  after the name of a pinned clip (labeled or not), and the tag, `</>` and
+  lines marks. The theme's CSS has no negated `calc()`, which EdgeHTML drops.
+- With 30 clips, no row is cut by the key hints: they start where the last
+  whole row ends, grow by less than one row, and the list can scroll its last
+  row clear of them. Disable removes the inline sizing.
 - Windows' tabs stay in the theme's colors, hidden tabs stay hidden, and the
   hidden tab row stays hidden under the theme.
 - The header "..." menu forwards Clear all and opens Theme settings; Escape

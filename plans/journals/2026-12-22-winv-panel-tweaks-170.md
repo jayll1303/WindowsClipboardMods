@@ -91,3 +91,38 @@ rows at 360 px, and a thumbnail with its file name rather than its size.
 Not tested: the live TextInputHost panel, including the collapsed title row,
 the fitted height without it, colors over the real host, Translucent, real
 paste and delete. The owner does the live test.
+
+## Review follow-up: Command against its concept
+
+The review of the first build found the rows 8 px right of the search field
+(x=24-352 against 16). Cause: Windows centers the clipboard list inside
+`expanded-view-content-lists-item` and its font-size container and sizes it
+from the panel width, while the port gave the list a left margin only; the
+header also relied on Windows' own 2 px header margin next to a 14 px one.
+The list now fills its wrappers with the header's 16 px (scaled) margins on
+both sides, and the header's own margin is zero.
+
+Missing touches had one shared cause: lengths written as `'-' + u(n)` became
+`-calc(...)`, which is invalid CSS, so EdgeHTML dropped the tab underline and
+the rule under the search field. Scaled negative lengths are now `u(-n)`, and
+the underline and the selected row's accent bar are pseudo-elements. Also
+added: "..." inside the search field, pin glyph beside Pinned, a filled pin
+after any pinned clip's name, and tag, `</>` and lines marks.
+
+At the default panel height the key hints now start where the last whole row
+ends, so no row is cut; item fitting keeps counting only the hints' own
+height.
+
+Verification, mod Git blob `bace5873e92c490f0a8ea396fe1def2ed7c15583`:
+
+- `node --test tests\winv-panel-script.test.mjs`: 23 passed.
+- `tests\run-scaling-tests.ps1`: 160 native settings, 87 storage, 19 bridge,
+  134 scaling and 145 EdgeHTML preview checks passed (279 browser checks).
+  Reverting the edge fix failed the new alignment case at every width and
+  scale, and keeping the key hints at their own height failed the new cut-row
+  case.
+- Upstream `compile_mod.py` built x86, x64 and ARM64; `pr_validation.py`
+  reported nothing; symbol extraction succeeded.
+
+Remaining differences from the concept are listed in
+`docs/clipboard-themes.md`. The live panel is still untested.
