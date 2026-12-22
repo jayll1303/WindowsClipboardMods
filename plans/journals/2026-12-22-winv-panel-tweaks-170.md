@@ -1,7 +1,7 @@
 ---
 title: Win+V Panel Tweaks 1.7.0
 date: 2026-12-22
-summary: "Added the theme engine with the Command theme and the List layout on top of 1.6.0; the native panel is unchanged with Windows default. Live panel test pending."
+summary: "Added the theme engine with the Command theme and the List layout on top of 1.6.0; the native panel is unchanged with Windows default. Shipped with two known issues by owner decision; final live check pending."
 ---
 
 # Win+V Panel Tweaks 1.7.0
@@ -60,8 +60,9 @@ still shows the row on Emoji.
 <!-- changelog:start -->
 
 * New "Clipboard theme" setting with a Command theme: a search bar with a "..." menu, All and Pinned tabs, one line per clip with a type icon or color swatch, outlined Alt 1-9 chips and key hints. Windows default keeps the native panel.
+* On a narrow panel or at a large clip size, Command rows keep room for the text: the Alt chips are hidden first (Alt+1-9 still paste), then the padding, type icons and thumbnails shrink, then the icons and thumbnails are hidden.
 * Theme settings in the "..." menu change the appearance, material, accent, density, corners and animation, saved per Windows account. Layout lists List for now.
-* With a theme, a clip's "..." or a right-click opens its menu as a popup without moving the clips; Clear all moves into the header menu.
+* With a theme, a clip's "..." or a right-click opens its menu as a popup without moving the clips; popups stay inside the panel at any width and clip size. Clear all moves into the header menu.
 * Panel width and position, item fitting, clip size, hidden tabs and the hidden tab row, pinned labels, search and quick-paste work with the theme. Command rows always show one line, so the text line limits apply only to Windows' cards.
 
 <!-- changelog:end -->
@@ -126,3 +127,63 @@ Verification, mod Git blob `bace5873e92c490f0a8ea396fe1def2ed7c15583`:
 
 Remaining differences from the concept are listed in
 `docs/clipboard-themes.md`. The live panel is still untested.
+
+## Review rounds after the first live build
+
+The owner tested blob `bace5873` on the real panel and found it fine. Four
+review rounds followed on synthetic history only; none of their builds has
+been checked on the live panel.
+
+1. Compatibility (`caf8fdf`, `2735c1c`): every 1.6.0 feature was run with
+   Command on, recorded in `plans/reports/261222-1049-command-feature-compatibility.md`.
+2. Review fixes (`696478a`, `53272da`, `696af29`): popups in a panel fitted
+   to one clip scroll and keep focus in view; clip details (file names) are
+   never read for labeled or protected clips; the collapsed title state is
+   cleared when the panel is released; unshipped theme names left the gallery.
+3. Fix round 2 (`473913d`, `49e8e87`): the clip menu and label editor, sized
+   in clip units, overflowed sideways at 50% width and 200% clip size (Save
+   and Cancel at x=219-363 in a 180 px panel). All four popups now take at
+   most the panel's width and are clamped on both axes; a 64-combination sweep
+   covers width, clip size, height, search and list ends. A clip deleted while
+   its details were loading behind a filter is no longer read.
+4. Narrow rows (`543e190`, `4bd2adc`): at 180 px the row text was 16 px at
+   100% clip size and 0 px at 150% and 200%. Rows now step down (Alt chips,
+   then padding, icons and thumbnails) until text keeps four times its font
+   size and twice beside a hovered clip's actions; at 200% a pinned clip keeps
+   about three. The default 360 px, 100% layout is unchanged.
+
+## Owner decision and known issues
+
+The owner decided to ship Command 1.7.0 as it is and list the remaining review
+finding as a known issue, without further behaviour changes:
+
+- In a panel too short to show the whole label editor, Tab to Clear, Save or
+  Cancel, or scrolling the editor, moves the label field; `checkPosition`
+  (preview editor, around lines 1501-1535) reads that as the row moving and
+  closes the editor, dropping the unsaved label. Seen at 180x198 and 360x150.
+- After keyboard use in a scrolling menu, a wheel scroll re-places the menu
+  (`moved` on document scroll, then `placeMenus`, which keeps the focused item
+  in view, around lines 2411-2413 and 3104-3107), so it can jump back.
+
+Measured before shipping, in EdgeHTML at 360 px with eight sample clips,
+labeled pinned first and last clips, search on and off, tabbing through every
+editor button and scrolling the editor with frames and scroll events waited
+for: the default list area (332 px) is safe at 100% and 150% clip size and
+closes the editor at 200% (editor 468 px, second Tab or a scroll). Safe list
+areas: 152 px at 100% (144 px is not), 288 px at 150% (260 px is not), 480 px
+at 200% (384 px is not). The readme's workaround is Enter to save, or a panel
+showing at least four clips (five at 200%).
+
+## Final state
+
+- Commits on `jayll1303/winv-command-theme` after the release base: up to
+  `fb6c66c` (known issues), plus this journal update. The mod's code is
+  unchanged since `4bd2adc`; `fb6c66c` changes only its readme.
+- Mod Git blob `8dbfa0c7616fe8701cdde9c50de7bfef194aa307`.
+- `node --test tests\winv-panel-script.test.mjs`: 23 passed.
+- `tests\run-scaling-tests.ps1`: 166 native settings, 87 storage, 19 bridge,
+  136 scaling and 162 EdgeHTML preview checks passed (298 browser checks).
+- Upstream `compile_mod.py` built x86, x64 and ARM64; `pr_validation.py`
+  reported no errors; symbol extraction succeeded.
+- Live panel: fine on `bace5873` per the owner; this build still needs the
+  owner's final live check.
