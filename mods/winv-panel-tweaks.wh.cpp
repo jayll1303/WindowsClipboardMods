@@ -88,17 +88,6 @@ sample clips, not a screenshot of the live panel.
 
 ![Command theme, test render with sample clips](https://raw.githubusercontent.com/jayll1303/WindowsClipboardMods/main/images/winv-theme-command.png)
 
-### Known issues with Command
-
-- If the panel is too short to show the whole label editor, moving to Clear,
-  Save or Cancel with Tab, or scrolling the editor, can close it and lose the
-  label you were typing. The default panel height is enough at clip sizes up
-  to 150%, but not at 200%. To avoid it, press Enter in the label field to
-  save (Escape cancels), or make the panel show at least four clips (five at
-  200% clip size), for example with **Minimum visible items**.
-- After you use the arrow keys in a menu that scrolls, the mouse wheel can
-  jump the menu back to the item that has keyboard focus.
-
 ## Panel size
 
 Panel width is a percentage of the normal 360 display-scaled pixels.
@@ -2337,6 +2326,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       function unplace(menu) {
         ['left','top','width','height','max-height','min-width','max-width'].forEach(function (n) { menu.style.removeProperty(n); });
         attr(menu, 'data-winv-place', null);
+        flag(menu, 'winv-theme-tight', false); menu.__winvTightFor = null; menu.__winvSizedFor = null;
         each('.winv-theme-pin-cell', menu, function (c) { remove(c); });
         each('.clipboard-history-items-list-item-action', menu, function (a) { attr(a, 'data-winv-label', null); attr(a, 'data-winv-danger', null); });
       }
@@ -2378,8 +2368,10 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       }
       // Keyboard focus inside a scrolling popup is kept in view.
       function revealFocus(e) {
-        var t = e.target, box = t && t.closest && t.closest(kMenu + '[data-winv-place],.winv-theme-menu,.winv-theme-dialog');
+        var t = e.target, box = t && t.closest && t.closest('.winv-preview-editor-buttons,' + kMenu + '[data-winv-place],.winv-theme-menu,.winv-theme-dialog');
         if (!box || box === t) return;
+        // The label editor's popup keeps its field in place (see placeMenus).
+        if (box.parentNode && box.parentNode.classList && box.parentNode.classList.contains('winv-preview-editing')) return;
         var b = box.getBoundingClientRect(), r = t.getBoundingClientRect();
         if (r.bottom > b.bottom) box.scrollTop += Math.ceil(r.bottom - b.bottom) + 2;
         else if (r.top < b.top) box.scrollTop -= Math.ceil(b.top - r.top) + 2;
@@ -2398,19 +2390,42 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             var icon = a.querySelector('.clipboard-history-items-list-item-action-icon');
             attr(a, 'data-winv-danger', icon && icon.textContent.indexOf('\uE74D') >= 0 ? '' : null);
           });
+          var fresh = menu.getAttribute('data-winv-place') !== 'pop';
           attr(menu, 'data-winv-place', 'pop');
           var s = menu.style, a = row.getBoundingClientRect();
-          ['width','height','min-width','max-width'].forEach(function (n) { s.removeProperty(n); });
           s.maxHeight = Math.max(40, Math.floor(bottom0 - top0 - 2 * gap)) + 'px';
           // The menu and its label editor are sized in clip units, which a large
           // clip size or a narrow panel can make wider than the panel: they then
-          // take the panel's width, and their items shrink or wrap.
+          // take the panel's width, and their items shrink or wrap. Measured
+          // only when the panel width or the editor changes, because measuring
+          // re-wraps the items and resets where the user scrolled them.
           var avail = Math.max(40, Math.floor(box.width - 2 * gap));
-          if (menu.offsetWidth > avail) {
-            s.setProperty('min-width', '0px', 'important');
-            s.setProperty('width', avail + 'px', 'important');
+          var sized = avail + (row.classList.contains('winv-preview-editing') ? 'e' : '');
+          if (menu.__winvSizedFor !== sized) {
+            menu.__winvSizedFor = sized;
+            ['width','height','min-width','max-width'].forEach(function (n) { s.removeProperty(n); });
+            if (menu.offsetWidth > avail) {
+              s.setProperty('min-width', '0px', 'important');
+              s.setProperty('width', avail + 'px', 'important');
+            }
+            s.setProperty('max-width', avail + 'px', 'important');
           }
-          s.setProperty('max-width', avail + 'px', 'important');
+          // The label editor drops its heading and hint when the field and a
+          // row of buttons would not fit; decided once per available height,
+          // so the field does not move while the editor is open.
+          var space = Math.floor(bottom0 - top0 - 2 * gap);
+          if (!row.classList.contains('winv-preview-editing')) {
+            if (menu.__winvTightFor != null) { menu.__winvTightFor = null; flag(menu, 'winv-theme-tight', false); }
+          } else {
+            menu.scrollTop = 0;
+            if (menu.__winvTightFor !== space) {
+              menu.__winvTightFor = space;
+              flag(menu, 'winv-theme-tight', false);
+              var field = menu.querySelector('.winv-preview-field'), first = menu.querySelector('.winv-preview-editor-buttons button');
+              if (field && first && field.getBoundingClientRect().bottom - menu.getBoundingClientRect().top + first.offsetHeight + 2 * gap > menu.clientHeight)
+                flag(menu, 'winv-theme-tight', true);
+            }
+          }
           var w = menu.offsetWidth, h = menu.offsetHeight;
           var rtl = document.body.dir === 'rtl', inset = 6;
           var left = rtl ? a.left + inset : a.right - w - inset;
@@ -2419,9 +2434,10 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           if (top + h > bottom0 - gap) top = a.top - h - gap;
           if (top < top0 + gap) top = Math.max(top0 + gap, bottom0 - h - gap);
           s.left = left + 'px'; s.top = top + 'px';
-          // The label field takes focus as the editor opens.
+          // A menu that just opened shows its focused item. Later passes (a
+          // scroll, a wheel) keep the position the user scrolled to.
           var focused = document.activeElement;
-          if (focused && focused !== menu && menu.contains(focused)) revealFocus({ target: focused });
+          if (fresh && focused && focused !== menu && menu.contains(focused)) revealFocus({ target: focused });
         });
       }
       // Arrow keys move through the open menu, Escape closes it, and Tab
@@ -2810,6 +2826,16 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           on + ' ' + list + ' .winv-preview-editing ' + kMenu + '[data-winv-place="pop"]{width:' + u(280) + '}',
           on + ' ' + list + ' .winv-preview-editing ' + kMenu + '>.clipboard-history-items-list-item-action:not(.winv-preview-edit-cell){display:none!important}',
           on + ' ' + list + ' .winv-preview-editing ' + kMenu + '>.winv-preview-edit-cell{display:block!important;cursor:default;padding:' + u(8) + '!important;background:transparent!important}',
+          // The label field stays where the native text box is drawn over it:
+          // the popup itself never scrolls, only the buttons under the field do.
+          // Changing the field's position would close the editor (see
+          // checkPosition), so a short popup hides the heading and hint first.
+          on + ' ' + list + ' .winv-preview-editing ' + kMenu + '{overflow-x:hidden!important;overflow-y:hidden!important}',
+          on + ' ' + list + ' .winv-preview-editing ' + kMenu + '>.winv-preview-edit-cell{display:flex!important;flex-direction:column!important;flex:1 1 auto!important;min-height:0!important}',
+          on + ' ' + list + ' .winv-preview-editing ' + kMenu + ' .winv-preview-editor{flex:1 1 auto;min-height:0}',
+          on + ' ' + list + ' .winv-preview-editing ' + kMenu + ' .winv-preview-editor-buttons{flex:0 1 auto;min-height:0;overflow-x:hidden;overflow-y:auto;-ms-scroll-chaining:none;overscroll-behavior:contain;padding:' + u(4) + ';margin:calc(var(--winv-preview-space) - ' + u(4) + ') ' + u(-4) + ' ' + u(-4) + '}',
+          on + ' ' + list + ' .winv-preview-editing ' + kMenu + ' .winv-preview-save-error{flex:none}',
+          on + ' ' + list + ' .winv-preview-editing ' + kMenu + '.winv-theme-tight>.winv-preview-edit-cell:before,' + on + ' ' + list + ' .winv-preview-editing ' + kMenu + '.winv-theme-tight .winv-preview-editor:before{display:none}',
           on + ' ' + list + ' .winv-preview-editing ' + kMenu + '>.winv-preview-edit-cell>.clipboard-history-items-list-item-action-icon,' + on + ' ' + list + ' .winv-preview-editing ' + kMenu + '>.winv-preview-edit-cell:after{display:none!important}',
           on + ' ' + list + ' .winv-preview-editing ' + kMenu + '>.winv-preview-edit-cell:before{content:"Edit label";display:block;font-weight:600;font-size:' + u(15) + ';margin-bottom:' + u(2) + '}',
           on + ' ' + list + ' .winv-preview-editing ' + kMenu + ' .winv-preview-editor:before{content:"Only the label is shown in the list.";display:block;color:' + popMuted + ';font-size:' + u(12) + ';margin-bottom:' + u(8) + '}',
@@ -3113,6 +3139,15 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       // Image sizes are known once the native thumbnails load.
       function loaded(e) { if (e.target && e.target.tagName === 'IMG' && !disposed) schedule(); }
       function moved() { placeMenus(); }
+      // A wheel over the label editor scrolls only its buttons; it never
+      // reaches the list behind, which would move the field and close it.
+      function wheel(e) {
+        var t = e.target, menu = t && t.closest && t.closest(kMenu + '[data-winv-place]');
+        if (!menu || !menu.parentNode.classList.contains('winv-preview-editing')) return;
+        var region = t.closest('.winv-preview-editor-buttons'), dy = e.deltaY || 0;
+        if (region && dy && (dy > 0 ? region.scrollTop + region.clientHeight < region.scrollHeight - 1 : region.scrollTop > 0)) return;
+        e.preventDefault();
+      }
       paint();
       document.body.classList.add('winv-theme');
       document.addEventListener('scroll',moved,true);
@@ -3120,6 +3155,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       document.addEventListener('contextmenu',contextMenu,true);
       document.addEventListener('mousedown',outsideClick,true);
       document.addEventListener('focusin',revealFocus,true);
+      document.addEventListener('wheel',wheel,{capture:true,passive:false});
       window.addEventListener('resize',schedule);
       S.subs.push({dispose:function () {
         disposed = true;
@@ -3130,6 +3166,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         document.removeEventListener('contextmenu',contextMenu,true);
         document.removeEventListener('mousedown',outsideClick,true);
         document.removeEventListener('focusin',revealFocus,true);
+        document.removeEventListener('wheel',wheel,{capture:true,passive:false});
         window.removeEventListener('resize',schedule);
         update(null,[]); remove(style); remove(footer);
         document.body.classList.remove('winv-theme');
