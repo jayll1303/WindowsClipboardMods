@@ -2318,7 +2318,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         if (refocus) row.focus();
       }
       function unplace(menu) {
-        ['left','top','width','height','max-height'].forEach(function (n) { menu.style.removeProperty(n); });
+        ['left','top','width','height','max-height','min-width','max-width'].forEach(function (n) { menu.style.removeProperty(n); });
         attr(menu, 'data-winv-place', null);
         each('.winv-theme-pin-cell', menu, function (c) { remove(c); });
         each('.clipboard-history-items-list-item-action', menu, function (a) { attr(a, 'data-winv-label', null); attr(a, 'data-winv-danger', null); });
@@ -2383,8 +2383,17 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           });
           attr(menu, 'data-winv-place', 'pop');
           var s = menu.style, a = row.getBoundingClientRect();
-          s.removeProperty('width'); s.removeProperty('height');
+          ['width','height','min-width','max-width'].forEach(function (n) { s.removeProperty(n); });
           s.maxHeight = Math.max(40, Math.floor(bottom0 - top0 - 2 * gap)) + 'px';
+          // The menu and its label editor are sized in clip units, which a large
+          // clip size or a narrow panel can make wider than the panel: they then
+          // take the panel's width, and their items shrink or wrap.
+          var avail = Math.max(40, Math.floor(box.width - 2 * gap));
+          if (menu.offsetWidth > avail) {
+            s.setProperty('min-width', '0px', 'important');
+            s.setProperty('width', avail + 'px', 'important');
+          }
+          s.setProperty('max-width', avail + 'px', 'important');
           var w = menu.offsetWidth, h = menu.offsetHeight;
           var rtl = document.body.dir === 'rtl', inset = 6;
           var left = rtl ? a.left + inset : a.right - w - inset;
@@ -2393,6 +2402,9 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           if (top + h > bottom0 - gap) top = a.top - h - gap;
           if (top < top0 + gap) top = Math.max(top0 + gap, bottom0 - h - gap);
           s.left = left + 'px'; s.top = top + 'px';
+          // The label field takes focus as the editor opens.
+          var focused = document.activeElement;
+          if (focused && focused !== menu && menu.contains(focused)) revealFocus({ target: focused });
         });
       }
       // Arrow keys move through the open menu, Escape closes it, and Tab
@@ -2442,9 +2454,15 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       // page's own bridge reads them, only for the image and no-preview rows
       // shown in the history. Protected and labeled clips are never read: the
       // check runs again before each read and when each result arrives.
-      var meta = {}, metaAsked = {}, metaWanted = {}, metaLoading = false;
+      var meta = {}, metaAsked = {}, metaWanted = {}, metaLoading = false, historyNode = null;
       function masked(id) { return !!getPreviewLabel(id); }
-      function metaAllowed(key) { return !disposed && metaWanted[key] != null && !masked(metaWanted[key]); }
+      // The clip must still be in the history, as the same clip, with no label.
+      function metaAllowed(key) {
+        var row = metaWanted[key];
+        if (disposed || !row || !document.documentElement.contains(row)) return false;
+        var data = ko.dataFor(row), id = data ? itemId(data) : '';
+        return itemKey(id) === key && !masked(id);
+      }
       function forgetMeta(key) { delete meta[key]; delete metaAsked[key]; delete metaWanted[key]; }
       // Drops what is known about clips that left the history or got a label.
       function pruneMeta(present) {
@@ -2510,7 +2528,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           forgetMeta(key);
           return {};
         }
-        metaWanted[key] = id;
+        metaWanted[key] = row;
         if (!meta[key] && !metaAsked[key]) { metaAsked[key] = true; loadMeta(); }
         return meta[key] || {};
       }
@@ -2728,7 +2746,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           on + ' ' + list + ' .winv-preview-editing ' + kMenu + ' .winv-preview-editor:before{content:"Only the label is shown in the list.";display:block;color:' + popMuted + ';font-size:' + u(12) + ';margin-bottom:' + u(8) + '}',
           '@keyframes winv-pop{from{opacity:0;transform:translateY(' + u(-4) + ')}to{opacity:1;transform:none}}',
           '.winv-theme-dialog{position:fixed;top:0;bottom:0;left:0;right:0;z-index:10000;overflow:auto;background:#20232b;color:white;padding:12px;font:14px Segoe UI}',
-          '.winv-theme-dialog button{font:inherit;color:inherit;background:#373c48;border:1px solid #707787;border-radius:5px;cursor:pointer;margin:2px;padding:5px}',
+          '.winv-theme-dialog button{font:inherit;color:inherit;background:#373c48;border:1px solid #707787;border-radius:5px;cursor:pointer;margin:2px;padding:5px;max-width:calc(100% - 4px);white-space:normal;word-wrap:break-word}',
           '.winv-theme-dialog button:focus,.winv-theme-more:focus,.winv-theme-all:focus{outline:2px solid currentColor}',
           '.winv-theme-sample{padding:7px;margin:5px 0;overflow:hidden;box-sizing:border-box}',
           '.winv-theme-sample span{display:inline-block;box-sizing:border-box;vertical-align:top;overflow:hidden;white-space:nowrap}'
@@ -2805,10 +2823,15 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         trapKeys(menu, function () { closeMenu(); more.focus(); });
         S.themeDialog = closeMenu;
         document.body.appendChild(menu);
-        var bounds = more.getBoundingClientRect(), top = Math.round(bounds.bottom + 4);
-        menu.style.top = top + 'px';
-        menu.style.maxHeight = Math.max(40, Math.floor(viewBounds().bottom - top - 4)) + 'px';
-        menu.style.left = Math.max(4, Math.round(Math.min(bounds.right, window.innerWidth - 4) - menu.offsetWidth)) + 'px';
+        var bounds = more.getBoundingClientRect(), view = viewBounds(), box = panelBox();
+        menu.style.maxHeight = Math.max(24, Math.floor(view.bottom - view.top - 8)) + 'px';
+        // Inside the panel's width, aligned to the button's end.
+        var avail = Math.max(40, Math.floor(box.width - 8));
+        if (menu.offsetWidth > avail) { menu.style.minWidth = '0px'; menu.style.width = avail + 'px'; }
+        menu.style.maxWidth = avail + 'px';
+        menu.style.left = Math.round(Math.max(box.left + 4, Math.min(bounds.right, box.right - 4) - menu.offsetWidth)) + 'px';
+        // Below the button, or over it when the list area is too short.
+        menu.style.top = Math.round(Math.max(view.top + 4, Math.min(bounds.bottom + 4, view.bottom - 4 - menu.offsetHeight))) + 'px';
         document.addEventListener('mousedown', outside, true);
         menu.firstChild.focus();
       }
@@ -2894,9 +2917,11 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         });
         trapKeys(dialog, dismiss, function () { return saving; });
         refresh(); document.body.appendChild(dialog);
-        // The settings view covers the panel down to the end of its list.
-        var scroller = scrollerOf();
+        // The settings view covers the panel: its width, down to the end of its list.
+        var scroller = scrollerOf(), box = panelBox();
         if (scroller) dialog.style.bottom = Math.max(0, Math.round(window.innerHeight - scroller.getBoundingClientRect().bottom)) + 'px';
+        dialog.style.left = Math.round(box.left) + 'px';
+        dialog.style.right = Math.max(0, Math.round(window.innerWidth - box.right)) + 'px';
         buttons[0].focus();
       }
 
@@ -2951,10 +2976,15 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         rows = h ? items.filter(function (row) { return row.classList.contains('clipboard-history-items-list-item'); }) : [];
         var next = rows.length ? rows[0].parentNode : null;
         if (next !== listNode) { detach(); listNode = next; }
+        // Rows that search or Pinned hide are still in the history.
+        if (historyNode && !document.documentElement.contains(historyNode)) historyNode = null;
+        var history = listNode || historyNode || (h && h.parentNode && h.parentNode.parentNode &&
+          h.parentNode.parentNode.querySelector('.clipboard-history-items-list:not(.winv-theme-ruler)')) || null;
+        historyNode = history;
         if (!h) pruneMeta(null);
-        else if (listNode) {
+        else if (history) {
           var present = {};
-          each('.clipboard-history-items-list-item', listNode, function (row) {
+          each('.clipboard-history-items-list-item', history, function (row) {
             var data = ko.dataFor(row);
             if (data) present[itemKey(itemId(data))] = true;
           });
@@ -3006,7 +3036,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       // Markup for a row the size of a themed clip, which item fitting
       // measures for missing items.
       function rulerMarkup(card) {
-        return '<div class="clipboard-history-items-list winv-theme-list" data-layout="1" style="display:flex;flex-direction:column">' + card + card + '</div>';
+        return '<div class="clipboard-history-items-list winv-theme-list winv-theme-ruler" data-layout="1" style="display:flex;flex-direction:column">' + card + card + '</div>';
       }
       // Image sizes are known once the native thumbnails load.
       function loaded(e) { if (e.target && e.target.tagName === 'IMG' && !disposed) schedule(); }
