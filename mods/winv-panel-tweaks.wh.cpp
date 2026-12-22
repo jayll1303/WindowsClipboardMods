@@ -47,9 +47,9 @@ Command's one-line rows. The text line limits apply only to Windows' cards,
 because a Command row always shows one line.
 
 Command also shows what Windows keeps but its rows hide: the name of a copied
-file and the file name and site of an image copied from a browser. These are
-read inside the panel and never leave it; protected and labeled clips are
-skipped.
+file and the file name of an image copied from a browser. These are read
+inside the panel and never leave it; protected and labeled clips are never
+read.
 
 A clip's "..." (or a right-click on the clip) opens its menu as a popup
 beside the row, without moving the clips, their scroll position or their
@@ -2318,7 +2318,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         if (refocus) row.focus();
       }
       function unplace(menu) {
-        ['left','top','width','height'].forEach(function (n) { menu.style.removeProperty(n); });
+        ['left','top','width','height','max-height'].forEach(function (n) { menu.style.removeProperty(n); });
         attr(menu, 'data-winv-place', null);
         each('.winv-theme-pin-cell', menu, function (c) { remove(c); });
         each('.clipboard-history-items-list-item-action', menu, function (a) { attr(a, 'data-winv-label', null); attr(a, 'data-winv-danger', null); });
@@ -2348,15 +2348,27 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       }
       // Places each open menu under the row's end, or above the row near the
       // bottom. It is hidden until placed, so it never jumps.
-      function placeMenus() {
-        var box = panelBox(), gap = 4, top0 = 0, bottom0 = window.innerHeight;
-        // Menus stay inside the visible part of the list, above the key hints.
-        var scroller = listNode && listNode.closest && listNode.closest('.expanded-view-content');
+      function scrollerOf() { return listNode && listNode.closest && listNode.closest('.expanded-view-content'); }
+      // The visible part of the list, above the key hints. Popups stay inside
+      // it and scroll when they are taller, as in a panel fitted to one clip.
+      function viewBounds() {
+        var top = 0, bottom = window.innerHeight - (footer.parentNode ? footer.offsetHeight : 0), scroller = scrollerOf();
         if (scroller) {
           var v = scroller.getBoundingClientRect();
-          top0 = Math.max(top0, v.top); bottom0 = Math.min(bottom0, v.bottom);
+          top = Math.max(top, v.top); bottom = Math.min(bottom, v.bottom);
         }
-        bottom0 = Math.min(bottom0, window.innerHeight) - (footer.parentNode ? footer.offsetHeight : 0);
+        return { top: top, bottom: Math.max(top, bottom) };
+      }
+      // Keyboard focus inside a scrolling popup is kept in view.
+      function revealFocus(e) {
+        var t = e.target, box = t && t.closest && t.closest(kMenu + '[data-winv-place],.winv-theme-menu,.winv-theme-dialog');
+        if (!box || box === t) return;
+        var b = box.getBoundingClientRect(), r = t.getBoundingClientRect();
+        if (r.bottom > b.bottom) box.scrollTop += Math.ceil(r.bottom - b.bottom) + 2;
+        else if (r.top < b.top) box.scrollTop -= Math.ceil(b.top - r.top) + 2;
+      }
+      function placeMenus() {
+        var box = panelBox(), gap = 4, view = viewBounds(), top0 = view.top, bottom0 = view.bottom;
         rows.forEach(function (row) { if (!row.querySelector(kMenu)) flag(row, 'winv-theme-acting', false); });
         openMenus().forEach(function (menu) {
           var row = menu.parentNode;
@@ -2372,6 +2384,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           attr(menu, 'data-winv-place', 'pop');
           var s = menu.style, a = row.getBoundingClientRect();
           s.removeProperty('width'); s.removeProperty('height');
+          s.maxHeight = Math.max(40, Math.floor(bottom0 - top0 - 2 * gap)) + 'px';
           var w = menu.offsetWidth, h = menu.offsetHeight;
           var rtl = document.body.dir === 'rtl', inset = 6;
           var left = rtl ? a.left + inset : a.right - w - inset;
@@ -2425,45 +2438,57 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         });
       }
       // Windows keeps more about each clip than its rows show: the files that
-      // were copied and the page an image came from. The page's own bridge
-      // reads them. Protected and labeled clips are left alone.
-      var meta = {}, metaAsked = {}, metaLoading = false;
+      // were copied and the file name of an image copied from a page. The
+      // page's own bridge reads them, only for the image and no-preview rows
+      // shown in the history. Protected and labeled clips are never read: the
+      // check runs again before each read and when each result arrives.
+      var meta = {}, metaAsked = {}, metaWanted = {}, metaLoading = false;
+      function masked(id) { return !!getPreviewLabel(id); }
+      function metaAllowed(key) { return !disposed && metaWanted[key] != null && !masked(metaWanted[key]); }
+      function forgetMeta(key) { delete meta[key]; delete metaAsked[key]; delete metaWanted[key]; }
+      // Drops what is known about clips that left the history or got a label.
+      function pruneMeta(present) {
+        Object.keys(metaWanted).concat(Object.keys(meta), Object.keys(metaAsked)).forEach(function (key) {
+          if (!present || !present[key] || !metaAllowed(key)) forgetMeta(key);
+        });
+      }
       function itemKey(id) { return String(id == null ? '' : id).replace(/[{}]/g, '').toLowerCase(); }
       function nativeBridge() {
         for (var v = 12; v >= 0; v--) if (window['NativeBridge_' + v]) return window['NativeBridge_' + v];
         return null;
       }
       function count(list) { return list ? (list.size != null ? list.size : list.length) || 0 : 0; }
-      function hostOf(url) {
-        var m = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@\/?#]*@)?([^\/?#:]+)/i.exec(String(url || ''));
-        return m ? m[1].replace(/^www\./i, '') : '';
-      }
       function fileOf(url) {
         var m = /\/([^\/?#]+\.(?:png|jpe?g|gif|webp|bmp|svg|avif|tiff?))(?:[?#]|$)/i.exec(String(url || ''));
         if (!m) return '';
         try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; }
       }
       function readMeta(item) {
-        var key = itemKey(item.id);
-        if (!key || meta[key] || item.isDataProtected) return;
+        var key = itemKey(item && item.id);
+        if (!key || meta[key] || item.isDataProtected || !metaAllowed(key)) return;
         var m = meta[key] = {}, data = item.data, formats = [];
         try { var f = data.availableFormats; for (var i = 0; i < count(f); i++) formats.push(f[i]); } catch (e) { return; }
-        function done() { if (!disposed) schedule(); }
         function read(format, call, use) {
-          if (formats.indexOf(format) < 0) return;
-          try { call().then(function (value) { use(value); done(); }, function () {}); } catch (e) {}
+          if (formats.indexOf(format) < 0 || meta[key] !== m || !metaAllowed(key)) return;
+          try {
+            call().then(function (value) {
+              if (meta[key] !== m) return;
+              // A result for a clip that got a label meanwhile is dropped.
+              if (!metaAllowed(key)) { forgetMeta(key); return; }
+              use(value); schedule();
+            }, function () {});
+          } catch (e) {}
         }
         read('StorageItems', function () { return data.getStorageItemsAsync(); }, function (files) {
           if (count(files)) { m.file = String(files[0].name); m.files = count(files); }
         });
         read('HTML Format', function () { return data.getHtmlFormatAsync(); }, function (html) {
-          var source = /SourceURL:(\S+)/.exec(html), image = /<img[^>]+src="([^"]+)"/i.exec(html);
-          m.host = m.host || hostOf(source && source[1]) || hostOf(image && image[1]);
+          var image = /<img[^>]+src="([^"]+)"/i.exec(html);
           m.name = m.name || fileOf(image && image[1]);
         });
         read('UniformResourceLocatorW', function () { return data.getUriAsync(); }, function (uri) {
           var url = uri && (uri.absoluteUri || uri.rawUri);
-          m.host = m.host || hostOf(url); m.name = m.name || fileOf(url);
+          m.name = m.name || fileOf(url);
         });
       }
       function loadMeta() {
@@ -2473,13 +2498,19 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         try {
           bridge.getClipboardItemsAsync().then(function (items) {
             metaLoading = false;
+            if (disposed) return;
             for (var i = 0; i < count(items); i++) readMeta(items[i]);
           }, function () { metaLoading = false; });
         } catch (e) { metaLoading = false; }
       }
       function metaFor(row) {
-        var data = ko.dataFor(row), key = data ? itemKey(data.id) : '';
+        var data = ko.dataFor(row), id = data ? itemId(data) : '', key = itemKey(id);
         if (!key) return {};
+        if (masked(id) || !row.querySelector('.clipboard-history-items-list-item-imageframe,.clipboard-history-items-list-item-no-preview')) {
+          forgetMeta(key);
+          return {};
+        }
+        metaWanted[key] = id;
         if (!meta[key] && !metaAsked[key]) { metaAsked[key] = true; loadMeta(); }
         return meta[key] || {};
       }
@@ -2662,7 +2693,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           '.winv-theme-footer kbd{display:inline-block;font:inherit;color:' + c.ink + ';border:1px solid ' + c.line + ';border-radius:' + u(4) + ';padding:0 ' + u(5) + ';margin-right:' + u(4) + ';line-height:' + u(18) + '}',
           on + ' .winv-theme-list.winv-theme-footed{padding-bottom:' + u(44) + '!important}',
           // The header menu and the settings view.
-          '.winv-theme-menu{position:fixed;z-index:10001;min-width:' + u(160) + ';padding:' + u(4) + ';background:' + (c.light ? '#ffffff' : '#2b2d33') + ';color:' + (c.light ? '#1b1b1b' : '#f3f3f3') +
+          '.winv-theme-menu{position:fixed;z-index:10001;box-sizing:border-box;overflow-x:hidden;overflow-y:auto;min-width:' + u(160) + ';padding:' + u(4) + ';background:' + (c.light ? '#ffffff' : '#2b2d33') + ';color:' + (c.light ? '#1b1b1b' : '#f3f3f3') +
             ';border:1px solid ' + c.line + ';border-radius:' + u(8) + ';box-shadow:0 8px 24px rgba(0,0,0,.28);font:' + u(14) + ' Segoe UI,sans-serif}',
           '.winv-theme-menu button{display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;border-radius:' + u(4) + ';padding:' + u(7) + ' ' + u(10) + ';font:inherit;cursor:pointer}',
           '.winv-theme-menu button:hover,.winv-theme-menu button:focus{background:rgba(128,128,128,.2);outline:none}',
@@ -2670,7 +2701,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           // Windows' separators give way to a rule above Delete, and the menu
           // stays hidden until it is placed.
           pop + '{position:fixed!important;z-index:45;display:flex!important;flex-direction:column!important;flex-wrap:nowrap!important;align-items:stretch!important;justify-content:flex-start!important;' +
-            'flex:none!important;box-sizing:border-box;min-width:' + u(184) + ';max-width:calc(100vw - 8px)!important;height:auto;margin:0!important;padding:' + u(4) + '!important;overflow:hidden!important;' +
+            'flex:none!important;box-sizing:border-box;min-width:' + u(184) + ';max-width:calc(100vw - 8px)!important;height:auto;margin:0!important;padding:' + u(4) + '!important;overflow-x:hidden!important;overflow-y:auto!important;' +
             editorVars + 'background:' + popBg + '!important;color:' + popInk + '!important;border:1px solid ' + popLine + ';border-radius:' + u(Math.max(6, c.radius)) + ';box-shadow:0 ' + u(8) + ' ' + u(24) + ' rgba(0,0,0,.28);' +
             'font-family:inherit;animation:' + (motion > 1 ? 'winv-pop 140ms ease-out both' : 'none') + '!important}',
           pop + ':not([data-winv-place]){visibility:hidden}',
@@ -2774,8 +2805,9 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         trapKeys(menu, function () { closeMenu(); more.focus(); });
         S.themeDialog = closeMenu;
         document.body.appendChild(menu);
-        var bounds = more.getBoundingClientRect();
-        menu.style.top = Math.round(bounds.bottom + 4) + 'px';
+        var bounds = more.getBoundingClientRect(), top = Math.round(bounds.bottom + 4);
+        menu.style.top = top + 'px';
+        menu.style.maxHeight = Math.max(40, Math.floor(viewBounds().bottom - top - 4)) + 'px';
         menu.style.left = Math.max(4, Math.round(Math.min(bounds.right, window.innerWidth - 4) - menu.offsetWidth)) + 'px';
         document.addEventListener('mousedown', outside, true);
         menu.firstChild.focus();
@@ -2861,7 +2893,11 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           });
         });
         trapKeys(dialog, dismiss, function () { return saving; });
-        refresh(); document.body.appendChild(dialog); buttons[0].focus();
+        refresh(); document.body.appendChild(dialog);
+        // The settings view covers the panel down to the end of its list.
+        var scroller = scrollerOf();
+        if (scroller) dialog.style.bottom = Math.max(0, Math.round(window.innerHeight - scroller.getBoundingClientRect().bottom)) + 'px';
+        buttons[0].focus();
       }
 
       // The panel's box: Windows wraps the list in shrink-to-fit rows, so the
@@ -2915,6 +2951,15 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         rows = h ? items.filter(function (row) { return row.classList.contains('clipboard-history-items-list-item'); }) : [];
         var next = rows.length ? rows[0].parentNode : null;
         if (next !== listNode) { detach(); listNode = next; }
+        if (!h) pruneMeta(null);
+        else if (listNode) {
+          var present = {};
+          each('.clipboard-history-items-list-item', listNode, function (row) {
+            var data = ko.dataFor(row);
+            if (data) present[itemKey(itemId(data))] = true;
+          });
+          pruneMeta(present);
+        }
         layout = effective(options(saved),0);
         if (listNode) {
           listNode.classList.add('winv-theme-list');
@@ -2972,6 +3017,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       document.addEventListener('load',loaded,true);
       document.addEventListener('contextmenu',contextMenu,true);
       document.addEventListener('mousedown',outsideClick,true);
+      document.addEventListener('focusin',revealFocus,true);
       window.addEventListener('resize',schedule);
       S.subs.push({dispose:function () {
         disposed = true;
@@ -2981,6 +3027,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         document.removeEventListener('load',loaded,true);
         document.removeEventListener('contextmenu',contextMenu,true);
         document.removeEventListener('mousedown',outsideClick,true);
+        document.removeEventListener('focusin',revealFocus,true);
         window.removeEventListener('resize',schedule);
         update(null,[]); remove(style); remove(footer);
         document.body.classList.remove('winv-theme');
@@ -3623,6 +3670,23 @@ void RestorePanelTitle() {
     g_hiddenTitle.clear();
 }
 
+// Restores and forgets the title row state of the panel's previous WebView,
+// also when its elements are gone. Elements are only touched on the thread
+// that found them; on another thread the state is just dropped, so the new
+// WebView's title row is looked up again and no longer subtracted.
+void ForgetPanelTitle() {
+    if (g_hiddenTitle.empty() && g_stretched.empty()) return;
+    if (g_panelThreadId == GetCurrentThreadId()) {
+        try {
+            RestorePanelTitle();
+        } catch (...) {
+            Wh_Log(L"RestorePanelTitle error %08X", winrt::to_hresult());
+        }
+    }
+    g_hiddenTitle.clear();
+    g_stretched.clear();
+}
+
 void UpdatePanelTitle(wuxc::WebView const& webView) {
     bool themed;
     {
@@ -3730,6 +3794,8 @@ void TrackPanelWebView(void* pageAbi) {
     if (g_unloading || g_webView.get()) {
         return;
     }
+    // The previous WebView went away: its title row state must not carry over.
+    ForgetPanelTitle();
 
     wf::IInspectable page;
     winrt::copy_from_abi(page, pageAbi);
@@ -3806,11 +3872,11 @@ void WINAPI ReleaseWebViewOnPanelThread(PVOID param) {
         }
         RunScript(webView, L"if(window.__winvPanelTweaks && window.__winvPanelTweaks.previewStoreStop)"
                            L"window.__winvPanelTweaks.previewStoreStop();" + script);
-        try { RestorePanelTitle(); }
-        catch (...) { Wh_Log(L"RestorePanelTitle error %08X", winrt::to_hresult()); }
         try { webView.FrameNavigationStarting(g_previewNavigationToken); }
         catch (...) { Wh_Log(L"Preview bridge revoke error %08X", winrt::to_hresult()); }
     }
+    // Also when the WebView is already gone.
+    ForgetPanelTitle();
     g_webView = nullptr;
 }
 
