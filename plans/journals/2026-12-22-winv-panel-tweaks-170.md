@@ -198,19 +198,58 @@ Closing still happens for Escape, a hidden panel, a deleted clip or a history
 without it, and for the list itself scrolling behind the popup, which moves
 the clip.
 
+## Live panel on 6f86f7e: strips, four rows, two sizes per open
+
+The owner ran `6f86f7e` in the real panel (1.25 scale, search off, GIF,
+Kaomoji and Symbols hidden, five items) and found an unthemed strip above and
+below the page, four rows with a scrollbar, the panel resizing on each open
+(requested 438, 400, 403, 400, 403) and a loose look.
+
+Proven from the screenshot (504 px panel = 403 DIP): the WebView was 464 px =
+371 DIP = 403 - 32, centered with 19 px of the native background above and
+below. Windows sizes the WebView to the requested height minus the 32 DIP
+title row whether that row shows or not, so collapsing the row and stretching
+the elements up to the title's grid did not give the page the space; the mod
+also asked for the fitted height minus 32, so the page got 32 DIP less than it
+measured, one row short. Which element holds the explicit height is not
+proven; the new layout log names it.
+
+The replay of the owner's panel (`-Owner old` with the `6f86f7e` source)
+gives 400 > 403 on each open, as in the log: while the panel closes or
+renders, no clipboard header shows, the page sent 0, and each open started at
+Windows' 400 before the fit. The 3 DIP between 400 and the fit match the
+height Windows reports to the page lagging the WebView; that part is a
+hypothesis the log can settle.
+
+Changes:
+
+- The title row keeps its 32 DIP; its contents are collapsed and it takes the
+  theme's background color, which the page sends. Nothing is subtracted.
+- A fitted page fills the WebView (`100vh`), and the page keeps its last
+  fitted height while no view shows. The replay settles at one height per
+  open.
+- Without search the header is a tab bar on a rule with "..." at its end;
+  Windows' tabs sit 8 units closer; the key hints are 32 units with the rows'
+  margins; Windows' scrollbar runs beside the rows only.
+- Rows that Windows' Up and Down focus under the key hints or the sticky
+  header are scrolled clear.
+- The native log reports the panel's layout once per change and the fitted
+  height with its parts, sizes only.
+
 ## Final state
 
-- Commits on `jayll1303/winv-command-theme` after the release base: through
-  the fix and test commits that follow `35c6646`, plus this journal update.
-- Mod Git blob `83583744621968293784f0dc791b6a7344969df8`.
+- Commits on `jayll1303/winv-command-theme` after `6f86f7e`: the fix for the
+  live title row and sizing, its tests, and this journal update. Not pushed;
+  the draft PR stays at `6f86f7e` until the owner checks this build live.
+- Mod Git blob `2be572a6fdc7bc1589be86b0f49b242704362b9c`.
 - `node --test tests\winv-panel-script.test.mjs`: 23 passed.
-- `tests\run-scaling-tests.ps1`: 166 native settings, 87 storage, 19 bridge,
-  136 scaling and 165 EdgeHTML preview checks passed (301 browser checks),
-  including a 96-case label editor matrix (width 180 and 360 px, clip size
-  50-200%, one clip, 150 px and default height, search on and off, first and
-  last clip). On `35c6646` all 96 cases and the wheel case fail.
+- `tests\run-scaling-tests.ps1`: 166 native settings, 89 storage, 19 bridge,
+  136 scaling and 167 EdgeHTML preview checks passed (303 browser checks).
+- `tests\run-scaling-tests.ps1 -Owner old` replays `6f86f7e` at 1.25 scale with
+  the owner's settings: 400 > 403 on each open, strips, four rows.
+  `-Owner new` gives 408 on each open, five whole rows and the band in the
+  theme's color.
 - Upstream `compile_mod.py` built x86, x64 and ARM64; `pr_validation.py`
   reported no errors; symbol extraction succeeded.
-- Live panel: fine on `bace5873` per the owner; this build still needs the
-  owner's final live check, including the native text box over the label
-  field while the buttons scroll.
+- Live panel: still needs the owner's check of this build, with the
+  "Panel layout" log lines.

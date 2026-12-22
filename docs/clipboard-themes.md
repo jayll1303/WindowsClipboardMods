@@ -65,9 +65,9 @@ The label editor is drawn over by Windows' own text box, which is placed once
 at the label field; if the field moves, the editor closes rather than leave
 that box behind. So the editor's popup itself never scrolls: the field stays
 put and only the buttons under it scroll, Tab scrolls them to the focused
-button, and a wheel over the popup never reaches the list. When the field and
-a row of buttons would not fit, the "Edit label" heading and the hint are
-hidden. Scrolling the list itself, outside the popup, still moves the clip
+button, and a wheel over the popup never reaches the list. When the buttons'
+area, as laid out, cannot hold one whole button, the "Edit label" heading and
+the hint are hidden and the buttons take only their text's height. Scrolling the list itself, outside the popup, still moves the clip
 and closes the editor, as in the native panel.
 
 A menu shows its focused item when it opens and when the focus moves; a wheel
@@ -90,9 +90,12 @@ scroll keeps the position the user scrolled to.
 - Panel width, Center of the screen, Clipboard item size and the hidden tab
   settings, including the hidden tab row, work as in 1.6.0. Windows' Emoji,
   GIF, Kaomoji and Symbols tabs stay, in the theme's colors.
-- While a theme is active the native "Emoji and more" title row is collapsed
-  and the web page uses its space; Escape closes the panel. Windows default,
-  disabling or unloading the mod restore it. Win+. still opens Emoji.
+- While a theme is active the native "Emoji and more" title row keeps its
+  32 DIP but shows nothing and takes the theme's background color, which the
+  page sends; Escape closes the panel. Windows sizes the WebView to the panel
+  minus that row whether it shows or not, so taking the row out left an
+  unthemed strip above and below the page. Windows default, disabling or
+  unloading the mod restore it. Win+. still opens Emoji.
 
 ### Sizing with one-line rows
 
@@ -102,8 +105,23 @@ first visible Command rows, and "Minimum visible items" reserves missing rows
 at Command's row height. The fitted height includes the key hints at the
 bottom. When the panel is not fitted, the key hints start where the last whole
 row ends instead of cutting a row in half; item fitting still counts only the
-hints' own height, so the two do not feed each other. The page counts the native 32-DIP title row; while the theme has
-collapsed that row, the native side leaves it out of the requested height.
+hints' own height, so the two do not feed each other. The page counts the
+native 32-DIP title row and the mod requests that height as is. A fitted page
+fills the WebView instead of the height Windows last reported to it, which can
+lag a resize. While the panel closes or switches views no clipboard rows
+show, and the last fitted height is kept, so the panel opens at it once
+instead of at Windows' size first.
+
+Windows' Up and Down move focus to the next row that shows anywhere in the
+list, also under the key hints or the header; such a row is scrolled clear of
+both. Windows' scrollbar runs beside the rows, inside the panel edge. Without
+search, All and Pinned sit on a rule with "..." at its end, and Windows' tabs
+sit closer to them.
+
+The mod logs the panel's layout when it changes: the panel, the title row, the
+grid rows and each element from the WebView up to the title's grid (height,
+actual height, alignment, maximum height, clip, row), then the fitted height
+and how the page measured it. The log has sizes only.
 
 ## Theme settings
 
