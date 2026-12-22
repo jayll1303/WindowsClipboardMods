@@ -41,6 +41,14 @@ scale. Known differences:
   the Density setting rather than the concept's proportions.
 - Windows' icon fonts have no angle-bracket code icon, so the command mark is
   the text `</>` in the code font.
+- When the text would get less than four times its font size (about eight
+  characters), or under twice its font size beside a hovered clip's "..." and
+  Pin, the rows give way in steps: first the Alt chips go (Alt+1 to Alt+9 still
+  paste), then padding, type icons and thumbnails shrink, then the icons and
+  thumbnails go. At 50% panel width this starts at 100% clip size; at the
+  default width and clip size the rows stay as above, and from 150% clip size
+  the chips can go. At 50% width and 200% clip size a pinned clip still shows
+  only about six characters.
 
 Windows centers the clipboard list inside two wrappers and sizes it from the
 panel width. Command overrides both so the list takes the header's margins;

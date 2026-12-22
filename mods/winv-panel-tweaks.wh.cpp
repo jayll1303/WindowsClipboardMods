@@ -63,6 +63,12 @@ Alt+1 to Alt+9** for the "Alt 1" shortcut chips. Without search the tabs and
 menu share one row. The "..." menu in the header holds **Clear all** and
 **Theme settings**.
 
+When a narrow panel or a large clip size leaves a clip's text too little
+room, Command gives the text space back in steps, only as far as needed: it
+hides the Alt chips (Alt+1 to Alt+9 still paste), then tightens the padding
+and shrinks the type icons and thumbnails, then hides them. At the default
+width and clip size the rows look as described above.
+
 **Theme settings** changes the appearance, material, accent, density,
 corners and animation of the current theme. Layout lists List, the only
 layout in this version. Activate a control to cycle through its choices. With
@@ -2573,6 +2579,39 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         attr(content, 'data-winv-glyph', typeof glyph === 'string' ? glyph : String.fromCharCode(glyph));
         attr(content, 'data-winv-caption', info.caption || null);
       }
+      // The text of a clip keeps at least four times its font size, about
+      // eight characters, and a hovered or focused clip keeps twice its font
+      // size beside its ... and Pin. Rows narrower than that step down (see
+      // paint) only as far as the widest decorated row needs. The widths are
+      // those paint draws, in units of the clip's own scale. Returns undefined
+      // while no row is shown, so a filtered list keeps its step.
+      function fitLevel() {
+        var rh = [0,36,48,60][effective(options(saved),4)], shown = null;
+        for (var i = 0; i < rows.length && !shown; i++) if (rows[i].offsetHeight) shown = rows[i];
+        if (!shown) return undefined;
+        var box = shown.getBoundingClientRect(), k = box.height / rh, w = box.width / k;
+        // The actions' own content, without the padding each step draws.
+        var bar = shown.querySelector('.clipboard-history-items-list-item-actions-primary-view');
+        var n = bar ? bar.querySelectorAll('.clipboard-history-items-list-item-action').length : 0;
+        var current = +(listNode.getAttribute('data-winv-fit') || 0);
+        var glyphs = bar ? bar.getBoundingClientRect().width / k - n * (current >= 2 ? 8 : 14) : 0;
+        for (var level = 0; level < 3; level++) {
+          var fits = true;
+          rows.forEach(function (row) {
+            var img = !!row.querySelector('.clipboard-history-items-list-item-imageframe');
+            var index = level === 0 && row.hasAttribute('data-winv-index');
+            var lead = (level >= 2 ? 4 : 10) + (img ? (level >= 2 ? rh - 4 : rh * 1.25 + 10) : (level >= 2 ? 20 : 34));
+            if (level >= 3) lead = 4;
+            // Image and file rows show their caption where the pin mark goes.
+            var caption = img || row.getAttribute('data-winv-row') === 'file';
+            var end = (level >= 2 ? 4 : index ? 58 : 10) + (!caption && row.hasAttribute('data-winv-pinned') ? (level >= 2 ? 22 : 30) : 0);
+            var actions = (level >= 2 ? 2 : index ? 54 : 6) + glyphs + n * (level >= 2 ? 8 : 14);
+            if (w - lead - end < 56 || w - lead - actions < 28) fits = false;
+          });
+          if (fits) break;
+        }
+        return level ? String(level) : null;
+      }
       function undecorate(row) {
         attr(row, 'data-winv-row', null); attr(row, 'data-winv-pinned', null);
         each(kMenu, row, unplace);
@@ -2595,6 +2634,11 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           }).join(',');
         };
         var rowSel = function (suffix) { return at([1], suffix); };
+        var fitAt = function (from, suffix) {
+          return [1,2,3].filter(function (l) { return l >= from; }).map(function (l) {
+            return list + '[data-winv-fit="' + l + '"] .clipboard-history-items-list-item' + suffix;
+          }).join(',');
+        };
         var lit = rowSel(':focus') + ',' + rowSel(':hover');
         var content = normal + ' .clipboard-history-items-list-item-content';
         var text = normal + ' .clipboard-history-items-list-item-text,' + normal + ' .winv-preview-label';
@@ -2703,6 +2747,20 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           chip + '{content:"Alt " attr(data-winv-index)!important;position:absolute!important;box-sizing:border-box;white-space:nowrap;pointer-events:none;font-family:inherit;left:auto!important;right:' + u(10) + '!important;top:50%!important;transform:translateY(-50%);height:auto!important;min-width:0!important;padding:0!important;line-height:' + u(20) +
             '!important;font-size:' + u(13) + '!important;font-weight:400!important;background:transparent!important;color:' + c.muted + '!important;border:0!important;border-radius:' + u(5) + '!important;z-index:21}',
           'body[dir=rtl] ' + chip + '{right:auto!important;left:' + u(10) + '!important}',
+          // Narrow rows (see fitLevel) give their decoration back to the text:
+          // 1 hides the Alt chip, 2 tightens padding, the type icon and the
+          // thumbnail, 3 drops the icon and thumbnail. Alt+1-9 still paste.
+          fitAt(1, '[data-winv-index]:after') + '{display:none!important}',
+          fitAt(1, '[data-winv-index] .clipboard-history-items-list-item-content') + '{padding-right:' + u(10) + '!important}',
+          fitAt(1, '[data-winv-index] .clipboard-history-items-list-item-actions-primary-view') + '{right:' + u(6) + '}',
+          fitAt(2, ' .clipboard-history-items-list-item-content') + ',' + fitAt(2, '[data-winv-index] .clipboard-history-items-list-item-content') + '{padding:0 ' + u(4) + '!important}',
+          fitAt(2, ' .clipboard-history-items-list-item-content:before') + '{width:' + u(16) + ';margin-right:' + u(4) + ';font-size:' + u(12) + '}',
+          fitAt(2, '[data-winv-row="hex"] .clipboard-history-items-list-item-content:before') + '{width:' + u(14) + ';height:' + u(14) + ';margin-left:0;margin-right:' + u(4) + '}',
+          fitAt(2, ' .clipboard-history-items-list-item-imageframe') + '{width:' + u(rowHeight - 10) + ';margin:0 ' + u(6) + ' 0 0}',
+          fitAt(2, '[data-winv-pinned] .clipboard-history-items-list-item-content:after') + '{margin:0 ' + u(4) + '}',
+          fitAt(2, ' .clipboard-history-items-list-item-action') + '{padding:' + u(4) + ' ' + u(3) + '!important}',
+          fitAt(2, ' .clipboard-history-items-list-item-actions-primary-view') + ',' + fitAt(2, '[data-winv-index] .clipboard-history-items-list-item-actions-primary-view') + '{right:' + u(2) + '}',
+          fitAt(3, ' .clipboard-history-items-list-item-content:before') + ',' + fitAt(3, ' .clipboard-history-items-list-item-imageframe') + '{display:none!important}',
           lit + '{background:' + c.sel + '!important}',
           rowSel(':hover[data-winv-index]:after') + ',' + rowSel(':focus[data-winv-index]:after') + '{background:transparent!important;color:inherit!important}',
           // Footer key hints.
@@ -2941,6 +2999,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           listNode.classList.remove('winv-theme-footed');
           listNode.style.removeProperty('padding-bottom');
           listNode.removeAttribute('data-layout');
+          listNode.removeAttribute('data-winv-fit');
           each('.clipboard-history-items-list-item', listNode, undecorate);
         }
         listNode = null;
@@ -2996,6 +3055,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           flag(listNode, 'winv-theme-footed', footed);
           rows.forEach(decorate);
           attr(listNode, 'data-layout', String(layout));
+          var fit = fitLevel();
+          if (fit !== undefined) attr(listNode, 'data-winv-fit', fit);
         }
         fitFooter(footed);
         placeMenus();
