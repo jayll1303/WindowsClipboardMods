@@ -218,7 +218,7 @@ the native operation on the original history item.
 
 ## Coverage
 
-- 162 native settings cases include the production C++ source with in-memory
+- 166 native settings cases include the production C++ source with in-memory
   settings. They check input limits/defaults, visible item and text line
   limits, `scaleContent` to `keepScale` mapping (panel width or fitted items),
   independence of panel width and item size, the tab row flag, and the panel
@@ -244,6 +244,9 @@ the native operation on the original history item.
   while a theme has collapsed it. Two more open a Command panel at 200% width,
   centered, with fitted items and the title row collapsed, placed at once or
   later: it stays centered and wide and its height leaves out the title row.
+  Four more release a WebView that went away and forget its title row state,
+  on the panel thread and on another one, also when its elements are gone, so
+  a new WebView's title row is found again and no longer subtracted.
   The resulting production configurations feed the browser tests.
 - 120 render combinations cover six panels (width, maximum visible items and
   the rendered height), panel scaling on/off, collapsed-view heights of 0 and
@@ -257,7 +260,7 @@ the native operation on the original history item.
   scale rules with Command (default, wider, fitted and tall panels with and
   without content scaling, including a live change) and the gapless tab row
   removal under Command.
-- 155 defined asynchronous preview scenarios. Twenty-three are Command theme cases
+- 157 defined asynchronous preview scenarios. Twenty-five are Command theme cases
   (see [Clipboard themes](#clipboard-themes)); the others retain the original 19 label,
   persistence, cleanup and failure-handling cases; add 16 native delegation,
   keyboard, composition and teardown cases; cover 45 menu/editor geometry
@@ -312,7 +315,7 @@ history. Those behaviors still require live Windhawk testing.
 ## Clipboard themes
 
 1.7.0 ships the theme engine with one theme, Command, and one layout, List.
-The twenty-three EdgeHTML theme cases use synthetic items and Windows' installed CSS:
+The twenty-five EdgeHTML theme cases use synthetic items and Windows' installed CSS:
 
 - Command draws one-line rows of the same height under the search bar and
   tabs, with the right type per row (labeled pin, text, hex swatch, link,
@@ -377,6 +380,14 @@ The twenty-three EdgeHTML theme cases use synthetic items and Windows' installed
   focuses search.
 - The System appearance follows Windows light and dark mode; high contrast
   colors are present.
+- In a panel fitted to one labeled clip (150 px of list), the clip menu, the
+  header menu, Theme settings and the label editor stay inside the panel and
+  scroll; arrow keys reach Delete and Apply and keep them in view, and a
+  focused Save is scrolled into view.
+- Clip details are read only for image and no-preview clips without a label:
+  a labeled clip is never read, a result that arrives after the clip got a
+  label or after disable is dropped, and a clip that leaves the history is
+  forgotten.
 - Windows' tabs stay in the theme's colors, hidden tabs stay hidden, and the
   hidden tab row stays hidden under the theme.
 - The header "..." menu forwards Clear all and opens Theme settings; Escape

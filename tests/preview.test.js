@@ -2370,6 +2370,125 @@ window.runPreviewTests = function () {
     });
   });
 
+  function inside(inner, outer, label) {
+    var a = inner.getBoundingClientRect(), b = outer.getBoundingClientRect ? outer.getBoundingClientRect() : outer;
+    assert(a.top >= b.top - 1 && a.bottom <= b.bottom + 1, label + ' (' + Math.round(a.top) + '-' + Math.round(a.bottom) +
+      ' outside ' + Math.round(b.top) + '-' + Math.round(b.bottom) + ')');
+  }
+
+  test('Command popups stay inside a panel fitted to one clip and scroll to every action', function (f) {
+    var entry = f.add('small-label', 'secret original token');
+    f.storage.setItem(storageKey(entry.item.id), 'Work email');
+    // Windows' Unpin action, so the menu holds the same five entries as the panel.
+    var unpin = document.createElement('li');
+    unpin.className = 'clipboard-history-items-list-item-action';
+    entry.row.querySelector('.clipboard-history-items-list-item-actions-primary-view').appendChild(unpin);
+    ko.applyBindings({ id: 3 }, unpin);
+    // The panel fitted to one labeled clip: 150 px of list under the tabs.
+    var scroller = f.wrapScroll(150);
+    scroller.classList.add('expanded-view-content');
+    // At the top of the window, as in the panel.
+    scroller.style.position = 'fixed'; scroller.style.top = '0'; scroller.style.left = '0'; scroller.style.zIndex = '5';
+    script(command({clipboardSearch:false, minItems:1, maxItems:1}));
+    function menuOf() { return entry.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view'); }
+    return settle().then(function () { return openMenu(entry); }).then(function () {
+      var menu = menuOf();
+      inside(menu, scroller, 'the clip menu leaves the panel');
+      assert(menu.scrollHeight > menu.clientHeight + 1, 'the clip menu fits, so the small panel was not reproduced');
+      var items = Array.prototype.filter.call(menu.querySelectorAll('.clipboard-history-items-list-item-action'), function (a) { return a.parentNode === menu; })
+        .sort(function (x, y) { return x.getBoundingClientRect().top - y.getBoundingClientRect().top; });
+      items[0].focus();
+      f.native.press('ArrowUp');
+      var last = document.activeElement;
+      assert(last.getAttribute('data-winv-label') === 'Delete', 'ArrowUp from the first action did not reach Delete: ' + (last.getAttribute('data-winv-label') || last.getAttribute('aria-label') || last.className) + ' / ' + items.map(function (a) { return a.getAttribute('data-winv-label') || a.getAttribute('aria-label'); }).join());
+      inside(last, menu, 'Delete is not scrolled into view');
+      f.native.press('ArrowDown');
+      inside(document.activeElement, menu, 'the first action is not scrolled back into view');
+      f.native.press('Escape');
+      return settle();
+    }).then(function () {
+      var more = f.host.querySelector('.winv-theme-more');
+      more.click();
+      var menu = document.querySelector('.winv-theme-menu');
+      inside(menu, scroller, 'the header menu leaves the panel');
+      f.native.press('ArrowUp');
+      inside(document.activeElement, menu, 'the last header menu item is not in view');
+      document.activeElement.click();
+      var dialog = document.querySelector('.winv-theme-dialog');
+      assert(dialog, 'theme settings did not open');
+      inside(dialog, scroller, 'theme settings leave the panel');
+      assert(dialog.scrollHeight > dialog.clientHeight + 1, 'theme settings fit, so the small panel was not reproduced');
+      f.native.press('ArrowUp');
+      assert(document.activeElement.textContent === 'Apply', 'ArrowUp from the first setting did not reach Apply');
+      inside(document.activeElement, dialog, 'Apply is not scrolled into view');
+      f.native.press('Escape');
+      return settle();
+    }).then(function () {
+      return openEditor(entry);
+    }).then(function (input) {
+      var menu = menuOf();
+      inside(menu, scroller, 'the label editor leaves the panel');
+      inside(input, menu, 'the label field is not in view');
+      var save = menu.querySelector('.winv-preview-editor .winv-preview-save');
+      save.focus();
+      inside(save, menu, 'Save is not scrolled into view');
+      f.native.press('Escape');
+      return settle();
+    });
+  });
+
+  test('Command reads clip details only for clips without a label and forgets clips that leave the history', function (f) {
+    var image = f.add('meta-image', 'Image', false, 'image'), labeled = f.add('meta-label', 'secret original token');
+    f.storage.setItem(storageKey(labeled.item.id), 'Work email');
+    var reads = [], lists = 0, pending = [], errorsBefore = errors.length;
+    function clip(id, html) {
+      return { id: '{' + id.toUpperCase() + '}', data: { availableFormats: { size: 2, 0: 'Bitmap', 1: 'HTML Format' },
+        getHtmlFormatAsync: function () {
+          reads.push(id);
+          return new Promise(function (resolve) { pending.push(function () { resolve(html); }); });
+        } } };
+    }
+    window.NativeBridge_8 = { getClipboardItemsAsync: function () {
+      lists++;
+      return Promise.resolve([clip('meta-image', 'Version:0.9\r\n<img src="https://images.example/lake-cabin.jpg">'),
+        clip('meta-label', 'Version:0.9\r\n<img src="https://images.example/secret.png">')]);
+    } };
+    function caption(entry) { return entry.row.querySelector('.clipboard-history-items-list-item-content').getAttribute('data-winv-caption'); }
+    function release() { var go = pending; pending = []; go.forEach(function (resolve) { resolve(); }); return settle(); }
+    script(command({clipboardSearch:false}));
+    return settle().then(function () {
+      assert(lists === 1, 'the history was not read for the image');
+      assert(reads.join() === 'meta-image', 'a labeled clip was read: ' + reads.join());
+      // A result that arrives after the clip got a label is dropped.
+      window.__winvPanelTweaks.previewLabels['id:meta-image'] = 'Masked now';
+      return release();
+    }).then(function () {
+      assert(caption(image) !== 'lake-cabin.jpg', 'a result for a masked clip was used');
+      delete window.__winvPanelTweaks.previewLabels['id:meta-image'];
+      window.__winvPanelTweaks.runPassSync();
+      return settle();
+    }).then(function () {
+      assert(lists === 2 && reads.join() === 'meta-image,meta-image', 'the unmasked image was not read again: ' + lists + ' ' + reads.join());
+      return release();
+    }).then(function () {
+      assert(caption(image) === 'lake-cabin.jpg', 'the image name is not shown: ' + caption(image));
+      // A clip that leaves the history is forgotten, so it is read again if it comes back.
+      f.list.items.remove(image.item); image.row.parentNode.removeChild(image.row);
+      window.__winvPanelTweaks.runPassSync();
+      image = f.add('meta-image', 'Image', false, 'image');
+      return settle();
+    }).then(function () {
+      assert(lists === 3, 'a clip that left the history was not forgotten');
+      // A result that arrives after disable is dropped.
+      script(scalingAssets.restore);
+      return release();
+    }).then(function () {
+      assert(!caption(image) && errors.length === errorsBefore, 'a result after disable changed the page');
+      assert(reads.indexOf('meta-label') < 0, 'a labeled clip was read');
+      delete window.NativeBridge_8;
+    }, function (error) { delete window.NativeBridge_8; throw error; });
+  });
+
   test('themes keep Windows tabs, the hidden tabs and the hidden tab row', function (f) {
     f.add('tabs', 'Text');
     var nav = document.createElement('div'), gif = document.createElement('div'), emoji = document.createElement('div');

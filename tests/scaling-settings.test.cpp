@@ -225,6 +225,34 @@ int main(int argc, char** argv) {
             Check(requested.Width < 0, "The default size was replaced without a fit");
             checks += 3;
         }
+        // A WebView that went away leaves no title row state behind: releasing
+        // it (unload) and attaching a new one clear entries whose elements are
+        // gone, on the panel thread and on another one, so a fitted height no
+        // longer drops the title row.
+        for (bool panelThread : {true, false}) {
+            wf::Size& requested = g_recordedSize;
+            ResetControlSize_Original = TestRecordResetControlSize;
+            TrySetPositionAndSize_Original = TestTrySetPositionAndSize;
+            g_panelWidthPercent = 100;
+            g_fittedHeight = 300;
+            g_panelThreadId = panelThread ? GetCurrentThreadId() : 0;
+            g_hiddenTitle.push_back({});
+            g_stretched.push_back({});
+            std::wstring restoreScript;
+            ReleaseWebViewOnPanelThread(&restoreScript);
+            Check(g_hiddenTitle.empty() && g_stretched.empty(),
+                  "Releasing a WebView that went away kept its title row state");
+            ResizePanel(nullptr, {-1, -1});
+            Check(requested.Height == 300, "A released WebView's title row was still subtracted");
+            g_hiddenTitle.push_back({});
+            g_stretched.push_back({});
+            ForgetPanelTitle();
+            Check(g_hiddenTitle.empty() && g_stretched.empty(),
+                  "A new WebView would inherit the previous title row state");
+            g_fittedHeight = 0;
+            g_panelThreadId = 0;
+            checks += 2;
+        }
         struct LimitCase { int input; int expected; };
         for (auto [input, expected] : {
                  LimitCase{-1, 100}, {0, 100}, {1, 50}, {49, 50}, {50, 50},
