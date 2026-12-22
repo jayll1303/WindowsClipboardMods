@@ -88,6 +88,17 @@ sample clips, not a screenshot of the live panel.
 
 ![Command theme, test render with sample clips](https://raw.githubusercontent.com/jayll1303/WindowsClipboardMods/main/images/winv-theme-command.png)
 
+### Known issues with Command
+
+- If the panel is too short to show the whole label editor, moving to Clear,
+  Save or Cancel with Tab, or scrolling the editor, can close it and lose the
+  label you were typing. The default panel height is enough at clip sizes up
+  to 150%, but not at 200%. To avoid it, press Enter in the label field to
+  save (Escape cancels), or make the panel show at least four clips (five at
+  200% clip size), for example with **Minimum visible items**.
+- After you use the arrow keys in a menu that scrolls, the mouse wheel can
+  jump the menu back to the item that has keyboard focus.
+
 ## Panel size
 
 Panel width is a percentage of the normal 360 display-scaled pixels.

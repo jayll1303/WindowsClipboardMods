@@ -387,8 +387,11 @@ The thirty EdgeHTML theme cases use synthetic items and Windows' installed CSS:
 - The same four popups keep every control inside the panel and on top at its
   center over 64 combinations: panel width 50% and 100%, clip size 50%, 100%,
   150% and 200%, a panel fitted to one clip and the default height, search on
-  and off, and the first and last clip of a scrolled list. The run also notes
-  rows whose text gets too narrow in the samples of results.json.
+  and off, and the first and last clip of a scrolled list. Each control is
+  checked right after it takes focus; that the label editor can still close
+  when its field scrolls is a known issue (see docs/clipboard-themes.md). The
+  run also notes rows whose text gets too narrow in the samples of
+  results.json.
 - In a 180 px panel (50%) at clip sizes 50%, 100%, 150% and 200%, a text, a
   pinned and an image clip keep at least four times the font size of text
   (three at 200%, where a pinned clip's 148 px row cannot hold more), and at

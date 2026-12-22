@@ -55,6 +55,30 @@ panel width. Command overrides both so the list takes the header's margins;
 the EdgeHTML suite checks the edges at 280, 360 and 540 px and at 1x and 1.5x
 scale.
 
+## Known issues
+
+These ship in 1.7.0 and are stated in the mod's readme.
+
+- **The label editor can close in a short panel.** When the panel is too
+  short to show the whole editor, the editor scrolls. Tabbing to Clear, Save
+  or Cancel, or scrolling it, moves the label field, and the check that closes
+  the editor when its row moves (`checkPosition` in the preview editor) reads
+  that as the row moving: the editor closes and the unsaved label is lost.
+  Measured in EdgeHTML at 360 px wide with sample clips, search on and off,
+  first and last clip: at 100% clip size a list area of 152 px or more is
+  safe and 144 px is not; at 150% 288 px is safe and 260 px is not; at 200%
+  the editor is 468 px tall, so the default list area (332 px) is not safe and
+  480 px is. Also seen at 180x198 and 360x150. Workaround: press Enter in the
+  label field to save, or show at least four clips (five at 200%).
+- **The mouse wheel can jump in a scrolling menu.** After arrow keys move
+  focus in a clip menu, header menu or Theme settings that scrolls, a wheel
+  scroll re-places the menu and keeps the focused item in view, so the menu
+  can jump back to it.
+
+Every control of the four popups stays inside the panel and can be focused
+and clicked at every valid panel width and clip size; the first issue is
+about the editor closing, not about reaching its buttons.
+
 ## What stays the same
 
 - **Windows default** (`clipboardTheme: native`, the default) leaves the panel
