@@ -33,8 +33,9 @@ default, leaves the panel exactly as Windows draws it. **Command** restyles
 the Clipboard view as a keyboard-first list: a search bar with a "..." menu
 button, **All** and **Pinned** tabs, one line per clip with an icon for its
 type (image, link, labeled pin, command, color, email or text), and key hints
-at the bottom. Hex colors such as `#E97752` show a swatch. Pin and the "..."
-menu appear on hover or keyboard focus.
+at the bottom. Hex colors such as `#E97752` show a swatch, and a pinned clip
+shows a pin after its name. Pin and the "..." menu appear on hover or keyboard
+focus.
 
 A theme changes how the panel looks, not what it can do. Windows' tabs
 (Emoji, GIF, Symbols and the rest) stay, in the theme's colors, and the tabs
@@ -2185,12 +2186,12 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         ['Animation','None','Fade','Slide','Spring']
       ];
       // Segoe Fluent Icons code points for each kind of clip.
-      var kinds = { img:0xE91B, url:0xE71B, pin:0xE718, cmd:0xE756, hex:0xE790, mail:0xE715, file:0xE7C3, note:0xE8A5, txt:0xE8A5 };
+      var kinds = { img:0xE91B, url:0xE71B, pin:0xE8EC, cmd:'</>', hex:0xE790, mail:0xE715, file:0xE7C3, note:0xE8E4, txt:0xE8E4 };
       var commandPattern = /^(\$|>|#!|git|npm|npx|pnpm|yarn|node|python3?|py|pip|cargo|go|dotnet|docker|kubectl|ssh|scp|sudo|cd|ls|dir|cat|grep|curl|wget|winget|choco|scoop|pwsh|powershell|cmd|echo|rm|del|mv|cp|mkdir|make|cmake|code|start|set|export)(\s|$)/i;
       var iconFont = '"Segoe Fluent Icons","Segoe MDL2 Assets",sans-serif';
       var saved = config.themeOptions || '', header, listNode, layout, rows = [];
       var style = document.createElement('style'), more = document.createElement('button');
-      var all = document.createElement('button'), footer = document.createElement('div');
+      var all = document.createElement('button'), footer = document.createElement('div'), footerBase = 0;
       var dialog, menu, disposed = false, active = false;
       style.id = 'winv-theme-style';
       document.head.appendChild(style);
@@ -2511,7 +2512,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       function decorate(row) {
         var info = classify(row), data = ko.dataFor(row);
         var content = row.querySelector('.clipboard-history-items-list-item-content');
-        var pinned = info.kind !== 'pin' && data && ko.isObservable(data.isPinned) && data.isPinned.peek();
+        var pinned = data && ko.isObservable(data.isPinned) && data.isPinned.peek();
         attr(row, 'data-winv-row', info.kind);
         attr(row, 'data-winv-pinned', pinned ? '' : null);
         if (info.swatch) {
@@ -2519,7 +2520,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         } else if (row.style.getPropertyValue('--winv-swatch')) {
           row.style.removeProperty('--winv-swatch');
         }
-        attr(content, 'data-winv-glyph', String.fromCharCode(kinds[info.kind]));
+        var glyph = kinds[info.kind];
+        attr(content, 'data-winv-glyph', typeof glyph === 'string' ? glyph : String.fromCharCode(glyph));
         attr(content, 'data-winv-caption', info.caption || null);
       }
       function undecorate(row) {
@@ -2576,38 +2578,48 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             ';--foreground-secondary-rest-color:' + c.muted +
             (c.accent.indexOf('--system-accent-color') < 0 ? ';--system-accent-color:' + c.accent + ';--text-on-accent-color:' + c.onAccent : '') + '}',
           'body.winv-theme .expanded-view-top-container{background:transparent!important}',
-          '.winv-theme-header{flex-shrink:0!important;display:grid!important;grid-template-columns:auto auto minmax(0,1fr) auto;align-items:center;justify-content:stretch!important;color:' + c.ink + ';padding:' + u(2) + ' 0 0;box-sizing:border-box;max-width:100%}',
+          '.winv-theme-header{flex-shrink:0!important;display:grid!important;grid-template-columns:auto auto minmax(0,1fr) auto;align-items:center;justify-content:stretch!important;color:' + c.ink + ';padding:' + u(2) + ' 0 0;margin:0!important;box-sizing:border-box;max-width:100%}',
           '.winv-theme-header>.category-header-action:not(.winv-pinned-action){display:none!important}',
           '.winv-theme-header.winv-theme-tabs>.category-header-text{display:none}',
           '.winv-theme-header .category-header-text{grid-row:2;grid-column:1 / 4;font-weight:600}',
-          // Search with a magnifier, then the menu button on the same line.
-          '.winv-theme-header .winv-search-wrap{grid-row:1;grid-column:1 / 4;min-width:0;margin:0 0 ' + u(6) + ';height:' + u(36) +
+          // Search with a magnifier and the menu button inside its right end,
+          // then a rule under it.
+          '.winv-theme-header .winv-search-wrap{grid-row:1;grid-column:1 / 4;min-width:0;margin:0 0 ' + u(13) + ';height:' + u(36) +
             ';padding-left:' + u(34) + ';background:' + c.card + '!important;border:1px solid ' + c.line + '!important;border-radius:' + r +
-            ';position:relative;box-shadow:none}',
+            ';position:relative;overflow:visible;box-shadow:none}',
+          '.winv-theme-header.winv-theme-more-on .winv-search-wrap{grid-column:1 / 5;padding-right:' + u(38) + '}',
+          '.winv-theme-header .winv-search-wrap:after{content:"";position:absolute;left:0;right:0;bottom:' + u(-8) + ';height:1px;background:' + c.line + ';pointer-events:none}',
           '.winv-theme-header .winv-search-wrap:before{content:"\\E721";font-family:' + iconFont + ';position:absolute;left:' + u(11) +
             ';top:50%;transform:translateY(-50%);font-size:' + u(15) + ';color:' + c.muted + '}',
           '.winv-theme-header .winv-search-wrap.winv-search-focused{border-color:' + c.accent + '!important}',
           '.winv-theme-header .winv-search-input{font-size:' + u(14) + '}',
           '.winv-theme-header .winv-search-input::-ms-input-placeholder{color:' + c.muted + ';opacity:1}',
           '.winv-theme-header .category-header-text,.winv-theme-header .winv-search-clear,.winv-theme-header .winv-search-input:not(.winv-search-input-hide-text){color:' + c.ink + '!important}',
-          '.winv-theme-more{grid-row:1;grid-column:4;background:transparent;color:' + c.ink + ';border:0;border-radius:' + r + ';cursor:pointer;font:' + u(16) + ' ' + iconFont +
-            ';width:' + u(36) + ';height:' + u(36) + ';margin:0 0 ' + u(6) + ' ' + u(4) + '}',
+          '.winv-theme-more{grid-row:1;grid-column:4;position:relative;z-index:2;background:transparent;color:' + c.ink + ';border:0;border-radius:' + u(4) + ';cursor:pointer;font:' + u(16) + ' ' + iconFont +
+            ';width:' + u(30) + ';height:' + u(30) + ';margin:0 ' + u(4) + ' ' + u(13) + ' ' + u(4) + '}',
           '.winv-theme-header:not(.winv-theme-search)>*{grid-row:1!important}',
           // Windows leaves room above and below its header; the tabs sit close to the rows.
-          '.winv-theme-header-host{flex-shrink:0!important;position:-webkit-sticky;position:sticky;top:0;z-index:30;background:' + c.bg + ';margin:0 ' + u(14) + ' ' + u(4) + '!important;padding-top:' + u(10) + '}',
-          '.winv-theme-header:not(.winv-theme-search) .winv-theme-more{height:' + u(30) + ';margin-bottom:0}',
+          '.winv-theme-header-host{flex-shrink:0!important;position:-webkit-sticky;position:sticky;top:0;z-index:30;background:' + c.bg + ';margin:0 ' + u(16) + ' ' + u(4) + '!important;padding-top:' + u(10) + '}',
+          '.winv-theme-header:not(.winv-theme-search) .winv-theme-more{margin:0 0 0 ' + u(4) + '}',
           '.winv-theme-more:hover{background:' + c.sel + '}',
           // All and Pinned tabs with an accent underline.
           '.winv-theme-header>.winv-pinned-action{grid-row:2;grid-column:2;margin:0!important}',
           '.winv-theme-header .winv-theme-all{grid-row:2;grid-column:1}',
           '.winv-theme-header .winv-theme-all,.winv-theme-header .winv-pinned-action .category-header-action-content{background:transparent!important;color:' + c.muted +
-            '!important;border:0!important;border-radius:0!important;box-shadow:none!important;padding:' + u(6) + ' ' + u(10) + ' ' + u(7) + '!important;margin:0 ' + u(4) + ' 0 0;font-size:' + u(14) + ';cursor:pointer;min-width:0}',
-          '.winv-theme-header .winv-theme-all.winv-tab-on,.winv-theme-header .winv-pinned-action .category-header-action-content.winv-pinned-on{color:' + c.ink +
-            '!important;font-weight:600;box-shadow:inset 0 -' + u(3) + ' 0 ' + c.accent + '!important}',
+            '!important;border:0!important;border-radius:0!important;box-shadow:none!important;padding:' + u(6) + ' ' + u(10) + ' ' + u(7) + '!important;margin:0 ' + u(4) + ' 0 0;font-size:' + u(14) + ';cursor:pointer;min-width:0;position:relative}',
+          '.winv-theme-header .winv-theme-all.winv-tab-on,.winv-theme-header .winv-pinned-action .category-header-action-content.winv-pinned-on{color:' + c.ink + '!important;font-weight:600}',
+          '.winv-theme-header .winv-theme-all.winv-tab-on:after,.winv-theme-header .winv-pinned-action .category-header-action-content.winv-pinned-on:after{content:"";position:absolute;left:' + u(8) +
+            ';right:' + u(8) + ';bottom:0;height:' + u(3) + ';border-radius:' + u(2) + ';background:' + c.accent + '}',
+          '.winv-theme-header .winv-pinned-action .category-header-action-content:before{content:"\\E718";display:inline-block;font:' + u(14) + '/1 ' + iconFont + ';margin-right:' + u(7) + ';vertical-align:' + u(-2) + '}',
           '.winv-theme-header .winv-pinned-empty{grid-row:3!important;grid-column:1 / 5;color:' + c.muted + '}',
           // Rows: icon, one line of text, hover actions and the Alt chip. Text
           // line limits do not apply to one-line rows.
-          list + '{flex-shrink:0!important;padding:' + u(4) + ' 0!important;margin:0 0 0 ' + u(16) + '!important;max-width:100%;background:transparent}',
+          // Windows centers the list in two wrappers and sizes it from the
+          // panel width; rows take the header's margins instead, so their
+          // edges line up with the search field at any width and scale.
+          on + ' .expanded-view-content-lists-item,' + on + ' .expanded-view-content-lists-item-font-size-container{justify-content:flex-start!important}',
+          on + ' .expanded-view-content-lists-item-font-size-container{flex:1 1 auto!important;min-width:0}',
+          list + '{flex:1 1 auto!important;box-sizing:border-box;padding:' + u(4) + ' 0!important;margin:0 ' + u(16) + '!important;width:auto!important;min-width:0;max-width:none!important;background:transparent}',
           normal + '{box-sizing:border-box;position:relative;background:transparent!important;color:' + c.ink + '!important;border-radius:' + r +
             '!important;margin:0!important;height:' + u(rowHeight) + '!important;min-height:0!important;width:auto!important;min-width:0;box-shadow:none!important;overflow:hidden;outline:none}',
           normal + ':before{display:none!important}',
@@ -2615,13 +2627,15 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           content + ':before{content:attr(data-winv-glyph);flex:0 0 auto;width:' + u(24) + ';margin-right:' + u(10) + ';text-align:center;font:' + u(16) + '/1 ' + iconFont + ';color:' + c.muted + '}',
           normal + '[data-winv-row="hex"] .clipboard-history-items-list-item-content:before{content:"";height:' + u(20) + ';width:' + u(20) + ';margin-left:' + u(2) + ';margin-right:' + u(12) + ';border-radius:' + u(5) + ';background:var(--winv-swatch)}',
           normal + '[data-winv-row="img"] .clipboard-history-items-list-item-content:before{display:none}',
-          text + '{display:block!important;flex:1 1 auto;order:1;min-width:0;height:auto!important;min-height:0!important;max-height:none!important;margin:0!important;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;word-break:normal!important;color:inherit!important;' +
+          text + '{display:block!important;flex:0 1 auto;order:1;min-width:0;height:auto!important;min-height:0!important;max-height:none!important;margin:0!important;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;word-break:normal!important;color:inherit!important;' +
             'font-size:' + u(14) + ';line-height:' + u(20) + ';-webkit-line-clamp:none;align-self:center!important}',
           normal + ' .winv-preview-label:before{display:none}',
           // A label masks the original text.
           list + ' .winv-has-preview-label .clipboard-history-items-list-item-text{display:none!important}',
           normal + '[data-winv-row="cmd"] .clipboard-history-items-list-item-text{font-family:' + mono + '}',
-          normal + '[data-winv-pinned] .clipboard-history-items-list-item-content:after{content:"\\E840";order:2;flex:0 0 auto;margin:0 ' + u(6) + ';font:' + u(13) + '/1 ' + iconFont + ';color:' + c.accent + '}',
+          // Icon fonts have no angle-bracket code glyph, so the code mark is text.
+          normal + '[data-winv-row="cmd"] .clipboard-history-items-list-item-content:before{font:' + u(14) + '/1 ' + mono + ';letter-spacing:' + u(-1) + '}',
+          normal + '[data-winv-pinned] .clipboard-history-items-list-item-content:after{content:"\\E841";order:2;flex:0 0 auto;margin:0 ' + u(8) + ';font:' + u(14) + '/1 ' + iconFont + ';color:' + c.accent + '}',
           // An image becomes a thumbnail with its name or size beside it.
           normal + ' .clipboard-history-items-list-item-imageframe{flex:0 0 auto;order:0;width:' + u(rowHeight * 1.25) + ';height:' + u(rowHeight - 10) + ';margin:0 ' + u(10) + ' 0 0;border-radius:' + u(5) + ';overflow:hidden;display:flex}',
           normal + ' .clipboard-history-items-list-item-imageframe img{width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;object-fit:cover;border-radius:0}',
@@ -2641,7 +2655,6 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             '!important;font-size:' + u(13) + '!important;font-weight:400!important;background:transparent!important;color:' + c.muted + '!important;border:0!important;border-radius:' + u(5) + '!important;z-index:21}',
           'body[dir=rtl] ' + chip + '{right:auto!important;left:' + u(10) + '!important}',
           lit + '{background:' + c.sel + '!important}',
-          rowSel(':focus') + '{box-shadow:inset 0 0 0 ' + u(2) + ' ' + c.accent + '!important}',
           rowSel(':hover[data-winv-index]:after') + ',' + rowSel(':focus[data-winv-index]:after') + '{background:transparent!important;color:inherit!important}',
           // Footer key hints.
           '.winv-theme-footer{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;justify-content:space-between;align-items:center;box-sizing:border-box;height:' + u(36) +
@@ -2674,7 +2687,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           pop + '>.winv-preview-edit-cell{order:1}',
           pop + '>.winv-preview-reveal-cell{order:2}',
           pop + '>.winv-theme-pin-cell{order:3}',
-          pop + '>[data-winv-danger]{order:9;color:' + danger + '!important;margin-top:' + u(5) + '!important;box-shadow:0 -' + u(3) + ' 0 -' + u(2) + ' ' + c.line + '!important}',
+          pop + '>[data-winv-danger]{order:9;color:' + danger + '!important;margin-top:' + u(5) + '!important;box-shadow:0 ' + u(-3) + ' 0 ' + u(-2) + ' ' + c.line + '!important}',
           // Label editing happens in the menu: only the form stays.
           on + ' ' + list + ' .winv-preview-editing ' + kMenu + '[data-winv-place="pop"]{width:' + u(280) + '}',
           on + ' ' + list + ' .winv-preview-editing ' + kMenu + '>.clipboard-history-items-list-item-action:not(.winv-preview-edit-cell){display:none!important}',
@@ -2682,7 +2695,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           on + ' ' + list + ' .winv-preview-editing ' + kMenu + '>.winv-preview-edit-cell>.clipboard-history-items-list-item-action-icon,' + on + ' ' + list + ' .winv-preview-editing ' + kMenu + '>.winv-preview-edit-cell:after{display:none!important}',
           on + ' ' + list + ' .winv-preview-editing ' + kMenu + '>.winv-preview-edit-cell:before{content:"Edit label";display:block;font-weight:600;font-size:' + u(15) + ';margin-bottom:' + u(2) + '}',
           on + ' ' + list + ' .winv-preview-editing ' + kMenu + ' .winv-preview-editor:before{content:"Only the label is shown in the list.";display:block;color:' + popMuted + ';font-size:' + u(12) + ';margin-bottom:' + u(8) + '}',
-          '@keyframes winv-pop{from{opacity:0;transform:translateY(-' + u(4) + ')}to{opacity:1;transform:none}}',
+          '@keyframes winv-pop{from{opacity:0;transform:translateY(' + u(-4) + ')}to{opacity:1;transform:none}}',
           '.winv-theme-dialog{position:fixed;top:0;bottom:0;left:0;right:0;z-index:10000;overflow:auto;background:#20232b;color:white;padding:12px;font:14px Segoe UI}',
           '.winv-theme-dialog button{font:inherit;color:inherit;background:#373c48;border:1px solid #707787;border-radius:5px;cursor:pointer;margin:2px;padding:5px}',
           '.winv-theme-dialog button:focus,.winv-theme-more:focus,.winv-theme-all:focus{outline:2px solid currentColor}',
@@ -2694,7 +2707,9 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         var themed = {
           command: [
             at([1], ':not(:last-child)') + '{border-bottom:1px solid ' + c.line + '!important;border-radius:0!important}',
-            lit + '{border-radius:' + r + '!important;box-shadow:inset ' + u(3) + ' 0 0 ' + c.accent + '!important}',
+            lit + '{border-radius:' + r + '!important}',
+            rowSel(':focus:before') + ',' + rowSel(':hover:before') + '{content:""!important;display:block!important;position:absolute!important;left:0!important;top:' + u(8) + '!important;bottom:' + u(8) +
+              '!important;right:auto!important;width:' + u(3) + '!important;height:auto!important;margin:0!important;border:0!important;border-radius:' + u(2) + '!important;background:' + c.accent + '!important;opacity:1!important;z-index:23}',
             chip + '{border:1px solid ' + c.muted + '!important;padding:0 ' + u(6) + '!important;color:' + c.ink + '!important}'
           ]
         }[name] || [];
@@ -2863,6 +2878,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         if (listNode) {
           listNode.classList.remove('winv-theme-list');
           listNode.classList.remove('winv-theme-footed');
+          listNode.style.removeProperty('padding-bottom');
           listNode.removeAttribute('data-layout');
           each('.clipboard-history-items-list-item', listNode, undecorate);
         }
@@ -2871,7 +2887,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       function update(h, items) {
         if (header !== h) {
           if (header) {
-            ['winv-theme-header','winv-theme-tabs','winv-theme-search'].forEach(function (n) { header.classList.remove(n); });
+            ['winv-theme-header','winv-theme-tabs','winv-theme-search','winv-theme-more-on'].forEach(function (n) { header.classList.remove(n); });
             if (header.parentNode) header.parentNode.classList.remove('winv-theme-header-host');
           }
           remove(more); remove(all);
@@ -2887,6 +2903,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           flag(header, 'winv-theme-search', !!header.querySelector('.winv-search-wrap'));
           flag(header.parentNode, 'winv-theme-header-host', true);
           if (labelsEnabled && !more.parentNode) header.appendChild(more);
+          flag(header, 'winv-theme-more-on', !!more.parentNode);
           if (tabs && !all.parentNode) header.insertBefore(all, header.querySelector('.winv-pinned-action'));
           if (!tabs) remove(all);
           flag(all, 'winv-tab-on', !S.pinnedOnly);
@@ -2905,7 +2922,31 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           rows.forEach(decorate);
           attr(listNode, 'data-layout', String(layout));
         }
+        fitFooter(footed);
         placeMenus();
+      }
+      // The key hints start where the last whole row ends, so they never cut a
+      // row in half when the panel opens. Item fitting still counts only the
+      // hints' own height (see reserved), so the two do not feed each other.
+      function fitFooter(footed) {
+        var height = '';
+        if (footed) footer.style.height = '';
+        footerBase = footed ? footer.offsetHeight : 0;
+        if (footed && rows.length > 1) {
+          var first = rows[0].getBoundingClientRect(), step = rows[1].getBoundingClientRect().top - first.top;
+          var top = first.top;
+          for (var n = rows[0].parentNode; n && n !== document.body && n.nodeType === 1; n = n.parentNode) top += n.scrollTop || 0;
+          var whole = step > 0 ? Math.floor((window.innerHeight - footerBase - top + 1) / step) : rows.length;
+          if (whole >= 1 && whole < rows.length) {
+            var grown = Math.ceil(window.innerHeight - (top + whole * step));
+            if (grown > footerBase) height = grown + 'px';
+          }
+        }
+        if (footed) {
+          footer.style.height = height;
+          // The list can still scroll its last row clear of the hints.
+          if (listNode) listNode.style.setProperty('padding-bottom', (footer.offsetHeight + 8) + 'px', 'important');
+        } else if (footer.style.height) footer.style.height = '';
       }
       // Arrow keys in an open clip menu. List rows keep the page's own Up and
       // Down navigation.
@@ -2915,7 +2956,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       }
       // The space the key hints cover at the bottom, which item fitting adds.
       function reserved() {
-        return footer.parentNode ? footer.offsetHeight + 4 : 0;
+        return footer.parentNode ? (footerBase || footer.offsetHeight) + 4 : 0;
       }
       // Markup for a row the size of a themed clip, which item fitting
       // measures for missing items.
