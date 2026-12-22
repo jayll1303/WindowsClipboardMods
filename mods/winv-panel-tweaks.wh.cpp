@@ -40,7 +40,7 @@ focus.
 A theme changes how the panel looks, not what it can do. Windows' tabs
 (Emoji, GIF, Symbols and the rest) stay, in the theme's colors, and the tabs
 you hide stay hidden, including the hidden tab row. The "Emoji and more" title
-row is hidden; Escape closes the panel. Panel width, position, clip size,
+row shows nothing and takes the theme's color; Escape closes the panel. Panel width, position, clip size,
 pinned labels, the pinned view and its shortcut, search and quick-paste work
 the same. "Maximum visible items" and "Minimum visible items" fit and reserve
 Command's one-line rows. The text line limits apply only to Windows' cards,
@@ -372,6 +372,7 @@ Source and research notes: https://github.com/jayll1303/WindowsClipboardMods
 #include <cmath>
 #include <cwctype>
 #include <mutex>
+#include <optional>
 #include <random>
 #include <string>
 #include <string_view>
@@ -382,6 +383,7 @@ Source and research notes: https://github.com/jayll1303/WindowsClipboardMods
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Data.Json.h>
+#include <winrt/Windows.UI.h>
 #include <winrt/Windows.UI.ViewManagement.h>
 #include <winrt/Windows.UI.Xaml.Controls.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
@@ -1049,6 +1051,10 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       return 'calc(' + (20 * lines) + 'px * var(--expanded-view-scale-ratio) * var(--debug-text-scale-factor))';
     }
     pinnedStyle.textContent = [
+        // Windows sizes the page from the panel height it last reported,
+        // which can lag a resize. A fitted panel's page fills the WebView, so
+        // a fit never measures that lag.
+        config.maxItems ? '.suggestion-ui-floating.content-root{height:100vh!important}' : '',
         customLines ? textCard + ':not(.winv-preview-editing){height:auto}' +
           textCard + ' .clipboard-history-items-list-item-text,' + textCard + ' .winv-preview-label{' +
           'display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:' + maxLines +
@@ -2119,30 +2125,44 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       var step = ruler.firstChild.lastChild.getBoundingClientRect().top - first.top;
       return hasRows ? count * step : first.height + (count - 1) * step;
     }
+    // True while another view's items show, such as Emoji. Between views and
+    // while the panel closes nothing shows.
+    function otherViewShown() {
+      return Array.prototype.some.call(document.querySelectorAll('.expanded-view-content .expanded-view-list-item'), isElementVisible);
+    }
     function fitPanel(header, rows) {
       if (!labelsEnabled) return;
-      var height = 0;
+      var height = 0, parts = '';
       if (config.maxItems && isElementVisible(header)) {
         var count = Math.min(rows.length, config.maxItems);
         var anchor = count ? rows[count - 1] : header;
-        var bottom = anchor.getBoundingClientRect().bottom;
-        if (count < config.minItems) bottom += missingHeight(config.minItems - count, count > 0);
+        var bottom = anchor.getBoundingClientRect().bottom, last = bottom, missing = 0, hints = 0, scrolled = 0, below = 0;
+        if (count < config.minItems) bottom += missing = missingHeight(config.minItems - count, count > 0);
         // A theme's key hints cover the bottom of the list.
-        if (theme) bottom += theme.reserved();
-        // Account for scrolling, space below the viewport and the title row.
-        // The native side leaves the title row out while a theme collapses it.
+        if (theme) bottom += hints = theme.reserved();
+        // Account for scrolling, space below the viewport and the title row,
+        // which Windows keeps above the page.
         var viewport = anchor.parentNode;
         while (viewport && viewport !== document.body && !viewport.classList.contains('expanded-view-content')) {
           viewport = viewport.parentNode;
         }
         if (viewport && viewport !== document.body) {
-          bottom += viewport.scrollTop + Math.max(0, window.innerHeight - viewport.getBoundingClientRect().bottom);
+          scrolled = viewport.scrollTop;
+          below = Math.max(0, window.innerHeight - viewport.getBoundingClientRect().bottom);
+          bottom += scrolled + below;
         }
         height = Math.min(2147483647, Math.ceil(32 + bottom));
+        var n = function (v) { return String(Math.round(v * 10) / 10); };
+        // Only sizes, for the native log.
+        parts = 'title 32 rows ' + count + ' end ' + n(last) + ' missing ' + n(missing) + ' hints ' + n(hints) +
+          ' scroll ' + n(scrolled) + ' below ' + n(below) + ' page ' + n(window.innerHeight);
+      } else if (!otherViewShown()) {
+        // Keep the clipboard's height, so the panel opens at it again.
+        return;
       }
       if (height === lastHeight) return;
       lastHeight = height;
-      notifyPreviewStore('height', '', '', height);
+      notifyPreviewStore('height', '', parts, height);
     }
     if (config.maxItems) {
       window.addEventListener('resize', schedule);
@@ -2198,7 +2218,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       var saved = config.themeOptions || '', header, listNode, layout, rows = [];
       var style = document.createElement('style'), more = document.createElement('button');
       var all = document.createElement('button'), footer = document.createElement('div'), footerBase = 0;
-      var dialog, menu, disposed = false, active = false;
+      var dialog, menu, disposed = false, active = false, painted = '';
       style.id = 'winv-theme-style';
       document.head.appendChild(style);
       [more, all].forEach(function (b) {
@@ -2366,8 +2386,22 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         }
         return { top: top, bottom: Math.max(top, bottom) };
       }
+      // Windows' arrow keys move focus to the next row that shows anywhere in
+      // the list, also under the key hints or the sticky header, and scroll
+      // only when it is out of the list. Such a row is scrolled clear of both.
+      function revealRow(row) {
+        var scroller = scrollerOf(), view = viewBounds(), host = header && header.parentNode;
+        // A row with its menu or label editor open keeps its place (see placeMenus).
+        if (!scroller || row.querySelector(kMenu)) return;
+        if (host && host.classList.contains('winv-theme-header-host')) view.top = Math.max(view.top, host.getBoundingClientRect().bottom);
+        var r = row.getBoundingClientRect();
+        // A row taller than the list shows its top.
+        if (r.bottom > view.bottom + 0.5 && r.height <= view.bottom - view.top) scroller.scrollTop += Math.ceil(r.bottom - view.bottom);
+        else if (r.top < view.top - 0.5) scroller.scrollTop -= Math.ceil(view.top - r.top);
+      }
       // Keyboard focus inside a scrolling popup is kept in view.
       function revealFocus(e) {
+        if (rows.indexOf(e.target) >= 0) { revealRow(e.target); return; }
         var t = e.target, box = t && t.closest && t.closest('.winv-preview-editor-buttons,' + kMenu + '[data-winv-place],.winv-theme-menu,.winv-theme-dialog');
         if (!box || box === t) return;
         // The label editor's popup keeps its field in place (see placeMenus).
@@ -2421,9 +2455,13 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             if (menu.__winvTightFor !== space) {
               menu.__winvTightFor = space;
               flag(menu, 'winv-theme-tight', false);
-              var field = menu.querySelector('.winv-preview-field'), first = menu.querySelector('.winv-preview-editor-buttons button');
-              if (field && first && field.getBoundingClientRect().bottom - menu.getBoundingClientRect().top + first.offsetHeight + 2 * gap > menu.clientHeight)
-                flag(menu, 'winv-theme-tight', true);
+              // Measured as laid out: the buttons' area must hold one whole button.
+              var region = menu.querySelector('.winv-preview-editor-buttons'), first = region && region.querySelector('button');
+              if (first) {
+                var m = getComputedStyle(first);
+                var need = first.offsetHeight + (parseFloat(m.marginTop) || 0) + (parseFloat(m.marginBottom) || 0);
+                if (region.clientHeight < need || menu.scrollHeight > menu.clientHeight + 1) flag(menu, 'winv-theme-tight', true);
+              }
             }
           }
           var w = menu.offsetWidth, h = menu.offsetHeight;
@@ -2698,6 +2736,11 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             ';--foreground-secondary-rest-color:' + c.muted +
             (c.accent.indexOf('--system-accent-color') < 0 ? ';--system-accent-color:' + c.accent + ';--text-on-accent-color:' + c.onAccent : '') + '}',
           'body.winv-theme .expanded-view-top-container{background:transparent!important}',
+          // Windows' tabs sit in 12 units of padding with 14 under them; the
+          // theme keeps them closer to its header, which starts under them.
+          on + ' .expanded-view-top-container{padding-bottom:' + u(4) + '!important}',
+          on + ' .expanded-view-navigation .navigation-menu-item{padding-top:' + u(8) + '!important;padding-bottom:' + u(8) + '!important}',
+          on + ' .expanded-view-navigation .navigation-menu-item-selected-highlight{top:' + u(5) + '!important}',
           '.winv-theme-header{flex-shrink:0!important;display:grid!important;grid-template-columns:auto auto minmax(0,1fr) auto;align-items:center;justify-content:stretch!important;color:' + c.ink + ';padding:' + u(2) + ' 0 0;margin:0!important;box-sizing:border-box;max-width:100%}',
           '.winv-theme-header>.category-header-action:not(.winv-pinned-action){display:none!important}',
           '.winv-theme-header.winv-theme-tabs>.category-header-text{display:none}',
@@ -2721,6 +2764,9 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           // Windows leaves room above and below its header; the tabs sit close to the rows.
           '.winv-theme-header-host{flex-shrink:0!important;position:-webkit-sticky;position:sticky;top:0;z-index:30;background:' + c.bg + ';margin:0 ' + u(16) + ' ' + u(4) + '!important;padding-top:' + u(10) + '}',
           '.winv-theme-header:not(.winv-theme-search) .winv-theme-more{margin:0 0 0 ' + u(4) + '}',
+          // Without search, All and Pinned are a tab bar on a rule, with the
+          // menu button at its end.
+          '.winv-theme-header-host.winv-theme-header-plain{padding-top:' + u(2) + ';border-bottom:1px solid ' + c.line + ';margin-bottom:' + u(6) + '!important}',
           '.winv-theme-more:hover{background:' + c.sel + '}',
           // All and Pinned tabs with an accent underline.
           '.winv-theme-header>.winv-pinned-action{grid-row:2;grid-column:2;margin:0!important}',
@@ -2791,10 +2837,13 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           lit + '{background:' + c.sel + '!important}',
           rowSel(':hover[data-winv-index]:after') + ',' + rowSel(':focus[data-winv-index]:after') + '{background:transparent!important;color:inherit!important}',
           // Footer key hints.
-          '.winv-theme-footer{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;justify-content:space-between;align-items:center;box-sizing:border-box;height:' + u(36) +
-            ';padding:0 ' + u(14) + ';border-top:1px solid ' + c.line + ';background:' + c.bg + ';color:' + c.muted + ';font-size:' + u(12) + '}',
+          '.winv-theme-footer{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;justify-content:space-between;align-items:center;box-sizing:border-box;height:' + u(32) +
+            ';padding:0 ' + u(16) + ';border-top:1px solid ' + c.line + ';background:' + c.bg + ';color:' + c.muted + ';font-size:' + u(12) + '}',
           '.winv-theme-footer kbd{display:inline-block;font:inherit;color:' + c.ink + ';border:1px solid ' + c.line + ';border-radius:' + u(4) + ';padding:0 ' + u(5) + ';margin-right:' + u(4) + ';line-height:' + u(18) + '}',
           on + ' .winv-theme-list.winv-theme-footed{padding-bottom:' + u(44) + '!important}',
+          // Windows' scrollbar runs beside the rows only, inside the panel edge.
+          on + ' .expanded-view-content>.scrollbar{position:fixed!important;top:var(--winv-theme-top,0px)!important;bottom:calc(var(--winv-theme-bottom,0px) + ' + u(2) +
+            ')!important;height:auto!important;right:' + u(2) + '!important;left:auto!important}',
           // The header menu and the settings view.
           '.winv-theme-menu{position:fixed;z-index:10001;box-sizing:border-box;overflow-x:hidden;overflow-y:auto;min-width:' + u(160) + ';padding:' + u(4) + ';background:' + (c.light ? '#ffffff' : '#2b2d33') + ';color:' + (c.light ? '#1b1b1b' : '#f3f3f3') +
             ';border:1px solid ' + c.line + ';border-radius:' + u(8) + ';box-shadow:0 8px 24px rgba(0,0,0,.28);font:' + u(14) + ' Segoe UI,sans-serif}',
@@ -2836,6 +2885,9 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           on + ' ' + list + ' .winv-preview-editing ' + kMenu + ' .winv-preview-editor-buttons{flex:0 1 auto;min-height:0;overflow-x:hidden;overflow-y:auto;-ms-scroll-chaining:none;overscroll-behavior:contain;padding:' + u(4) + ';margin:calc(var(--winv-preview-space) - ' + u(4) + ') ' + u(-4) + ' ' + u(-4) + '}',
           on + ' ' + list + ' .winv-preview-editing ' + kMenu + ' .winv-preview-save-error{flex:none}',
           on + ' ' + list + ' .winv-preview-editing ' + kMenu + '.winv-theme-tight>.winv-preview-edit-cell:before,' + on + ' ' + list + ' .winv-preview-editing ' + kMenu + '.winv-theme-tight .winv-preview-editor:before{display:none}',
+          // and its buttons take only their text's height, so a whole button
+          // fits beside the field at a large clip size.
+          on + ' ' + list + ' .winv-preview-editing ' + kMenu + '.winv-theme-tight .winv-preview-editor button{min-height:0!important;padding-top:' + u(2) + '!important;padding-bottom:' + u(2) + '!important}',
           on + ' ' + list + ' .winv-preview-editing ' + kMenu + '>.winv-preview-edit-cell>.clipboard-history-items-list-item-action-icon,' + on + ' ' + list + ' .winv-preview-editing ' + kMenu + '>.winv-preview-edit-cell:after{display:none!important}',
           on + ' ' + list + ' .winv-preview-editing ' + kMenu + '>.winv-preview-edit-cell:before{content:"Edit label";display:block;font-weight:600;font-size:' + u(15) + ';margin-bottom:' + u(2) + '}',
           on + ' ' + list + ' .winv-preview-editing ' + kMenu + ' .winv-preview-editor:before{content:"Only the label is shown in the list.";display:block;color:' + popMuted + ';font-size:' + u(12) + ';margin-bottom:' + u(8) + '}',
@@ -2865,6 +2917,10 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           normal + ',' + normal + ':hover{background:Window!important;color:WindowText!important}' +
           normal + ':focus{background:Highlight!important;color:HighlightText!important}}');
         style.textContent = css.join('\n');
+        // Windows keeps its title row above the page; it takes the panel's
+        // color, except in high contrast, where Windows' colors stay.
+        var contrast = window.matchMedia && window.matchMedia('(-ms-high-contrast:active)').matches;
+        if (!contrast && c.bg !== painted) notifyPreviewStore('paint', '', painted = c.bg);
       }
 
       // Keyboard handling shared by the menu and the settings view.
@@ -3045,7 +3101,10 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         if (header !== h) {
           if (header) {
             ['winv-theme-header','winv-theme-tabs','winv-theme-search','winv-theme-more-on'].forEach(function (n) { header.classList.remove(n); });
-            if (header.parentNode) header.parentNode.classList.remove('winv-theme-header-host');
+            if (header.parentNode) {
+              header.parentNode.classList.remove('winv-theme-header-host');
+              header.parentNode.classList.remove('winv-theme-header-plain');
+            }
           }
           remove(more); remove(all);
           if (S.themeDialog) S.themeDialog();
@@ -3059,6 +3118,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           flag(header, 'winv-theme-tabs', tabs);
           flag(header, 'winv-theme-search', !!header.querySelector('.winv-search-wrap'));
           flag(header.parentNode, 'winv-theme-header-host', true);
+          flag(header.parentNode, 'winv-theme-header-plain', !header.querySelector('.winv-search-wrap'));
           if (labelsEnabled && !more.parentNode) header.appendChild(more);
           flag(header, 'winv-theme-more-on', !!more.parentNode);
           if (tabs && !all.parentNode) header.insertBefore(all, header.querySelector('.winv-pinned-action'));
@@ -3115,8 +3175,11 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             if (grown > footerBase) height = grown + 'px';
           }
         }
+        var host = header && header.parentNode;
+        document.body.style.setProperty('--winv-theme-top', (active && host ? Math.round(host.getBoundingClientRect().bottom) : 0) + 'px');
         if (footed) {
           footer.style.height = height;
+          document.body.style.setProperty('--winv-theme-bottom', footer.offsetHeight + 'px');
           // The list can still scroll its last row clear of the hints.
           if (listNode) listNode.style.setProperty('padding-bottom', (footer.offsetHeight + 8) + 'px', 'important');
         } else if (footer.style.height) footer.style.height = '';
@@ -3170,6 +3233,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         window.removeEventListener('resize',schedule);
         update(null,[]); remove(style); remove(footer);
         document.body.classList.remove('winv-theme');
+        document.body.style.removeProperty('--winv-theme-top');
+        document.body.style.removeProperty('--winv-theme-bottom');
       }});
       return {update:update,navigate:navigate,place:placeMenus,reserved:reserved,rulerMarkup:rulerMarkup};
     }
@@ -3593,7 +3658,56 @@ std::wstring ThemeOptions(std::wstring_view theme) {
     return {};
 }
 
-std::wstring HandlePreviewStoreMessage(std::wstring_view message, int* panelHeight = nullptr) {
+// What the page reports about the panel: its fitted height with how it was
+// measured (names and numbers only), or the theme's background color.
+struct PanelReport {
+    int height = -1;
+    std::wstring parts;
+    std::optional<winrt::Windows::UI::Color> color;
+};
+
+// A theme color from the page: #rrggbb or rgba(r,g,b,a).
+std::optional<winrt::Windows::UI::Color> ParseThemeColor(std::wstring const& text) {
+    unsigned r, g, b;
+    double alpha = 1;
+    int end = -1;
+    bool hex = text.size() == 7 && text[0] == L'#' &&
+               std::all_of(text.begin() + 1, text.end(), [](wchar_t c) { return std::iswxdigit(c); }) &&
+               swscanf_s(text.c_str(), L"#%2x%2x%2x%n", &r, &g, &b, &end) == 3;
+    if (!hex && (text.size() > 32 ||
+                 swscanf_s(text.c_str(), L"rgba(%u,%u,%u,%lf)%n", &r, &g, &b, &alpha, &end) != 4)) {
+        return std::nullopt;
+    }
+    if (end != static_cast<int>(text.size()) || r > 255 || g > 255 || b > 255 ||
+        !(alpha >= 0 && alpha <= 1)) {
+        return std::nullopt;
+    }
+    return winrt::Windows::UI::Color{static_cast<uint8_t>(std::lround(alpha * 255)),
+                                     static_cast<uint8_t>(r), static_cast<uint8_t>(g),
+                                     static_cast<uint8_t>(b)};
+}
+
+// How the page measured a fitted height: the names below, each followed by a
+// number. Nothing else reaches the log.
+bool ValidFittedParts(std::wstring_view parts) {
+    static constexpr std::wstring_view kNames[] = {L"title", L"rows", L"end", L"missing",
+                                                   L"hints", L"scroll", L"below", L"page"};
+    if (parts.size() > 200) return false;
+    bool name = true;
+    while (!parts.empty()) {
+        auto space = parts.find(L' ');
+        auto word = parts.substr(0, space);
+        if (name ? std::find(std::begin(kNames), std::end(kNames), word) == std::end(kNames)
+                 : word.empty() || word.find_first_not_of(L"-.0123456789") != word.npos) {
+            return false;
+        }
+        name = !name;
+        parts = space == parts.npos ? std::wstring_view() : parts.substr(space + 1);
+    }
+    return name;
+}
+
+std::wstring HandlePreviewStoreMessage(std::wstring_view message, PanelReport* panel = nullptr) {
     if (!message.starts_with(kPreviewNotifyPrefix) || message.size() > 4096) return {};
     try {
         auto request = wj::JsonObject::Parse(message.substr(kPreviewNotifyPrefix.size()));
@@ -3607,12 +3721,18 @@ std::wstring HandlePreviewStoreMessage(std::wstring_view message, int* panelHeig
         auto op = request.GetNamedString(L"op");
         bool ok = false;
         wj::JsonObject reply;
-        if (op == L"height" && panelHeight) {
+        if (op == L"height" && panel) {
             double height = request.GetNamedNumber(L"height");
-            if (height >= 0 && height <= INT_MAX && height == static_cast<int>(height)) {
-                *panelHeight = static_cast<int>(height);
+            auto parts = request.GetNamedString(L"label");
+            if (height >= 0 && height <= INT_MAX && height == static_cast<int>(height) &&
+                ValidFittedParts(parts)) {
+                panel->height = static_cast<int>(height);
+                panel->parts = parts;
                 ok = true;
             }
+        } else if (op == L"paint" && panel) {
+            panel->color = ParseThemeColor(std::wstring(request.GetNamedString(L"label")));
+            ok = panel->color.has_value();
         } else if (op == L"hello") {
             ok = !g_previewStoragePrefix.empty();
             reply.Insert(L"labels", PreviewLabelsObject());
@@ -3709,6 +3829,7 @@ std::atomic<DWORD> g_panelThreadId;
 winrt::weak_ref<wuxc::WebView> g_webView;
 winrt::event_token g_navigationCompletedToken;
 winrt::event_token g_previewNavigationToken;
+winrt::event_token g_sizeChangedToken;
 
 constexpr std::wstring_view kPreviewMessageUri =
     L"about:blank#winv-panel-tweaks.preview:";
@@ -3748,27 +3869,25 @@ wuxc::WebView FindWebView(wux::DependencyObject const& element) {
     return nullptr;
 }
 
-// Themes draw their own header, so the "Emoji and more" title row is collapsed
-// while one is active. The row is found by the names InputApp gives the title
-// text and close button, looking at the WebView's ancestors and their other
-// children, so an unknown layout leaves the panel alone. Escape still closes
-// the panel.
+// Themes draw their own header, so the "Emoji and more" title row shows
+// nothing while one is active. InputApp sizes the WebView to the panel's
+// height minus that row whether the row is shown or not, so the row keeps its
+// place: its contents are collapsed and it takes the theme's background
+// color, which the page sends. The row is found by the names InputApp gives
+// the title text and close button, looking at the WebView's ancestors and
+// their other children, so an unknown layout leaves the panel alone. Escape
+// still closes the panel.
 struct HiddenTitlePart {
-    winrt::weak_ref<wux::UIElement> element;
-    winrt::weak_ref<wuxc::RowDefinition> row;
-    wux::GridLength rowHeight;
-};
-std::vector<HiddenTitlePart> g_hiddenTitle;
-
-// The elements between the title's grid and the WebView are sized to the
-// content row, so they are stretched over the freed title row too.
-struct StretchedPart {
     winrt::weak_ref<wux::FrameworkElement> element;
     double height;
-    wux::VerticalAlignment alignment;
-    int row, rowSpan;
+    wuxm::Brush background{nullptr};
+    std::vector<std::pair<winrt::weak_ref<wux::UIElement>, wux::Visibility>> children;
 };
-std::vector<StretchedPart> g_stretched;
+std::vector<HiddenTitlePart> g_hiddenTitle;
+// The grid that holds the title row and the WebView, for the layout log.
+winrt::weak_ref<wux::FrameworkElement> g_titleGrid;
+// The theme's background color, once the page has sent it.
+std::optional<winrt::Windows::UI::Color> g_titleColor;
 
 bool ContainsTitle(wux::DependencyObject const& element) {
     if (auto named = element.try_as<wux::FrameworkElement>()) {
@@ -3788,33 +3907,54 @@ bool ContainsTitle(wux::DependencyObject const& element) {
     return false;
 }
 
-void RestorePanelTitle() {
-    for (auto& part : g_stretched) {
-        if (auto element = part.element.get()) {
-            element.Height(part.height);
-            element.VerticalAlignment(part.alignment);
-            wuxc::Grid::SetRow(element, part.row);
-            wuxc::Grid::SetRowSpan(element, part.rowSpan);
-        }
+// The background of a title part that has one: a panel, border or control.
+wuxm::Brush PartBackground(wux::FrameworkElement const& element) {
+    if (auto panel = element.try_as<wuxc::Panel>()) return panel.Background();
+    if (auto border = element.try_as<wuxc::Border>()) return border.Background();
+    if (auto control = element.try_as<wuxc::Control>()) return control.Background();
+    return nullptr;
+}
+
+void SetPartBackground(wux::FrameworkElement const& element, wuxm::Brush const& brush) {
+    if (auto panel = element.try_as<wuxc::Panel>()) {
+        panel.Background(brush);
+    } else if (auto border = element.try_as<wuxc::Border>()) {
+        border.Background(brush);
+    } else if (auto control = element.try_as<wuxc::Control>()) {
+        control.Background(brush);
     }
-    g_stretched.clear();
+}
+
+void PaintPanelTitle() {
+    if (!g_titleColor) return;
     for (auto& part : g_hiddenTitle) {
         if (auto element = part.element.get()) {
-            element.Visibility(wux::Visibility::Visible);
+            SetPartBackground(element, wuxm::SolidColorBrush(*g_titleColor));
         }
-        if (auto row = part.row.get()) {
-            row.Height(part.rowHeight);
+    }
+}
+
+void RestorePanelTitle() {
+    for (auto& part : g_hiddenTitle) {
+        for (auto& [weak, visibility] : part.children) {
+            if (auto child = weak.get()) child.Visibility(visibility);
+        }
+        if (auto element = part.element.get()) {
+            element.Height(part.height);
+            SetPartBackground(element, part.background);
         }
     }
     g_hiddenTitle.clear();
+    g_titleGrid = nullptr;
+    g_titleColor.reset();
 }
 
 // Restores and forgets the title row state of the panel's previous WebView,
 // also when its elements are gone. Elements are only touched on the thread
 // that found them; on another thread the state is just dropped, so the new
-// WebView's title row is looked up again and no longer subtracted.
+// WebView's title row is looked up again.
 void ForgetPanelTitle() {
-    if (g_hiddenTitle.empty() && g_stretched.empty()) return;
+    if (g_hiddenTitle.empty()) return;
     if (g_panelThreadId == GetCurrentThreadId()) {
         try {
             RestorePanelTitle();
@@ -3823,7 +3963,8 @@ void ForgetPanelTitle() {
         }
     }
     g_hiddenTitle.clear();
-    g_stretched.clear();
+    g_titleGrid = nullptr;
+    g_titleColor.reset();
 }
 
 void UpdatePanelTitle(wuxc::WebView const& webView) {
@@ -3844,38 +3985,17 @@ void UpdatePanelTitle(wuxc::WebView const& webView) {
             int count = wuxm::VisualTreeHelper::GetChildrenCount(parent);
             for (int i = 0; i < count; i++) {
                 auto sibling = wuxm::VisualTreeHelper::GetChild(parent, i);
-                auto element = sibling.try_as<wux::UIElement>();
+                auto element = sibling.try_as<wux::FrameworkElement>();
                 if (sibling == child || !element || !ContainsTitle(sibling)) {
                     continue;
                 }
-                HiddenTitlePart part{winrt::make_weak(element)};
-                // A fixed title row would leave a gap.
-                auto grid = parent.try_as<wuxc::Grid>();
-                auto rows = grid ? grid.RowDefinitions() : nullptr;
-                int index = wuxc::Grid::GetRow(element.as<wux::FrameworkElement>());
-                if (rows && index >= 0 && index < (int)rows.Size() &&
-                    index != wuxc::Grid::GetRow(child.as<wux::FrameworkElement>())) {
-                    auto row = rows.GetAt(index);
-                    part.row = winrt::make_weak(row);
-                    part.rowHeight = row.Height();
+                g_hiddenTitle.push_back({winrt::make_weak(element), element.Height(),
+                                         PartBackground(element)});
+                if (auto grid = parent.try_as<wux::FrameworkElement>()) {
+                    g_titleGrid = winrt::make_weak(grid);
                 }
-                g_hiddenTitle.push_back(part);
-                Wh_Log(L"Collapsing the title part %s at depth %d",
+                Wh_Log(L"Hiding the title part %s at depth %d",
                        winrt::get_class_name(sibling).c_str(), depth);
-            }
-            if (!g_hiddenTitle.empty()) {
-                // child holds the WebView in the title's grid.
-                for (wux::DependencyObject node = webView; node;
-                     node = wuxm::VisualTreeHelper::GetParent(node)) {
-                    auto element = node.try_as<wux::FrameworkElement>();
-                    if (element) {
-                        g_stretched.push_back({winrt::make_weak(element), element.Height(),
-                                               element.VerticalAlignment(),
-                                               wuxc::Grid::GetRow(element),
-                                               wuxc::Grid::GetRowSpan(element)});
-                    }
-                    if (node == child) break;
-                }
             }
             child = parent;
         }
@@ -3884,40 +4004,36 @@ void UpdatePanelTitle(wuxc::WebView const& webView) {
             return;
         }
     }
-    // The panel may show the title and size its content again when it reopens.
-    for (auto& part : g_stretched) {
-        if (auto element = part.element.get()) {
-            element.Height(std::numeric_limits<double>::quiet_NaN());
-            element.VerticalAlignment(wux::VerticalAlignment::Stretch);
-        }
-    }
-    if (!g_stretched.empty()) {
-        if (auto top = g_stretched.back().element.get()) {
-            wuxc::Grid::SetRow(top, 0);
-            wuxc::Grid::SetRowSpan(top, 2);
-        }
-    }
+    // The panel may show the title again when it reopens.
     for (auto& part : g_hiddenTitle) {
-        if (auto element = part.element.get()) {
-            element.Visibility(wux::Visibility::Collapsed);
+        auto element = part.element.get();
+        if (!element) continue;
+        // Collapsed contents must not shrink the row.
+        if (std::isnan(element.Height())) {
+            double height = element.ActualHeight();
+            element.Height(height > 0 ? height : kDefaultPanelHeight - kDefaultContentHeight);
         }
-        if (auto row = part.row.get()) {
-            row.Height(wux::GridLength{0, wux::GridUnitType::Pixel});
+        int count = wuxm::VisualTreeHelper::GetChildrenCount(element);
+        for (int i = 0; i < count; i++) {
+            auto child = wuxm::VisualTreeHelper::GetChild(element, i).try_as<wux::UIElement>();
+            if (!child || child.Visibility() == wux::Visibility::Collapsed) continue;
+            // Windows may show a child again; its first state is what is restored.
+            if (std::none_of(part.children.begin(), part.children.end(),
+                             [&](auto const& known) { return known.first.get() == child; })) {
+                part.children.emplace_back(winrt::make_weak(child), child.Visibility());
+            }
+            child.Visibility(wux::Visibility::Collapsed);
         }
     }
+    PaintPanelTitle();
 }
 
-void RefitPanel();
-
 void UpdatePanelTitleSafely(wuxc::WebView const& webView) {
-    bool hidden = !g_hiddenTitle.empty();
     try {
         UpdatePanelTitle(webView);
     } catch (...) {
         Wh_Log(L"UpdatePanelTitle error %08X", winrt::to_hresult());
     }
-    // A fitted height includes the title row only while it is shown.
-    if (hidden != !g_hiddenTitle.empty()) RefitPanel();
 }
 
 // pageAbi is the ExpressiveSuggestionUIPage the hook was called for.
@@ -3927,7 +4043,10 @@ winrt::weak_ref<wux::DependencyObject> g_panelPage;
 void* g_panelThis = nullptr;
 wf::Size g_nativeSize{};
 int g_fittedHeight = 0;
+// How the page measured the fitted height, for the layout log.
+std::wstring g_fittedParts;
 void ApplyFittedHeight(int height);
+void LogPanelLayout(wuxc::WebView const& webView);
 
 void TrackPanelWebView(void* pageAbi) {
     if (g_unloading || g_webView.get()) {
@@ -3964,10 +4083,18 @@ void TrackPanelWebView(void* pageAbi) {
             if (g_unloading || !IsPreviewPanelUri(sender.Source()) || uri.size() > 24000) return;
             try {
                 auto payload = wf::Uri::UnescapeComponent(uri.substr(kPreviewMessageUri.size()));
-                int height = -1;
+                PanelReport report;
                 auto reply = HandlePreviewStoreMessage(
-                    std::wstring(kPreviewNotifyPrefix) + std::wstring(payload), &height);
-                if (height >= 0) ApplyFittedHeight(height);
+                    std::wstring(kPreviewNotifyPrefix) + std::wstring(payload), &report);
+                if (report.color) {
+                    g_titleColor = report.color;
+                    PaintPanelTitle();
+                }
+                if (report.height >= 0) {
+                    g_fittedParts = report.parts;
+                    ApplyFittedHeight(report.height);
+                    LogPanelLayout(sender);
+                }
                 if (!reply.empty()) RunScript(sender, reply);
             } catch (...) {
                 Wh_Log(L"Preview message rejected");
@@ -3979,6 +4106,9 @@ void TrackPanelWebView(void* pageAbi) {
         [](wuxc::WebView const& sender, auto const& args) {
             if (!g_unloading) ApplyScript(sender);
         });
+    g_sizeChangedToken = webView.SizeChanged([](wf::IInspectable const& sender, auto const&) {
+        if (auto view = sender.try_as<wuxc::WebView>(); view && !g_unloading) LogPanelLayout(view);
+    });
     g_panelPage = winrt::make_weak(pageElement);
     g_panelThis = pageAbi;
     g_webView = winrt::make_weak(webView);
@@ -4013,6 +4143,8 @@ void WINAPI ReleaseWebViewOnPanelThread(PVOID param) {
                            L"window.__winvPanelTweaks.previewStoreStop();" + script);
         try { webView.FrameNavigationStarting(g_previewNavigationToken); }
         catch (...) { Wh_Log(L"Preview bridge revoke error %08X", winrt::to_hresult()); }
+        try { webView.SizeChanged(g_sizeChangedToken); }
+        catch (...) { Wh_Log(L"SizeChanged revoke error %08X", winrt::to_hresult()); }
     }
     // Also when the WebView is already gone.
     ForgetPanelTitle();
@@ -4165,12 +4297,8 @@ void ResizePanel(void* pThis, wf::Size size) {
         }
         size.Width *= widthPercent / 100.0f;
         if (fitted) {
-            // The page counts the title row, which a theme collapses.
-            float height = static_cast<float>(fitted);
-            if (!g_hiddenTitle.empty()) {
-                height = std::max(1.0f, height - (kDefaultPanelHeight - kDefaultContentHeight));
-            }
-            size.Height = std::min(height, GetWorkAreaSize().Height);
+            // The page counts the title row, which keeps its place with a theme.
+            size.Height = std::min(static_cast<float>(fitted), GetWorkAreaSize().Height);
         }
     }
 
@@ -4273,14 +4401,73 @@ void WINAPI TrySetPositionAndSize_Hook(void* pThis, int* info) {
     t_inTrySetPositionAndSize = false;
 }
 
+// Logs the panel's layout when it changes: the panel, the title row and each
+// element from the WebView up to the grid that holds the title row, then the
+// last fitted height and how the page measured it. Sizes are in DIPs.
+void LogPanelLayout(wuxc::WebView const& webView) {
+    static std::wstring last;
+    auto describe = [](wux::FrameworkElement const& e) {
+        auto name = winrt::get_class_name(e);
+        std::wstring_view type(name);
+        if (auto dot = type.rfind(L'.'); dot != type.npos) type.remove_prefix(dot + 1);
+        static constexpr PCWSTR kAlign[] = {L"top", L"center", L"bottom", L"stretch"};
+        int align = static_cast<int>(e.VerticalAlignment());
+        WCHAR text[256];
+        _snwprintf_s(text, _TRUNCATE, L"%.*s%s%s h=%g actual=%.1f align=%s max=%g clip=%s row=%d/%d",
+                     static_cast<int>(type.size()), type.data(), e.Name().empty() ? L"" : L" ",
+                     e.Name().c_str(), e.Height(), e.ActualHeight(),
+                     align >= 0 && align < 4 ? kAlign[align] : L"?", e.MaxHeight(),
+                     e.Clip() ? L"yes" : L"no", wuxc::Grid::GetRow(e), wuxc::Grid::GetRowSpan(e));
+        return std::wstring(text);
+    };
+    std::vector<std::wstring> lines;
+    auto grid = g_titleGrid.get();
+    wux::DependencyObject root = webView;
+    for (wux::DependencyObject node = webView; node; node = wuxm::VisualTreeHelper::GetParent(node)) {
+        root = node;
+        auto element = node.try_as<wux::FrameworkElement>();
+        if (element && (grid || lines.size() < 13)) {
+            lines.push_back(L"  " + describe(element));
+        }
+        if (grid && node == grid) break;
+    }
+    // The topmost element is the panel's content, as large as its window.
+    for (auto up = wuxm::VisualTreeHelper::GetParent(root); up; up = wuxm::VisualTreeHelper::GetParent(up)) {
+        root = up;
+    }
+    WCHAR head[256];
+    auto top = root.try_as<wux::FrameworkElement>();
+    _snwprintf_s(head, _TRUNCATE, L"Panel layout: content %.1fx%.1f, requested %.0fx%.0f, title rows:",
+                 top ? top.ActualWidth() : -1.0, top ? top.ActualHeight() : -1.0,
+                 g_requestedWidth.load(), g_requestedHeight.load());
+    std::wstring titles = head;
+    for (auto& part : g_hiddenTitle) {
+        if (auto element = part.element.get()) titles += L" " + describe(element);
+    }
+    if (grid) {
+        if (auto rows = grid.try_as<wuxc::Grid>()) {
+            titles += L", grid rows";
+            for (auto const& row : rows.RowDefinitions()) {
+                WCHAR value[32];
+                _snwprintf_s(value, _TRUNCATE, L" %.1f", row.ActualHeight());
+                titles += value;
+            }
+        }
+    }
+    std::wstring all = titles;
+    for (auto& line : lines) all += L"\n" + line;
+    all += L"\n  fitted " + std::to_wstring(g_fittedHeight) + L": " + g_fittedParts;
+    if (all == last) return;
+    last = all;
+    Wh_Log(L"%s", titles.c_str());
+    for (auto& line : lines) Wh_Log(L"%s", line.c_str());
+    Wh_Log(L"  fitted %d: %s", g_fittedHeight, g_fittedParts.c_str());
+}
+
 void ApplyFittedHeight(int height) {
     if (height == g_fittedHeight) return;
     g_fittedHeight = height;
     if (auto page = g_panelPage.get()) ResizePanel(g_panelThis, g_nativeSize);
-}
-
-void RefitPanel() {
-    if (g_fittedHeight && !g_unloading && g_panelPage.get()) ResizePanel(g_panelThis, g_nativeSize);
 }
 
 void WINAPI ResetControlSize_Hook(void* pThis, wf::Size size) {
