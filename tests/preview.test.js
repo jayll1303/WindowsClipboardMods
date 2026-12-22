@@ -2573,6 +2573,117 @@ window.runPreviewTests = function () {
     });
   });
 
+  // Room a clip's text gets: the text itself, or for an image the caption
+  // between the thumbnail and the row end. A focused row's actions cover the end.
+  function textRoom(entry, selected) {
+    var content = entry.row.querySelector('.clipboard-history-items-list-item-content'), cs = getComputedStyle(content);
+    var c = content.getBoundingClientRect(), frame = entry.row.querySelector('.clipboard-history-items-list-item-imageframe');
+    var left, right;
+    if (frame) {
+      var fr = frame.getBoundingClientRect();
+      left = fr.width ? fr.right + parseFloat(getComputedStyle(frame).marginRight) : c.left + parseFloat(cs.paddingLeft);
+      right = c.right - parseFloat(cs.paddingRight);
+    } else {
+      var t = (entry.row.querySelector('.winv-preview-label') || entry.row.querySelector('.clipboard-history-items-list-item-text')).getBoundingClientRect();
+      left = t.left; right = t.right;
+    }
+    if (selected) right = Math.min(right, entry.row.querySelector('.clipboard-history-items-list-item-actions-primary-view').getBoundingClientRect().left);
+    return Math.max(0, right - left);
+  }
+  function fitEntries(f) {
+    return [f.add('fit-pin', 'Pinned clip text that is long enough to fill any row width'),
+      f.add('fit-text', 'Plain clip text that is long enough to fill any row width', false),
+      f.add('fit-image', 'Image', false, 'image')];
+  }
+  // EdgeHTML reports the unscaled font size here, so the theme's 14 px is scaled by the clip size.
+  function emOf(size) { return 14 * size / 100; }
+  function fitOf(f) { return f.host.querySelector('.clipboard-history-items-list').getAttribute('data-winv-fit'); }
+
+  // Readable means at least four times the font size, about eight characters
+  // of Segoe UI. At 200% a pinned clip's text gets about three times its
+  // font size, some six characters, with its pin mark still shown.
+  test('Command keeps clip text readable in the narrowest panel at every clip size, selected or not', function (f) {
+    var entries = fitEntries(f), widths = {}, failures = [], chain = settle();
+    entries.forEach(addPinAction);
+    windowsWrappers(f); f.host.style.width = '180px';
+    [50, 100, 150, 200].forEach(function (size) {
+      chain = chain.then(function () { script(command({itemScale:size})); return settle(); }).then(function () {
+        window.__winvPanelTweaks.runPassSync();
+        var em = emOf(size), min = (size === 200 ? 3 : 4) * em;
+        widths[size + '% step'] = fitOf(f) || '0';
+        entries.forEach(function (e) {
+          [false, true].forEach(function (selected) {
+            if (selected) e.row.focus(); else if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+            if (selected && document.activeElement !== e.row) failures.push(size + '% ' + e.item.id + ' did not take focus');
+            var w = textRoom(e, selected), key = size + '% ' + e.item.id + (selected ? ' selected' : '');
+            widths[key] = Math.round(w) + ' px, ' + (w / em).toFixed(1) + ' em';
+            if (w < (selected ? 2 * em : min) - 0.5) failures.push(key + ' text is ' + widths[key]);
+            // The ... button and Pin stay on top inside the focused row.
+            if (selected) Array.prototype.forEach.call(e.row.querySelectorAll('.clipboard-history-items-list-item-actions-primary-view>li'), function (a) {
+              var r = a.getBoundingClientRect(), row = e.row.getBoundingClientRect(), hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+              if (!(r.width > 0 && r.left >= row.left - 1 && r.right <= row.right + 1 && hit && (hit === a || a.contains(hit)))) failures.push(key + ' has an action out of reach');
+            });
+          });
+          if (e.row.getBoundingClientRect().right > f.host.getBoundingClientRect().right + 1) failures.push(size + '% ' + e.item.id + ' is wider than the panel');
+        });
+      });
+    });
+    return chain.then(function () {
+      // Width and theme changes recalculate the step.
+      f.host.style.width = '360px'; script(command({itemScale:100})); return settle();
+    }).then(function () {
+      window.__winvPanelTweaks.runPassSync();
+      if (fitOf(f) !== null) failures.push('the default width kept step ' + fitOf(f));
+      f.host.style.width = '180px'; window.__winvPanelTweaks.runPassSync();
+      // The image row's caption beside its actions needs the smaller thumbnail.
+      if (fitOf(f) !== '2') failures.push('narrowing to 180 px at 100% gave step ' + fitOf(f));
+      script(Object.assign({}, config, {itemScale:200})); return settle();
+    }).then(function () {
+      if (fitOf(f) !== null || f.host.querySelector('[data-winv-fit]')) failures.push('Windows default kept a narrow-row step');
+      samples.push({ name: 'Command narrow row text at 180 px', widths: widths });
+      assert(!failures.length, failures.join(' | '));
+    });
+  });
+
+  test('Command hides the Alt chips on narrow rows and Alt digits still paste', function (f) {
+    var first = f.add('alt-a', 'First clip text', false), second = f.add('alt-b', 'Second clip text', false);
+    windowsWrappers(f); f.host.style.width = '180px';
+    script(command({itemScale:100}));
+    return settle().then(function () {
+      window.__winvPanelTweaks.runPassSync();
+      assert(fitOf(f) === '1', 'narrow rows did not step down to hiding the Alt chip: ' + fitOf(f));
+      assert(second.row.getAttribute('data-winv-index') === '2', 'the second clip lost its shortcut number');
+      assert(getComputedStyle(second.row, ':after').display === 'none', 'the Alt chip still shows');
+      assert(parseFloat(getComputedStyle(second.row.querySelector('.clipboard-history-items-list-item-content')).paddingRight) < 12,
+        'the chip padding was not given back to the text');
+      altDigit(f, 2);
+      assert(second.item.selected === 1 && first.item.selected === 0, 'Alt+2 did not paste the second clip with the chips hidden');
+    });
+  });
+
+  test('Command rows keep their look at the default panel width', function (f) {
+    var entries = fitEntries(f), failures = [], chain = settle();
+    windowsWrappers(f); f.host.style.width = '360px';
+    // From 150% a focused image row's actions can leave its caption too
+    // little room, depending on Windows' action glyphs.
+    [50, 100].forEach(function (size) {
+      chain = chain.then(function () { script(command({itemScale:size})); return settle(); }).then(function () {
+        window.__winvPanelTweaks.runPassSync();
+        var k = size / 100, plain = entries[1], image = entries[2];
+        if (fitOf(f) !== null) failures.push(size + '% stepped to ' + fitOf(f));
+        var content = getComputedStyle(plain.row.querySelector('.clipboard-history-items-list-item-content'));
+        if (Math.abs(parseFloat(content.paddingRight) - 58 * k) > 1 || Math.abs(parseFloat(content.paddingLeft) - 10 * k) > 1)
+          failures.push(size + '% padding is ' + content.paddingLeft + ' ' + content.paddingRight);
+        if (getComputedStyle(plain.row, ':after').display === 'none') failures.push(size + '% hides the Alt chip');
+        var frame = image.row.querySelector('.clipboard-history-items-list-item-imageframe').getBoundingClientRect();
+        if (Math.abs(frame.width - 60 * k) > 1) failures.push(size + '% thumbnail is ' + Math.round(frame.width) + ' px');
+        var actions = plain.row.querySelector('.clipboard-history-items-list-item-actions-primary-view').getBoundingClientRect();
+        if (Math.abs(plain.row.getBoundingClientRect().right - actions.right - 54 * k) > 1) failures.push(size + '% actions moved');
+      });
+    });
+    return chain.then(function () { assert(!failures.length, failures.join(' | ')); });
+  });
+
   test('Command does not read a clip deleted while the lookup is pending when the filter hides every row', function (f) {
     var image = f.add('pend-image', 'Image', false, 'image'), other = f.add('pend-text', 'Alpha text', false);
     var reads = [], answer;

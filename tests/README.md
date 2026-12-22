@@ -260,7 +260,7 @@ the native operation on the original history item.
   scale rules with Command (default, wider, fitted and tall panels with and
   without content scaling, including a live change) and the gapless tab row
   removal under Command.
-- 159 defined asynchronous preview scenarios. Twenty-seven are Command theme cases
+- 162 defined asynchronous preview scenarios. Thirty are Command theme cases
   (see [Clipboard themes](#clipboard-themes)); the others retain the original 19 label,
   persistence, cleanup and failure-handling cases; add 16 native delegation,
   keyboard, composition and teardown cases; cover 45 menu/editor geometry
@@ -315,7 +315,7 @@ history. Those behaviors still require live Windhawk testing.
 ## Clipboard themes
 
 1.7.0 ships the theme engine with one theme, Command, and one layout, List.
-The twenty-seven EdgeHTML theme cases use synthetic items and Windows' installed CSS:
+The thirty EdgeHTML theme cases use synthetic items and Windows' installed CSS:
 
 - Command draws one-line rows of the same height under the search bar and
   tabs, with the right type per row (labeled pin, text, hex swatch, link,
@@ -389,6 +389,14 @@ The twenty-seven EdgeHTML theme cases use synthetic items and Windows' installed
   150% and 200%, a panel fitted to one clip and the default height, search on
   and off, and the first and last clip of a scrolled list. The run also notes
   rows whose text gets too narrow in the samples of results.json.
+- In a 180 px panel (50%) at clip sizes 50%, 100%, 150% and 200%, a text, a
+  pinned and an image clip keep at least four times the font size of text
+  (three at 200%, where a pinned clip's 148 px row cannot hold more), and at
+  least twice the font size beside the ... and Pin of a focused clip, which
+  stay on top inside the row. Widening the panel or switching to Windows
+  default drops the steps. With the Alt chips hidden, Alt+2 still pastes the
+  second clip. At 360 px and 50% and 100% the padding, chips, thumbnail and
+  action positions are unchanged.
 - Clip details are read only for image and no-preview clips without a label:
   a labeled clip is never read, a result that arrives after the clip got a
   label or after disable is dropped, and a clip that leaves the history is
@@ -415,7 +423,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-scaling-tests.ps1 
 synthetic clips, so its pictures are test renders, not screenshots of the live
 panel. Add `:light` for light Windows tokens, `=light` or `=dark` for the
 theme's Appearance, `+menu` to open the labeled clip's menu or `+edit` for its
-label editor. `-GalleryOut` chooses the output folder. Low-contrast text is
+label editor. `@50` sets Panel width in percent and `*200` Clipboard item size,
+in that order, e.g. `command@50*200`. `-GalleryOut` chooses the output folder. Low-contrast text is
 printed as `LOW CONTRAST`.
 
 These tests do not run in the live panel: the collapsed native title row, the

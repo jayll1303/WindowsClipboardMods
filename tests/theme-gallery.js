@@ -99,7 +99,7 @@
     var settings = Object.assign({}, scalingAssets.configs.filter(function (entry) {
       return entry.width === gallery.width && entry.height === 100 && !entry.scaleContent && entry.itemScale === 100;
     })[0].config, {
-      theme: gallery.theme, themeOptions: gallery.options || (gallery.mode ? '0.' + (gallery.mode === 'light' ? 2 : 3) : ''), clipboardSearch: true, quickPaste: true,
+      itemScale: gallery.itemScale || 100, theme: gallery.theme, themeOptions: gallery.options || (gallery.mode ? '0.' + (gallery.mode === 'light' ? 2 : 3) : ''), clipboardSearch: true, quickPaste: true,
       pinnedView: true, pinnedButton: true, effects: true, animations: false, lightTheme: !!gallery.light,
       labels: { 'g-label': 'Work email' }, labelToken: 'gallery-token'
     });
