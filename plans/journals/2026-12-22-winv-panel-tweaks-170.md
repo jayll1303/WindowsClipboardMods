@@ -152,38 +152,65 @@ been checked on the live panel.
    size and twice beside a hovered clip's actions; at 200% a pinned clip keeps
    about three. The default 360 px, 100% layout is unchanged.
 
-## Owner decision and known issues
+## Owner decisions: known issues, then fixed
 
-The owner decided to ship Command 1.7.0 as it is and list the remaining review
-finding as a known issue, without further behaviour changes:
+The owner first decided to ship with two known issues, then, after the
+measurement below, to fix both before shipping:
 
 - In a panel too short to show the whole label editor, Tab to Clear, Save or
-  Cancel, or scrolling the editor, moves the label field; `checkPosition`
-  (preview editor, around lines 1501-1535) reads that as the row moving and
-  closes the editor, dropping the unsaved label. Seen at 180x198 and 360x150.
-- After keyboard use in a scrolling menu, a wheel scroll re-places the menu
-  (`moved` on document scroll, then `placeMenus`, which keeps the focused item
-  in view, around lines 2411-2413 and 3104-3107), so it can jump back.
+  Cancel, or scrolling the editor, moved the label field; `checkPosition`
+  (preview editor) read that as the row moving and closed the editor,
+  dropping the unsaved label. Seen at 180x198 and 360x150.
+- After keyboard use in a scrolling menu, a wheel scroll re-placed the menu
+  (`moved` on document scroll, then `placeMenus`, which revealed the focused
+  item on every pass), so it jumped back.
 
-Measured before shipping, in EdgeHTML at 360 px with eight sample clips,
-labeled pinned first and last clips, search on and off, tabbing through every
-editor button and scrolling the editor with frames and scroll events waited
-for: the default list area (332 px) is safe at 100% and 150% clip size and
-closes the editor at 200% (editor 468 px, second Tab or a scroll). Safe list
-areas: 152 px at 100% (144 px is not), 288 px at 150% (260 px is not), 480 px
-at 200% (384 px is not). The readme's workaround is Enter to save, or a panel
-showing at least four clips (five at 200%).
+Measured on `35c6646`, in EdgeHTML at 360 px with eight sample clips, labeled
+pinned first and last clips, search on and off, tabbing through every editor
+button and scrolling the editor with frames and scroll events waited for: the
+default list area (332 px) was safe at 100% and 150% clip size and closed the
+editor at 200% (editor 468 px, second Tab or a scroll). So the issue reached
+the default panel at a valid clip size.
+
+Cause, confirmed: Windows places its own text box once at the label field
+(`textBoxPositionAndSize`); the Command clip popup was one scroll container,
+so `revealFocus` on Tab, or a scroll, moved the field and `checkPosition`
+closed the editor. With only that close disabled on `35c6646`, the closings
+stopped and the native "moved text box" tests failed instead.
+
+Fix, in Command only (the native panel's editor is unchanged):
+
+- The editing popup never scrolls. Its field stays put and only the buttons
+  under it scroll; `revealFocus` scrolls that area, never the popup, and a
+  placement pass resets the popup's own scroll.
+- When the field and a row of buttons would not fit, the "Edit label" heading
+  and hint are hidden, decided once per available height so the field does
+  not move while the editor is open.
+- A wheel over the editing popup scrolls only its buttons and never reaches
+  the list behind it.
+- Placement measures a popup's natural width only when the panel width or the
+  editor changes. Measuring on every pass re-wrapped the buttons and reset
+  where they were scrolled.
+- A menu reveals its focused item only when it opens; focus moves reveal
+  through `focusin`. Wheel scrolls keep their position.
+
+Closing still happens for Escape, a hidden panel, a deleted clip or a history
+without it, and for the list itself scrolling behind the popup, which moves
+the clip.
 
 ## Final state
 
-- Commits on `jayll1303/winv-command-theme` after the release base: up to
-  `fb6c66c` (known issues), plus this journal update. The mod's code is
-  unchanged since `4bd2adc`; `fb6c66c` changes only its readme.
-- Mod Git blob `8dbfa0c7616fe8701cdde9c50de7bfef194aa307`.
+- Commits on `jayll1303/winv-command-theme` after the release base: through
+  the fix and test commits that follow `35c6646`, plus this journal update.
+- Mod Git blob `83583744621968293784f0dc791b6a7344969df8`.
 - `node --test tests\winv-panel-script.test.mjs`: 23 passed.
 - `tests\run-scaling-tests.ps1`: 166 native settings, 87 storage, 19 bridge,
-  136 scaling and 162 EdgeHTML preview checks passed (298 browser checks).
+  136 scaling and 165 EdgeHTML preview checks passed (301 browser checks),
+  including a 96-case label editor matrix (width 180 and 360 px, clip size
+  50-200%, one clip, 150 px and default height, search on and off, first and
+  last clip). On `35c6646` all 96 cases and the wheel case fail.
 - Upstream `compile_mod.py` built x86, x64 and ARM64; `pr_validation.py`
   reported no errors; symbol extraction succeeded.
 - Live panel: fine on `bace5873` per the owner; this build still needs the
-  owner's final live check.
+  owner's final live check, including the native text box over the label
+  field while the buttons scroll.
