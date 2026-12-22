@@ -14,7 +14,9 @@ If the package layout changes, extraction fails rather than using fallback CSS.
 The runner also builds and runs `preview-storage.test.cpp` and
 `preview-bridge.test.cpp`.
 
-`-Compiler`, `-Package` and `-Source` can override the detected paths. Results,
+`-Compiler`, `-Package` and `-Source` can override the detected paths. Set
+`WINV_TEST_ONLY` to a pattern to run only the preview scenarios whose names
+match it, while iterating; the full run leaves it unset. Results,
 the generated HTML fixture and a screenshot are saved in a unique directory
 under `%LOCALAPPDATA%\Temp\opencode`. The runner closes its own WebView process.
 It never accesses clipboard content, installs hooks, or changes Windhawk state.
@@ -240,13 +242,13 @@ the native operation on the original history item.
   default, an empty value, the eight presets left out of this release and
   invalid values leave the page configuration exactly as without a theme;
   Command adds only its name and keeps width, item and line limits, position
-  and the tab row flag; and a fitted height drops the 32-DIP title row only
-  while a theme has collapsed it. Two more open a Command panel at 200% width,
-  centered, with fitted items and the title row collapsed, placed at once or
-  later: it stays centered and wide and its height leaves out the title row.
-  Four more release a WebView that went away and forget its title row state,
-  on the panel thread and on another one, also when its elements are gone, so
-  a new WebView's title row is found again and no longer subtracted.
+  and the tab row flag; and a fitted height keeps the 32-DIP title row, also
+  while a theme hides it. Two more open a Command panel at 200% width,
+  centered, with fitted items and the title row hidden, placed at once or
+  later: it stays centered and wide and keeps the fitted height. Four more
+  release a WebView that went away and forget its title row state and theme
+  color, on the panel thread and on another one, also when its elements are
+  gone, so a new WebView's title row is found again.
   The resulting production configurations feed the browser tests.
 - 120 render combinations cover six panels (width, maximum visible items and
   the rendered height), panel scaling on/off, collapsed-view heights of 0 and
@@ -260,7 +262,7 @@ the native operation on the original history item.
   scale rules with Command (default, wider, fitted and tall panels with and
   without content scaling, including a live change) and the gapless tab row
   removal under Command.
-- 165 defined asynchronous preview scenarios. Thirty-three are Command theme cases
+- 167 defined asynchronous preview scenarios. Thirty-five are Command theme cases
   (see [Clipboard themes](#clipboard-themes)); the others retain the original 19 label,
   persistence, cleanup and failure-handling cases; add 16 native delegation,
   keyboard, composition and teardown cases; cover 45 menu/editor geometry
@@ -353,6 +355,11 @@ The thirty-three EdgeHTML theme cases use synthetic items and Windows' installed
 - With 30 clips, no row is cut by the key hints: they start where the last
   whole row ends, grow by less than one row, and the list can scroll its last
   row clear of them. Disable removes the inline sizing.
+- With 30 clips, a row focused under the key hints or the sticky header, as
+  Windows' Up and Down focus it, is scrolled clear of both.
+- Without search, the header is a tab bar on a rule, and Windows' scrollbar
+  runs beside the rows between the header and the key hints, inside the panel
+  edge. Disable removes both.
 - With the hidden tab row, Minimum visible items 5, a 1.5x panel scale and
   150% clip size, the fitted height reserves the missing rows at the scaled
   Command row height and the scaled key hints, also after a live clip size
@@ -439,6 +446,19 @@ label editor. `@50` sets Panel width in percent and `*200` Clipboard item size,
 in that order, e.g. `command@50*200`. `-GalleryOut` chooses the output folder. Low-contrast text is
 printed as `LOW CONTRAST`.
 
-These tests do not run in the live panel: the collapsed native title row, the
-fitted height without it, the theme's colors over the real host and
+`-Owner new` replays the owner's panel instead: Windows' own page structure,
+size provider and CSS variables, the configuration from the owner's log
+(search off, GIF, Kaomoji and Symbols hidden, five items) at 1.25 scale. The
+host resizes the WebView the way the panel does: the requested height minus
+the 32 DIP title row. It opens the panel twice, with the clipboard view out
+of the DOM between opens, prints each open's requested heights, the fit and
+the layout, and frames the WebView with the title row in the color the page
+sent, next to `docs/theme-concepts/command.png`. `-Owner old -Source <file>`
+replays an earlier release, which took the title row out of the request and
+whose WebView kept its height, centered with a strip above and below. The
+frame is a model of Windows' XAML, built from the owner's measurements; the
+XAML itself does not run here.
+
+These tests do not run in the live panel: the title row's paint, the XAML
+sizes the layout log reports, the theme's colors over the real host and
 Translucent still need a live check.

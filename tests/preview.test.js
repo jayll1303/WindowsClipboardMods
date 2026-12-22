@@ -372,6 +372,8 @@ window.runPreviewTests = function () {
     });
   }
   function test(name, callback) {
+    // WINV_TEST_ONLY runs the matching scenarios only, while iterating.
+    if (window.__winvTestOnly && !new RegExp(window.__winvTestOnly, 'i').test(name)) return;
     sequence = sequence.then(function () {
       var fixture = render(memoryStorage());
       return Promise.resolve().then(function () { return callback(fixture); }).then(function () {
@@ -1698,8 +1700,9 @@ window.runPreviewTests = function () {
   function each(nodes, callback) { Array.prototype.forEach.call(nodes, callback); }
   function themeArtifacts() {
     return document.querySelectorAll('.winv-theme-more,.winv-theme-all,.winv-theme-footer,.winv-theme-menu,.winv-theme-dialog,#winv-theme-style,' +
-      '.winv-theme-list,.winv-theme-header,.winv-theme-header-host,.winv-theme-acting,.winv-theme-pin-cell,[data-layout],[data-winv-row],[data-winv-glyph],[data-winv-caption],[data-winv-place]').length +
-      (document.body.classList.contains('winv-theme') || document.body.classList.contains('winv-theme-on') ? 1 : 0);
+      '.winv-theme-list,.winv-theme-header,.winv-theme-header-host,.winv-theme-header-plain,.winv-theme-acting,.winv-theme-pin-cell,[data-layout],[data-winv-row],[data-winv-glyph],[data-winv-caption],[data-winv-place]').length +
+      (document.body.classList.contains('winv-theme') || document.body.classList.contains('winv-theme-on') ? 1 : 0) +
+      (document.body.style.getPropertyValue('--winv-theme-top') || document.body.style.getPropertyValue('--winv-theme-bottom') ? 1 : 0);
   }
   function command(settings) {
     return Object.assign({}, config, {theme:'command', quickPaste:true, clipboardSearch:true, pinnedView:true, pinnedButton:true}, settings || {});
@@ -1933,7 +1936,7 @@ window.runPreviewTests = function () {
       var heights = (f.storeMessages || []).filter(function (m) { return m.op === 'height'; });
       assert(heights.length, 'no fitted height was sent');
       var sent = heights[heights.length - 1].height;
-      // The page adds the title row; the native side takes it out when a theme collapses it.
+      // The page adds Windows' title row, which stays above the page with a theme.
       var expected = Math.ceil(32 + rows[2].bottom + 2 * step + footer.offsetHeight + 4);
       assert(Math.abs(sent - expected) <= 1, 'fitted height ' + sent + ' does not cover rows and key hints (' + expected + ')');
       assert(sent < 32 + rows[2].bottom + 2 * 78 + footer.offsetHeight, 'missing items were sized as Windows cards');
@@ -2042,12 +2045,67 @@ window.runPreviewTests = function () {
       rows.forEach(function (row, n) {
         assert(row.top >= top - 0.5 || row.bottom <= top + 1, 'row ' + n + ' is cut by the key hints (' + Math.round(row.top) + '-' + Math.round(row.bottom) + ', hints at ' + Math.round(top) + ')');
       });
-      assert(footer.offsetHeight >= 36 && footer.offsetHeight < 36 + step + 1, 'key hints grew past one row: ' + footer.offsetHeight);
+      assert(footer.offsetHeight >= 32 && footer.offsetHeight < 32 + step + 1, 'key hints grew past one row: ' + footer.offsetHeight);
       var list = entries[0].row.parentNode;
       assert(parseFloat(getComputedStyle(list).paddingBottom) >= footer.offsetHeight, 'the last row cannot scroll clear of the hints');
       window.scrollTo(0, 0);
       script(scalingAssets.restore);
       assert(!list.style.paddingBottom && !themeArtifacts(), 'key hint sizing survived disable');
+    });
+  });
+
+  // Windows' Up and Down focus the next row that shows anywhere in the list
+  // and scroll only when it is outside the list. The fixture cannot run that
+  // search, so the rows are focused as it does, with focus().
+  test('Command keeps a row the arrow keys focus clear of the key hints and the header', function (f) {
+    var entries = [];
+    for (var i = 0; i < 30; i++) entries.push(f.add('arrow-' + i, 'Clip ' + i, false));
+    var scroller = panelScroller(f, 360, window.innerHeight);
+    script(command({clipboardSearch:false, maxItems:0}));
+    return settle().then(function () {
+      var footer = document.querySelector('.winv-theme-footer'), hints = footer.getBoundingClientRect().top;
+      // The first row Windows counts as shown although the key hints cover it.
+      var under = entries.filter(function (e) {
+        var r = e.row.getBoundingClientRect();
+        return r.top < window.innerHeight - 1 && r.bottom > hints + 1;
+      })[0];
+      assert(under && entries.indexOf(under) > 0, 'no row runs under the key hints');
+      var shown = under.row.getBoundingClientRect().top < window.innerHeight && scroller.getBoundingClientRect().bottom >= window.innerHeight;
+      assert(shown, 'the covered row is outside the list, so Windows would scroll to it');
+      under.row.focus();
+      var r = under.row.getBoundingClientRect();
+      assert(r.bottom <= hints + 1, 'Down left the focused row under the key hints (' + Math.round(r.bottom) + ' > ' + Math.round(hints) + ')');
+      // Up to a row the sticky header covers.
+      var host = document.querySelector('.winv-theme-header-host'), top = host.getBoundingClientRect().bottom;
+      var covered = entries.filter(function (e) { var b = e.row.getBoundingClientRect(); return b.top < top - 1 && b.bottom > 0; }).pop();
+      assert(covered, 'no row runs under the header');
+      covered.row.focus();
+      assert(covered.row.getBoundingClientRect().top >= host.getBoundingClientRect().bottom - 1, 'Up left the focused row under the header');
+      scroller.scrollTop = 0;
+    });
+  });
+
+  test('Command keeps the scrollbar beside the rows and a tight tab bar without search', function (f) {
+    var entries = [];
+    for (var i = 0; i < 12; i++) entries.push(f.add('bar-' + i, 'Clip ' + i, false));
+    var scroller = panelScroller(f, 360, window.innerHeight);
+    var bar = document.createElement('div');
+    bar.className = 'scrollbar';
+    bar.style.height = scroller.clientHeight + 'px';
+    scroller.appendChild(bar);
+    var before = entries.map(rowBox).join(';');
+    script(command({clipboardSearch:false, maxItems:0}));
+    return settle().then(function () {
+      var host = document.querySelector('.winv-theme-header-host'), footer = document.querySelector('.winv-theme-footer');
+      var b = bar.getBoundingClientRect(), h = host.getBoundingClientRect(), row = entries[0].row.getBoundingClientRect();
+      assert(host.classList.contains('winv-theme-header-plain'), 'the header without search is not a tab bar');
+      assert(b.top >= h.bottom - 1 && b.bottom <= footer.getBoundingClientRect().top + 1, 'the scrollbar runs beside the header or key hints');
+      assert(b.right <= window.innerWidth && b.right >= window.innerWidth - 8, 'the scrollbar is not inside the panel edge');
+      assert(b.left >= row.right - 1 || b.left >= window.innerWidth - 16, 'the scrollbar sits over the rows');
+      bar.parentNode.removeChild(bar);
+      script(scalingAssets.restore);
+      assert(!themeArtifacts(), 'the tab bar or scrollbar places survived disable');
+      assert(entries.map(rowBox).join(';') === before, 'rows moved after disable');
     });
   });
 
@@ -2084,7 +2142,7 @@ window.runPreviewTests = function () {
       // Density Normal is 48 px per row, times the panel scale and the clip size.
       assert(Math.abs(step - 48 * 1.5 * 1.5) < 2, 'rows ignore the scale or the clip size: ' + step);
       var footer = document.querySelector('.winv-theme-footer');
-      assert(Math.abs(footer.offsetHeight - 36 * 1.5) < 2, 'key hints ignore the panel scale: ' + footer.offsetHeight);
+      assert(Math.abs(footer.offsetHeight - 32 * 1.5) < 2, 'key hints ignore the panel scale: ' + footer.offsetHeight);
       var expected = Math.ceil(32 + rows[1].bottom + 3 * step + footer.offsetHeight + 4), sent = lastHeight(f);
       assert(Math.abs(sent - expected) <= 1, 'fitted height ' + sent + ' does not reserve three scaled Command rows (' + expected + ')');
       script(command({hidden:ALL_TABS, hideTabRow:true, minItems:5, maxItems:6, itemScale:100}));

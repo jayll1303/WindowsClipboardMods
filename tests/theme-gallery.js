@@ -2,11 +2,30 @@
 // Renders one clipboard theme over synthetic history for a screenshot. The
 // page uses Windows' installed CSS and the production script; the items,
 // native tokens and image are synthetic.
+//
+// The owner panel (gallery.owner) is the page as the WebView holds it, with
+// Windows' own page structure, size provider and CSS variables, and a given
+// configuration. It replays how the panel opens: Windows sizes the WebView to
+// the requested height minus its 32 DIP title row, the page fits its rows and
+// sends a height, and the mod requests it, minus that row in the earlier
+// release (gallery.owner === 'old'). The host resizes the WebView each time.
 (function () {
   'use strict';
   var gallery = window.__winvGallery;
   var errors = [];
   window.addEventListener('error', function (event) { errors.push(event.message); });
+  var messages = [];
+  window.__winvTestPreviewStoreMessage = function (payload) {
+    var request = JSON.parse(payload);
+    messages.push(request);
+    var s = window.__winvPanelTweaks;
+    if (s && s.previewStoreResult) s.previewStoreResult({ request: request.request, session: request.session, ok: true, labels: {} });
+  };
+  function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+  function lastMessage(op) {
+    for (var i = messages.length - 1; i >= 0; i--) if (messages[i].op === op) return messages[i];
+    return null;
+  }
   window.runScalingTests = function () {
     return { engine: navigator.userAgent, passed: 0, failed: 0, tests: [], errors: [], samples: [] };
   };
@@ -46,7 +65,20 @@
 
   window.runPreviewTests = function () {
     var root = document.getElementById('navigation-menu-container');
-    var panel = document.getElementById('gallery-panel');
+    var panel = document.getElementById(gallery.owner ? 'content-root' : 'gallery-panel');
+    var provider = gallery.owner ? new TestViewDimensionsProvider(ko.observable(false)) : undefined;
+    // What Windows reports and publishes as CSS variables for a WebView of
+    // this height (refreshCssVariables, with no collapsed view).
+    function reportSize(height) {
+      var info = { totalViewWidth: 360, totalViewHeight: height, collapsedViewHeight: 0 };
+      provider.onContainerViewSizeInfoUpdated(info);
+      var r = provider.scalingInfo(), a = provider.referenceDimensions();
+      document.getElementById('viewmodel-css-variables').textContent = ':root{--debug-text-scale-factor:1;--text-scale-factor:1;' +
+        '--total-height-units:' + height + ';--expanded-view-height-percents:100%;--collapsed-view-height-percents:0%;' +
+        '--total-width-pixels:' + window.innerWidth + 'px;--expanded-view-scale-ratio:' + r.expandedViewFactor +
+        ';--collapsed-view-scale-ratio:' + r.collapsedViewFactor + ';--docked-navigation-area-height-units:' + a.navigationAreaHeight +
+        ';--docked-expanded-view-content-height-units:' + (a.expandedViewHeight - a.navigationAreaHeight) + ';' + gallery.tokens + '}';
+    }
     var header = panel.querySelector('.category-header-container');
     var listElement = panel.querySelector('.clipboard-history-items-list');
     var list = {
@@ -57,8 +89,10 @@
     };
     ko.applyBindings({
       navigationMenuViewModel: { navigationMenuItems: ko.observableArray([]) },
-      expandedViewModel: { viewLists: ko.observableArray([list]) }
+      expandedViewModel: { viewLists: ko.observableArray([list]) },
+      viewDimensionsProvider: provider
     }, root);
+    if (gallery.owner) reportSize(window.innerHeight);
     ko.applyBindings(list, header);
     var image = sampleImage();
     items.forEach(function (entry) {
@@ -96,7 +130,10 @@
       { id: '{G-FILE}', data: { availableFormats: format(['StorageItems']), getStorageItemsAsync: function () {
         return later({ size: 1, 0: { name: 'Project notes.docx' } }); } } }
     ]); } };
-    var settings = Object.assign({}, scalingAssets.configs.filter(function (entry) {
+    var settings = gallery.owner ? Object.assign({}, gallery.config, {
+      themeOptions: gallery.options || '', effects: false, animations: false, lightTheme: !!gallery.light,
+      labels: {}, labelToken: 'gallery-token'
+    }) : Object.assign({}, scalingAssets.configs.filter(function (entry) {
       return entry.width === gallery.width && entry.height === 100 && !entry.scaleContent && entry.itemScale === 100;
     })[0].config, {
       itemScale: gallery.itemScale || 100, theme: gallery.theme, themeOptions: gallery.options || (gallery.mode ? '0.' + (gallery.mode === 'light' ? 2 : 3) : ''), clipboardSearch: true, quickPaste: true,
@@ -180,6 +217,7 @@
       if (gallery.open === 'edit' && edit) edit.click();
       window.__winvPanelTweaks.runPassSync();
     }
+    if (gallery.owner) return replayOpens();
     return new Promise(function (resolve) {
       setTimeout(function () {
         var focus = listElement.querySelector('li');
@@ -201,5 +239,82 @@
         }, 300);
       }, 300);
     });
+
+    // Gives the WebView a height through the host and waits for it.
+    function resize(height) {
+      window.__winvHostResize = '360,' + height;
+      var start = Date.now();
+      return new Promise(function (resolve) {
+        (function poll() {
+          if (window.innerHeight === height || Date.now() - start > 5000) resolve();
+          else setTimeout(poll, 20);
+        })();
+      });
+    }
+    function sync() {
+      if (window.__winvPanelTweaks && window.__winvPanelTweaks.runPassSync) window.__winvPanelTweaks.runPassSync();
+      return wait(250);
+    }
+    // Opens the panel twice. Between opens the clipboard view leaves the DOM,
+    // as when the panel closes or before it renders its lists. Each open
+    // starts at the height the mod last asked for, or Windows' 400, and
+    // follows the page's fitted height until it settles.
+    function replayOpens() {
+      var view = panel.querySelector('.expanded-view'), scroller = panel.querySelector('.expanded-view-content');
+      var fitted = 0, opens = [];
+      function request() {
+        return fitted ? (gallery.owner === 'old' ? fitted - 32 : fitted) : 400;
+      }
+      function settle(sizes, round) {
+        var height = request();
+        sizes.push(height);
+        return resize(height - 32).then(function () {
+          reportSize(window.innerHeight);
+          return sync();
+        }).then(function () {
+          var sent = lastMessage('height');
+          fitted = sent ? sent.height : 0;
+          if (request() !== height && round < 5) return settle(sizes, round + 1);
+        });
+      }
+      function open() {
+        var sizes = [];
+        view.style.display = 'none';
+        return sync().then(function () {
+          // Closed: what the mod would ask for when the panel opens next.
+          var sent = lastMessage('height');
+          fitted = sent ? sent.height : 0;
+          view.style.display = '';
+          scroller.scrollTop = 0;
+          var focus = listElement.querySelector('li');
+          if (focus) focus.focus();
+          scroller.scrollTop = 0;
+          return settle(sizes, 0);
+        }).then(function () { opens.push(sizes); });
+      }
+      return sync().then(function () {
+        fitted = (lastMessage('height') || {}).height || 0;
+        return settle([], 0);
+      }).then(open).then(open).then(function () {
+        scroller.scrollTop = 0;
+        return sync();
+      }).then(function () {
+        var rows = Array.prototype.slice.call(listElement.querySelectorAll('li[ux-test-class]'));
+        var footer = document.querySelector('.winv-theme-footer');
+        var hintsTop = footer ? footer.getBoundingClientRect().top : window.innerHeight;
+        var tabs = panel.querySelector('.expanded-view-top-container').getBoundingClientRect();
+        var host = header.parentNode.getBoundingClientRect();
+        var first = rows[0] && rows[0].getBoundingClientRect();
+        var paint = lastMessage('paint'), sent = lastMessage('height');
+        return { passed: 1, failed: errors.length, tests: [], errors: errors,
+          rect: { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight },
+          contrast: contrastIssues(panel),
+          owner: { opens: opens, view: window.innerHeight, paint: paint ? paint.label : '', parts: sent ? sent.label : '',
+            whole: rows.filter(function (row) { var b = row.getBoundingClientRect(); return b.top >= 0 && b.bottom <= hintsTop + 1; }).length,
+            tabs: Math.round(tabs.bottom), header: Math.round(host.top) + '-' + Math.round(host.bottom),
+            firstRow: first ? Math.round(first.top) : -1, step: rows[1] ? Math.round(rows[1].getBoundingClientRect().top - first.top) : 0,
+            hints: footer ? Math.round(footer.offsetHeight) : 0 } };
+      });
+    }
   };
 })();

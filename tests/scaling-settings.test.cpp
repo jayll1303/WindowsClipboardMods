@@ -206,7 +206,8 @@ int main(int argc, char** argv) {
         checks++;
         themeSetting = L"";
         settings = {};
-        // A fitted height counts the title row; a collapsed title takes it out.
+        // A fitted height counts the title row, which keeps its place with a
+        // theme: Windows sizes the WebView to the panel minus that row.
         {
             wf::Size& requested = g_recordedSize;
             ResetControlSize_Original = TestRecordResetControlSize;
@@ -217,8 +218,7 @@ int main(int argc, char** argv) {
             Check(requested.Height == 300, "Fitted height without a theme changed");
             g_hiddenTitle.push_back({});
             ResizePanel(nullptr, {-1, -1});
-            Check(requested.Height == 300 - (kDefaultPanelHeight - kDefaultContentHeight),
-                  "A collapsed title row still counted in the fitted height");
+            Check(requested.Height == 300, "A hidden title row was taken out of the fitted height");
             g_hiddenTitle.clear();
             g_fittedHeight = 0;
             ResizePanel(nullptr, {-1, -1});
@@ -227,8 +227,7 @@ int main(int argc, char** argv) {
         }
         // A WebView that went away leaves no title row state behind: releasing
         // it (unload) and attaching a new one clear entries whose elements are
-        // gone, on the panel thread and on another one, so a fitted height no
-        // longer drops the title row.
+        // gone, on the panel thread and on another one, with the theme color.
         for (bool panelThread : {true, false}) {
             wf::Size& requested = g_recordedSize;
             ResetControlSize_Original = TestRecordResetControlSize;
@@ -237,17 +236,17 @@ int main(int argc, char** argv) {
             g_fittedHeight = 300;
             g_panelThreadId = panelThread ? GetCurrentThreadId() : 0;
             g_hiddenTitle.push_back({});
-            g_stretched.push_back({});
+            g_titleColor = winrt::Windows::UI::Color{255, 21, 25, 38};
             std::wstring restoreScript;
             ReleaseWebViewOnPanelThread(&restoreScript);
-            Check(g_hiddenTitle.empty() && g_stretched.empty(),
+            Check(g_hiddenTitle.empty() && !g_titleColor,
                   "Releasing a WebView that went away kept its title row state");
             ResizePanel(nullptr, {-1, -1});
-            Check(requested.Height == 300, "A released WebView's title row was still subtracted");
+            Check(requested.Height == 300, "A released WebView changed the fitted height");
             g_hiddenTitle.push_back({});
-            g_stretched.push_back({});
+            g_titleColor = winrt::Windows::UI::Color{255, 21, 25, 38};
             ForgetPanelTitle();
-            Check(g_hiddenTitle.empty() && g_stretched.empty(),
+            Check(g_hiddenTitle.empty() && !g_titleColor,
                   "A new WebView would inherit the previous title row state");
             g_fittedHeight = 0;
             g_panelThreadId = 0;
@@ -357,8 +356,8 @@ int main(int argc, char** argv) {
         }
 
         // Command with a wider, centered panel and fitted items: the width and
-        // position stay as set and the collapsed title row leaves the fitted
-        // height, whether the shell places the panel at once or later.
+        // position stay as set and the fitted height keeps the title row,
+        // whether the shell places the panel at once or later.
         for (bool placeNow : {true, false}) {
             AvailableSizes sizes = withCenter;
             settings = {};
@@ -374,12 +373,12 @@ int main(int argc, char** argv) {
             g_fittedHeight = 300;
             g_hiddenTitle.push_back({});
             OpenPanel(sizes);
-            float fitted = std::min(300.0f - (kDefaultPanelHeight - kDefaultContentHeight), workArea.Height);
+            float fitted = std::min(300.0f, workArea.Height);
             Check(g_placement.shown && IsShownInWorkArea(workArea), "Command's panel was not placed");
             Check(g_placement.type == kCenterScreenPositionType, "Command's panel was not centered");
             Check(g_placement.width == wider, "Command's panel lost its width");
             Check(g_requestedHeight == fitted && g_placement.height == fitted,
-                  "Command's fitted height kept the collapsed title row");
+                  "Command's fitted height lost the title row");
             g_hiddenTitle.clear();
             g_fittedHeight = 0;
             themeSetting = L"";
