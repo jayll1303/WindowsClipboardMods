@@ -37,6 +37,8 @@ checks) only while Clipboard is the sole tab and the current view, show it
 when Win+. selects Emoji, restore it on a live settings change and on
 disable, and keep search, the pinned view and Alt+1 working. A size-provider
 case checks that the scale override applies without waiting for a new size.
+A Command theme case hides the tab row, shows it again for Win+. on Emoji,
+keeps search and Alt+1 in filtered order, and removes the theme on disable.
 The tests use synthetic items and events. They run
 without starting EdgeHTML or accessing Windhawk or the live clipboard.
 
@@ -216,7 +218,7 @@ the native operation on the original history item.
 
 ## Coverage
 
-- 144 native settings cases include the production C++ source with in-memory
+- 160 native settings cases include the production C++ source with in-memory
   settings. They check input limits/defaults, visible item and text line
   limits, `scaleContent` to `keepScale` mapping (panel width or fitted items),
   independence of panel width and item size, the tab row flag, and the panel
@@ -234,6 +236,12 @@ the native operation on the original history item.
   sizes zero, negative, NaN or infinite, or both), make HasKey or Lookup fail,
   or leave out the HasKey symbol, and check that the panel keeps the caret
   placement inside the work area and that the log gives the matching reason.
+  Sixteen more check the theme setting: only Command is offered; Windows
+  default, an empty value, the eight presets left out of this release and
+  invalid values leave the page configuration exactly as without a theme;
+  Command adds only its name and keeps width, item and line limits, position
+  and the tab row flag; and a fitted height drops the 32-DIP title row only
+  while a theme has collapsed it.
   The resulting production configurations feed the browser tests.
 - 120 render combinations cover six panels (width, maximum visible items and
   the rendered height), panel scaling on/off, collapsed-view heights of 0 and
@@ -244,7 +252,8 @@ the native operation on the original history item.
   the mod, the normal scale on the first open when the page got its size
   before the script, scaling changes without a new panel size, and removing
   the tab row without a gap when only Clipboard is left.
-- 132 defined asynchronous preview scenarios retain the original 19 label,
+- 142 defined asynchronous preview scenarios. Ten are Command theme cases
+  (see [Clipboard themes](#clipboard-themes)); the others retain the original 19 label,
   persistence, cleanup and failure-handling cases; add 16 native delegation,
   keyboard, composition and teardown cases; cover 45 menu/editor geometry
   combinations; add nine native rectangle/replacement regressions; and add 12
@@ -290,3 +299,62 @@ inject into TextInputHost, test native panel hooks or where Windows actually
 places a centered panel (multi-monitor, mixed DPI, taskbar),
 exercise actual paste/delete operations, or test private browser clipboard
 history. Those behaviors still require live Windhawk testing.
+
+## Clipboard themes
+
+1.7.0 ships the theme engine with one theme, Command, and one layout, List.
+The ten EdgeHTML theme cases use synthetic items and Windows' installed CSS:
+
+- Command draws one-line rows of the same height under the search bar and
+  tabs, with the right type per row (labeled pin, text, hex swatch, link,
+  command, email), the Alt chips and the key hints; a label masks the original.
+  Disabling the mod removes every theme class, attribute, style and element
+  and gives the native row its size back.
+- Windows default and unknown theme names (left-out presets, wrong case,
+  empty, markup) leave the native panel's geometry and colors unchanged, also
+  after switching from Command back to Windows default.
+- Saved layouts this release lacks (Grid, Shelf, Split, invalid strings) fall
+  back to List, and the Layout control lists only List.
+- With search off the tabs and menu share one row and Alt+2 pastes the second
+  row; with search on, typing filters, the chips renumber, Alt+1 pastes the
+  first filtered row, and the first Escape clears the filter without closing.
+- Item size still scales the rows; the Pinned tab filters, the chips follow
+  it, Alt+1 pastes the pinned row; the label editor opens in the clip menu
+  and the label keeps masking the original after it closes; All shows
+  everything again.
+- A clip's menu floats beside the row without moving rows or shortcut
+  numbers, arrow keys stay inside it, Escape closes it without closing the
+  panel, right-click opens it, a click elsewhere closes it, and disable
+  unthemes an open menu.
+- With Maximum visible items 3 and Minimum visible items 5, the fitted height
+  covers three Command rows, two missing rows measured as Command rows (not
+  Windows cards), the key hints and the title row. Text line limits do not
+  apply to Command rows.
+- Windows' tabs stay in the theme's colors, hidden tabs stay hidden, and the
+  hidden tab row stays hidden under the theme.
+- The header "..." menu forwards Clear all and opens Theme settings; Escape
+  closes it without closing the panel. Theme settings keyboard handling,
+  Cancel, a failed save, Retry and Apply are checked with the Appearance
+  control.
+
+The native storage suite checks that Command's options are stored per Windows
+account, survive clearing labels, and that other preset names and unsafe
+option strings are rejected.
+
+To compare Command with its concept image, render it at the panel's default
+size:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-scaling-tests.ps1 -Gallery command,command+menu,command:light
+```
+
+`theme-gallery.js` uses Windows' installed CSS, the production script and
+synthetic clips, so its pictures are test renders, not screenshots of the live
+panel. Add `:light` for light Windows tokens, `=light` or `=dark` for the
+theme's Appearance, `+menu` to open the labeled clip's menu or `+edit` for its
+label editor. `-GalleryOut` chooses the output folder. Low-contrast text is
+printed as `LOW CONTRAST`.
+
+These tests do not run in the live panel: the collapsed native title row, the
+fitted height without it, the theme's colors over the real host and
+Translucent still need a live check.

@@ -36,7 +36,9 @@ int TestGetIntSetting(PCWSTR name, ...) {
     if (wcsncmp(name, L"hide", 4) == 0) return settings.hideAllTabs;
     return 0;
 }
+PCWSTR themeSetting = L"";
 PCWSTR TestGetStringSetting(PCWSTR name, ...) {
+    if (wcscmp(name, L"clipboardTheme") == 0) return themeSetting;
     return wcscmp(name, L"panelPosition") == 0 ? settings.position : L"";
 }
 void TestFreeStringSetting(PCWSTR) {}
@@ -52,6 +54,8 @@ void Check(bool condition, char const* message) {
 
 int g_sentPositionType = -1;
 void WINAPI TestTrySetPositionAndSize(void*, int* info) { g_sentPositionType = *info; }
+wf::Size g_recordedSize;
+void WINAPI TestRecordResetControlSize(void*, wf::Size size) { g_recordedSize = size; }
 
 int SendPositionType(int type, bool inResetControlSize, bool centerScreenUsable) {
     TrySetPositionAndSize_Original = TestTrySetPositionAndSize;
@@ -175,6 +179,52 @@ int main(int argc, char** argv) {
     if (argc != 2) return 2;
     try {
         int checks = 0;
+        // This release offers only Command; other saved values keep the native panel.
+        Check(std::size(kThemes) == 1 && kThemes[0] == L"command", "Unexpected theme list");
+        themeSetting = L"";
+        LoadSettings();
+        std::wstring nativeConfig = g_pageConfig;
+        for (auto value : {L"native", L"", L"paper", L"studio", L"shelf", L"oled", L"terminal",
+                           L"glass", L"neo", L"compact", L"Command", L"oops'bad"}) {
+            themeSetting = value;
+            LoadSettings();
+            Check(g_pageConfig == nativeConfig && g_theme.empty(),
+                  "A native or unknown theme changed the page configuration");
+            checks++;
+        }
+        // Command adds only its name; sizing, position and the tab row stay as set.
+        settings = {150, 6, 120, false, 2, 4, 5, true, L"center"};
+        themeSetting = L"";
+        LoadSettings();
+        nativeConfig = g_pageConfig;
+        themeSetting = L"command";
+        LoadSettings();
+        Check(g_theme == L"command" && g_pageConfig == nativeConfig.substr(0, nativeConfig.find(L",pinnedView:")) +
+                  L",theme:'command'" + nativeConfig.substr(nativeConfig.find(L",pinnedView:")),
+              "Command changed other settings in the page configuration");
+        Check(g_panelWidthPercent == 150 && g_centerPanel, "Command changed the panel size or position");
+        checks++;
+        themeSetting = L"";
+        settings = {};
+        // A fitted height counts the title row; a collapsed title takes it out.
+        {
+            wf::Size& requested = g_recordedSize;
+            ResetControlSize_Original = TestRecordResetControlSize;
+            TrySetPositionAndSize_Original = TestTrySetPositionAndSize;
+            g_panelWidthPercent = 100;
+            g_fittedHeight = 300;
+            ResizePanel(nullptr, {-1, -1});
+            Check(requested.Height == 300, "Fitted height without a theme changed");
+            g_hiddenTitle.push_back({});
+            ResizePanel(nullptr, {-1, -1});
+            Check(requested.Height == 300 - (kDefaultPanelHeight - kDefaultContentHeight),
+                  "A collapsed title row still counted in the fitted height");
+            g_hiddenTitle.clear();
+            g_fittedHeight = 0;
+            ResizePanel(nullptr, {-1, -1});
+            Check(requested.Width < 0, "The default size was replaced without a fit");
+            checks += 3;
+        }
         struct LimitCase { int input; int expected; };
         for (auto [input, expected] : {
                  LimitCase{-1, 100}, {0, 100}, {1, 50}, {49, 50}, {50, 50},

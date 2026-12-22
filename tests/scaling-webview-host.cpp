@@ -61,8 +61,8 @@ struct TestWindow {
 };
 
 int wmain(int argc, wchar_t** argv) {
-    if (argc != 3 && argc != 4) {
-        std::cerr << "Usage: scaling-webview-host fixture.html results.json [preview.bmp]\n";
+    if (argc != 3 && argc != 4 && argc != 6) {
+        std::cerr << "Usage: scaling-webview-host fixture.html results.json [preview.bmp [width height]]\n";
         return 2;
     }
     try {
@@ -76,7 +76,8 @@ int wmain(int argc, wchar_t** argv) {
         if (!host.window) winrt::throw_last_error();
         host.process = interop::WebViewControlProcess();
         host.view = Await(host.process.CreateWebViewControlAsync(
-            reinterpret_cast<int64_t>(host.window), {0, 0, 1080, 850}));
+            reinterpret_cast<int64_t>(host.window),
+            {0, 0, argc == 6 ? std::stof(argv[4]) : 1080.0f, argc == 6 ? std::stof(argv[5]) : 850.0f}));
 
         auto storageBridge = host.view.FrameNavigationStarting(winrt::auto_revoke,
             [&](auto const& sender, auto const& args) {
@@ -130,7 +131,7 @@ int wmain(int argc, wchar_t** argv) {
         output << winrt::to_string(result);
         if (!output) throw std::runtime_error("Cannot write test results");
 
-        if (argc == 4) {
+        if (argc >= 4) {
             auto stream = streams::InMemoryRandomAccessStream();
             Await(host.view.CapturePreviewToStreamAsync(stream));
             auto reader = streams::DataReader(stream.GetInputStreamAt(0));

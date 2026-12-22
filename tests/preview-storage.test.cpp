@@ -482,6 +482,26 @@ void ValidationTests() {
 }
 
 void MessageTests() {
+    Test("Theme options use bounded preset names and separate account storage", [] {
+        auto request = Request(L"theme");
+        WithLabel(request, L"command", L"0.2.0.3.1.0.0.abcdef");
+        Reply(request, true);
+        Check(ThemeOptions(L"command") == L"0.2.0.3.1.0.0.abcdef", "Theme save failed");
+        Check(ClearPreviewLabels() && !ThemeOptions(L"command").empty(), "Labels erased theme");
+        // Presets this release does not offer are neither written nor read.
+        WithLabel(request, L"studio", L"4.2.0.0.0.0.0");
+        Ignored(Message(request));
+        Check(ThemeOptions(L"studio").empty(), "Unknown preset stored");
+        WithLabel(request, L"command", L"';alert(1)");
+        Ignored(Message(request));
+        WithLabel(request, L"command", std::wstring(33, L'1'));
+        Ignored(Message(request));
+        WithLabel(request, L"PreviewLabelSlots", L"1");
+        Ignored(Message(request));
+        Check(ThemeOptions(L"command") == L"0.2.0.3.1.0.0.abcdef", "Rejected options replaced the saved ones");
+        g_previewStoragePrefix = L"other.";
+        Check(ThemeOptions(L"command").empty(), "Account leaked");
+    });
     Test("SID namespaces isolate reads hello writes and clear across accounts", [] {
         g_previewStoragePrefix = L"test-user-a.";
         Check(WritePreviewLabel(L"shared-id", L"account A"), "Account A save failed");
