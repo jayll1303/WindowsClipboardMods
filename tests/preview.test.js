@@ -2684,6 +2684,190 @@ window.runPreviewTests = function () {
     return chain.then(function () { assert(!failures.length, failures.join(' | ')); });
   });
 
+  // Scroll events, animation frames and the editor's position check all run
+  // before each look at the editor.
+  function afterFrames() {
+    return settle().then(function () {
+      return new Promise(function (resolve) {
+        requestAnimationFrame(function () { requestAnimationFrame(function () { setTimeout(resolve, 60); }); });
+      });
+    });
+  }
+  function editorOf(entry) { return entry.row.querySelector('.winv-preview-editor'); }
+  function popupOf(entry) { return entry.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view'); }
+
+  // Panel width 180 and 360 px, clip size 50-200%, a panel fitted to one clip,
+  // 150 px and the default height, search on and off, first and last clip.
+  // Each case types a draft, tabs through every button and back, scrolls the
+  // popup and its buttons to both ends, then saves, cancels or clears.
+  test('Command keeps the label editor and its draft while Tab and scrolling move through its buttons', function (f) {
+    var entries = [], failures = [], combos = [], ids = ['ed-0', 'ed-7'];
+    for (var i = 0; i < 8; i++) entries.push(f.add(i === 0 ? 'ed-0' : i === 7 ? 'ed-7' : 'ed-' + i, 'Clip number ' + i + ' with some longer text', i === 0 || i === 7));
+    addPinAction(entries[0]); addPinAction(entries[7]);
+    var scroller = panelScroller(f, 360, 332);
+    [180, 360].forEach(function (width) {
+      [50, 100, 150, 200].forEach(function (size) {
+        ['one', 150, 'default'].forEach(function (height) {
+          [false, true].forEach(function (search) {
+            ['first', 'last'].forEach(function (end) {
+              combos.push({ width: width, size: size, height: height, search: search, end: end, action: ['save', 'cancel', 'clear'][combos.length % 3] });
+            });
+          });
+        });
+      });
+    });
+    function run(c, index) {
+      var name = c.width + 'px ' + c.size + '% ' + c.height + (c.search ? ' search ' : ' no-search ') + c.end + ' ' + c.action;
+      var entry = c.end === 'first' ? entries[0] : entries[7], id = c.end === 'first' ? ids[0] : ids[1], draft = 'Draft ' + index;
+      var problems = [];
+      function check(step) {
+        var editor = editorOf(entry), input = editor && editor.querySelector('input');
+        if (!editor) problems.push(step + ': the editor closed');
+        else if (input.value !== draft) problems.push(step + ': the draft is "' + input.value + '"');
+        else {
+          // The field, where the native text box is drawn, stays whole inside the popup.
+          var r = input.getBoundingClientRect(), p = popupOf(entry).getBoundingClientRect();
+          if (r.top < p.top - 1 || r.bottom > p.bottom + 1 || r.height < 4) problems.push(step + ': the field is out of view');
+        }
+        return !!editor;
+      }
+      ids.forEach(function (key) { f.storage.setItem(storageKey(key), 'Label of ' + key); });
+      f.host.style.width = c.width + 'px'; scroller.style.width = c.width + 'px';
+      scroller.style.height = '332px'; scroller.scrollTop = 0;
+      script(command({clipboardSearch:c.search, itemScale:c.size}));
+      return settle().then(function () {
+        if (c.height === 'one') scroller.style.height = Math.ceil(entries[0].row.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top + 2) + 'px';
+        else if (c.height === 150) scroller.style.height = '150px';
+        if (c.end === 'last') scroller.scrollTop = scroller.scrollHeight;
+        window.__winvPanelTweaks.runPassSync();
+        f.native.stats.collapses = 0;
+        return afterFrames();
+      }).then(function () { return openEditor(entry); }).then(function (input) { return type(input, draft); }).then(afterFrames).then(function () {
+        if (!check('typing')) return;
+        var steps = Promise.resolve();
+        [1, 2, 3, 4].forEach(function (n) {
+          steps = steps.then(function () {
+            if (!editorOf(entry)) return;
+            f.native.press('Tab');
+            return afterFrames().then(function () { check('Tab ' + n + ' to ' + (document.activeElement && (document.activeElement.textContent || document.activeElement.tagName))); });
+          });
+        });
+        return steps;
+      }).then(function () {
+        var scrolls = Promise.resolve();
+        [['buttons', 'end'], ['buttons', 'start'], ['popup', 'end'], ['popup', 'start']].forEach(function (s) {
+          scrolls = scrolls.then(function () {
+            var popup = popupOf(entry), box = popup && (s[0] === 'popup' ? popup : popup.querySelector('.winv-preview-editor-buttons'));
+            if (!box || !editorOf(entry)) return;
+            box.scrollTop = s[1] === 'end' ? box.scrollHeight : 0;
+            return afterFrames().then(function () { check('scrolling the ' + s[0] + ' to the ' + s[1]); });
+          });
+        });
+        return scrolls;
+      }).then(function () {
+        var editor = editorOf(entry);
+        if (!editor) return;
+        // A wheel over the field never reaches the list behind the popup.
+        var wheel = document.createEvent('Event');
+        wheel.initEvent('wheel', true, true); wheel.deltaY = 120;
+        editor.querySelector('input').dispatchEvent(wheel);
+        if (!wheel.defaultPrevented) problems.push('a wheel over the field reached the list');
+        var target = editor.querySelector('.winv-preview-' + c.action);
+        if (!target) { problems.push('no ' + c.action + ' button'); return; }
+        target.focus();
+        return afterFrames().then(function () {
+          if (!check('focusing ' + c.action)) return;
+          var r = target.getBoundingClientRect(), hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+          if (!(hit && (hit === target || target.contains(hit)))) {
+            var region = target.parentNode.getBoundingClientRect(), popup = popupOf(entry).getBoundingClientRect();
+            problems.push(c.action + ' is covered by ' + (hit ? hit.className || hit.tagName : 'nothing') + ' at ' + [r.top, r.bottom].map(Math.round) +
+              ' region ' + [region.top, region.bottom].map(Math.round) + ' popup ' + [popup.top, popup.bottom].map(Math.round) + ' view ' + Math.round(scroller.getBoundingClientRect().bottom));
+          }
+          target.click();
+          return afterFrames();
+        }).then(function () {
+          var stored = f.storage.getItem(storageKey(id));
+          var expected = c.action === 'save' ? draft : c.action === 'cancel' ? 'Label of ' + id : null;
+          if (stored !== expected) problems.push(c.action + ' stored ' + JSON.stringify(stored));
+          if (editorOf(entry)) problems.push(c.action + ' left the editor open');
+        });
+      }).then(null, function (error) { problems.push(error.message); }).then(function () {
+        if (problems.length) failures.push(name + ': ' + problems.join('; '));
+        f.native.press('Escape'); f.native.press('Escape');
+        return settle().then(function () { return entry.item.hideSecondaryViewAsync(); }).then(settle);
+      });
+    }
+    var chain = settle();
+    combos.forEach(function (c, index) { chain = chain.then(function () { return run(c, index); }); });
+    return chain.then(function () {
+      assert(!failures.length, failures.length + ' of ' + combos.length + ' cases failed: ' + failures.slice(0, 8).join(' | '));
+    });
+  });
+
+  test('Command still closes the label editor for Escape, a deleted clip, a hidden panel and a history without the clip', function (f) {
+    var entry = f.add('close-a', 'First clip text'), other = f.add('close-b', 'Second clip text', false);
+    f.storage.setItem(storageKey('close-a'), 'Saved');
+    windowsWrappers(f);
+    script(command());
+    function start() {
+      f.native.stats.collapses = 0;
+      return openEditor(entry).then(function (input) { return type(input, 'Unsaved'); }).then(afterFrames);
+    }
+    function closed(reason) {
+      assert(!entry.row.querySelector('.winv-preview-editor') && !window.__winvPanelTweaks.previewEditor, reason + ' left the editor open');
+      // A clip that leaves the history also loses its saved label.
+      assert(f.storage.getItem(storageKey('close-a')) !== 'Unsaved', reason + ' saved the draft');
+    }
+    return settle().then(start).then(function () {
+      f.native.press('Escape'); return afterFrames();
+    }).then(function () {
+      closed('Escape');
+      return entry.item.hideSecondaryViewAsync().then(settle);
+    }).then(start).then(function () {
+      f.native.model.isViewPresentedToUsers(false); return afterFrames();
+    }).then(function () {
+      closed('hiding the panel');
+      f.native.model.isViewPresentedToUsers(true);
+      return entry.item.hideSecondaryViewAsync().then(settle);
+    }).then(start).then(function () {
+      f.list.items([other.item]); entry.row.parentNode.removeChild(entry.row);
+      window.__winvPanelTweaks.runPassSync();
+      return afterFrames();
+    }).then(function () {
+      closed('a history without the clip');
+    });
+  });
+
+  test('Command keeps a menu where the wheel left it and reveals the item the next arrow key focuses', function (f) {
+    var entry = f.add('wheel-label', 'secret original token');
+    f.storage.setItem(storageKey(entry.item.id), 'Work email');
+    addPinAction(entry);
+    var scroller = panelScroller(f, 360, 150);
+    script(command({clipboardSearch:false, minItems:1, maxItems:1}));
+    return settle().then(function () { return openMenu(entry); }).then(function () {
+      var menu = popupOf(entry);
+      assert(menu.scrollHeight > menu.clientHeight + 1, 'the menu fits, so it cannot scroll');
+      menuActions(menu)[0].focus();
+      f.native.press('ArrowUp');
+      assert(document.activeElement.getAttribute('data-winv-label') === 'Delete', 'ArrowUp did not reach Delete');
+      return afterFrames();
+    }).then(function () {
+      var menu = popupOf(entry);
+      inside(document.activeElement, menu, 'Delete is not in view');
+      // The wheel scrolls the menu back to the top; placement passes follow.
+      menu.scrollTop = 0;
+      return afterFrames().then(function () { window.__winvPanelTweaks.runPassSync(); return afterFrames(); }).then(function () {
+        assert(menu.scrollTop === 0, 'the menu jumped back to the focused item (scrollTop ' + menu.scrollTop + ')');
+        f.native.press('ArrowUp');
+        return afterFrames();
+      }).then(function () {
+        inside(document.activeElement, menu, 'the item the arrow key focused is not in view');
+        f.native.press('Escape');
+        return settle();
+      });
+    });
+  });
+
   test('Command does not read a clip deleted while the lookup is pending when the filter hides every row', function (f) {
     var image = f.add('pend-image', 'Image', false, 'image'), other = f.add('pend-text', 'Alpha text', false);
     var reads = [], answer;

@@ -260,7 +260,7 @@ the native operation on the original history item.
   scale rules with Command (default, wider, fitted and tall panels with and
   without content scaling, including a live change) and the gapless tab row
   removal under Command.
-- 162 defined asynchronous preview scenarios. Thirty are Command theme cases
+- 165 defined asynchronous preview scenarios. Thirty-three are Command theme cases
   (see [Clipboard themes](#clipboard-themes)); the others retain the original 19 label,
   persistence, cleanup and failure-handling cases; add 16 native delegation,
   keyboard, composition and teardown cases; cover 45 menu/editor geometry
@@ -315,7 +315,7 @@ history. Those behaviors still require live Windhawk testing.
 ## Clipboard themes
 
 1.7.0 ships the theme engine with one theme, Command, and one layout, List.
-The thirty EdgeHTML theme cases use synthetic items and Windows' installed CSS:
+The thirty-three EdgeHTML theme cases use synthetic items and Windows' installed CSS:
 
 - Command draws one-line rows of the same height under the search bar and
   tabs, with the right type per row (labeled pin, text, hex swatch, link,
@@ -387,11 +387,20 @@ The thirty EdgeHTML theme cases use synthetic items and Windows' installed CSS:
 - The same four popups keep every control inside the panel and on top at its
   center over 64 combinations: panel width 50% and 100%, clip size 50%, 100%,
   150% and 200%, a panel fitted to one clip and the default height, search on
-  and off, and the first and last clip of a scrolled list. Each control is
-  checked right after it takes focus; that the label editor can still close
-  when its field scrolls is a known issue (see docs/clipboard-themes.md). The
-  run also notes rows whose text gets too narrow in the samples of
-  results.json.
+  and off, and the first and last clip of a scrolled list. The run also notes
+  rows whose text gets too narrow in the samples of results.json.
+- Over 96 cases (panel width 180 and 360 px, clip size 50%, 100%, 150% and
+  200%, a panel fitted to one clip, 150 px and the default height, search on
+  and off, first and last clip), the label editor keeps its draft and its
+  field stays in view while Tab goes through Clear, Save and Cancel and back
+  and while the popup and its buttons scroll to both ends; a wheel over the
+  field does not reach the list; Save, Cancel and Clear, each in a third of
+  the cases, are on top and store the draft, keep the label or clear it.
+  Escape, hiding the panel and a history without the clip still close the
+  editor without saving the draft.
+- After the arrow keys reach Delete in a scrolling clip menu, a scroll back to
+  the top stays through placement passes, and the next arrow key shows the
+  item it focuses.
 - In a 180 px panel (50%) at clip sizes 50%, 100%, 150% and 200%, a text, a
   pinned and an image clip keep at least four times the font size of text
   (three at 200%, where a pinned clip's 148 px row cannot hold more), and at
