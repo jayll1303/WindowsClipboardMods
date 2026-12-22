@@ -1940,6 +1940,117 @@ window.runPreviewTests = function () {
     });
   });
 
+  // Windows' own list wrappers: they center the list and size it from the panel width.
+  function windowsWrappers(f) {
+    var header = f.host.querySelector('.category-header-container'), list = f.host.querySelector('.clipboard-history-items-list');
+    var lists = document.createElement('div'), group = document.createElement('div'), host = document.createElement('div');
+    var item = document.createElement('div'), size = document.createElement('div');
+    lists.className = 'expanded-view-content-lists'; host.className = 'category-header';
+    item.className = 'expanded-view-content-lists-item'; size.className = 'expanded-view-content-lists-item-font-size-container';
+    f.host.insertBefore(lists, header); lists.appendChild(group);
+    group.appendChild(host); host.appendChild(header);
+    group.appendChild(item); item.appendChild(size); size.appendChild(list);
+    return { header: header, list: list };
+  }
+  function cssVariables(text) { document.getElementById('viewmodel-css-variables').textContent = ':root{' + text + '}'; }
+
+  test('Command rows line up with the search field at any panel width and scale', function (f) {
+    var entries = [f.add('edge-a','One'), f.add('edge-b','github.com/jayll1303', false), f.add('edge-c','git status', false)];
+    var dom = windowsWrappers(f), failures = [];
+    script(command());
+    return settle().then(function () {
+      [280, 360, 540].forEach(function (width) {
+        [1, 1.5].forEach(function (ratio) {
+          f.host.style.width = width + 'px';
+          cssVariables('--expanded-view-scale-ratio:' + ratio + ';--debug-text-scale-factor:1;--total-width-pixels:' + width + 'px');
+          window.__winvPanelTweaks.runPassSync();
+          var search = dom.header.querySelector('.winv-search-wrap').getBoundingClientRect();
+          var tab = dom.header.querySelector('.winv-theme-all').getBoundingClientRect();
+          var host = f.host.getBoundingClientRect(), inset = 16 * ratio;
+          entries.forEach(function (entry) {
+            var row = entry.row.getBoundingClientRect();
+            if (Math.abs(row.left - search.left) > 1 || Math.abs(row.right - search.right) > 1 || Math.abs(tab.left - search.left) > 1)
+              failures.push(width + '@' + ratio + ' ' + entry.item.id + ' row ' + Math.round(row.left) + '-' + Math.round(row.right) +
+                ' search ' + Math.round(search.left) + '-' + Math.round(search.right) + ' tab ' + Math.round(tab.left));
+          });
+          if (Math.abs(search.left - host.left - inset) > 1 || Math.abs(host.right - search.right - inset) > 1)
+            failures.push(width + '@' + ratio + ' search is not inset by the scaled margin on both sides');
+        });
+      });
+      cssVariables('--expanded-view-scale-ratio:1;--debug-text-scale-factor:1');
+      assert(!failures.length, 'edges do not line up: ' + failures.join('; '));
+    });
+  });
+
+  test('Command draws the concept details: tab underline, row bar, menu in the search field and typed marks', function (f) {
+    var label = f.add('mark-label','Hidden original'), url = f.add('mark-url','github.com/jayll1303', false);
+    var cmd = f.add('mark-cmd','git checkout -b feature/search', false), note = f.add('mark-note','Meet at 10 tomorrow', false);
+    var pinnedText = f.add('mark-pinned','Pinned plain text', true);
+    f.storage.setItem(storageKey(label.item.id), 'Work email');
+    windowsWrappers(f);
+    script(command());
+    return settle().then(function () {
+      var header = f.host.querySelector('.category-header-container');
+      var css = document.getElementById('winv-theme-style').textContent;
+      assert(css.indexOf('-calc(') < 0, 'a negated calc() is invalid CSS and is dropped');
+      function pseudo(node, which) { return getComputedStyle(node, which); }
+      // EdgeHTML reports a pseudo-element's scaled length as calc(3px).
+      function px(value) { return parseFloat(String(value).replace(/^calc\(/, '')); }
+      var all = header.querySelector('.winv-theme-all.winv-tab-on'), underline = pseudo(all, '::after');
+      assert(underline.position === 'absolute' && px(underline.height) >= 2 && underline.backgroundColor !== 'transparent' &&
+        underline.backgroundColor !== 'rgba(0, 0, 0, 0)', 'active tab has no accent underline: ' + [underline.content, underline.position, underline.height, underline.backgroundColor].join());
+      var pinned = header.querySelector('.winv-pinned-action .category-header-action-content');
+      assert(pseudo(pinned, '::before').content.indexOf('\uE718') >= 0, 'Pinned tab has no pin glyph');
+      var search = header.querySelector('.winv-search-wrap'), field = search.getBoundingClientRect();
+      var more = header.querySelector('.winv-theme-more').getBoundingClientRect();
+      assert(more.left > field.left + field.width / 2 && more.right <= field.right && more.top >= field.top && more.bottom <= field.bottom,
+        'menu button is not inside the right end of the search field');
+      var rule = pseudo(search, '::after');
+      assert(rule.position === 'absolute' && px(rule.height) >= 1 && px(rule.bottom) < 0, 'no rule under the search field');
+      label.row.focus(); window.__winvPanelTweaks.runPassSync();
+      var bar = pseudo(label.row, '::before'), row = label.row.getBoundingClientRect();
+      assert(bar.display === 'block' && bar.position === 'absolute' && px(bar.width) >= 2 && px(bar.left) === 0, 'selected row has no accent bar');
+      assert(pseudo(url.row, '::before').display === 'none', 'an unselected row shows the accent bar');
+      assert(row.height > 0, 'row not laid out');
+      [label, pinnedText].forEach(function (entry) {
+        assert(entry.row.hasAttribute('data-winv-pinned'), 'pinned clip has no marker: ' + entry.item.id);
+        var text = entry.row.querySelector('.winv-preview-label') || entry.row.querySelector('.clipboard-history-items-list-item-text');
+        var mark = pseudo(entry.row.querySelector('.clipboard-history-items-list-item-content'), '::after');
+        assert(mark.content.indexOf('\uE841') >= 0, 'marker is not a filled pin: ' + entry.item.id);
+        var box = text.getBoundingClientRect(), content = entry.row.querySelector('.clipboard-history-items-list-item-content').getBoundingClientRect();
+        assert(box.right < content.right - 60, 'marker does not follow the label: ' + entry.item.id);
+      });
+      assert(!url.row.hasAttribute('data-winv-pinned'), 'unpinned clip has a marker');
+      function glyph(entry) { return entry.row.querySelector('.clipboard-history-items-list-item-content').getAttribute('data-winv-glyph'); }
+      assert(glyph(label) === '\uE8EC', 'labeled clip has no tag icon');
+      // EdgeHTML reports a pseudo-element's font family from its parent, so the rule is read instead.
+      assert(glyph(cmd) === '</>' && /\[data-winv-row="cmd"\] \.clipboard-history-items-list-item-content:before\{font:[^}]*Consolas/.test(css), 'code clip has no code mark');
+      assert(glyph(note) === '\uE8E4', 'text clip has no lines icon');
+    });
+  });
+
+  test('Command key hints start below the last whole row when the panel opens', function (f) {
+    var entries = [];
+    for (var i = 0; i < 30; i++) entries.push(f.add('cut-' + i, 'Clip ' + i, false));
+    script(command({maxItems:0}));
+    return settle().then(function () {
+      window.scrollTo(0, window.pageYOffset + f.host.getBoundingClientRect().top - 40);
+      window.__winvPanelTweaks.runPassSync();
+      var footer = document.querySelector('.winv-theme-footer'), top = window.innerHeight - footer.offsetHeight;
+      var rows = entries.map(function (e) { return e.row.getBoundingClientRect(); }), step = rows[1].top - rows[0].top;
+      assert(rows[0].top < window.innerHeight - 200 && rows[rows.length - 1].bottom > window.innerHeight, 'rows do not run under the key hints');
+      rows.forEach(function (row, n) {
+        assert(row.top >= top - 0.5 || row.bottom <= top + 1, 'row ' + n + ' is cut by the key hints (' + Math.round(row.top) + '-' + Math.round(row.bottom) + ', hints at ' + Math.round(top) + ')');
+      });
+      assert(footer.offsetHeight >= 36 && footer.offsetHeight < 36 + step + 1, 'key hints grew past one row: ' + footer.offsetHeight);
+      var list = entries[0].row.parentNode;
+      assert(parseFloat(getComputedStyle(list).paddingBottom) >= footer.offsetHeight, 'the last row cannot scroll clear of the hints');
+      window.scrollTo(0, 0);
+      script(scalingAssets.restore);
+      assert(!list.style.paddingBottom && !themeArtifacts(), 'key hint sizing survived disable');
+    });
+  });
+
   test('themes keep Windows tabs, the hidden tabs and the hidden tab row', function (f) {
     f.add('tabs', 'Text');
     var nav = document.createElement('div'), gif = document.createElement('div'), emoji = document.createElement('div');
