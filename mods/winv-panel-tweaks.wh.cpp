@@ -1172,8 +1172,24 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         '@media (-ms-high-contrast:active){.clipboard-history-items-list .winv-preview-editing .winv-preview-edit-cell{background:Window}.winv-preview-editor .winv-preview-field{background:Window;border-color:WindowText}.clipboard-history-items-list .winv-preview-editor input.winv-preview-menu-input{background:Window;color:WindowText}.winv-preview-editor button{background:ButtonFace;color:ButtonText;border-color:ButtonText}.winv-preview-editor .winv-preview-save{background:Highlight;color:HighlightText}.winv-preview-editor button:focus{outline-color:Highlight}li[data-winv-index]:not(.winv-preview-editing)::after{background:highlight!important;color:highlighttext!important;border-color:highlighttext!important}.winv-search-wrap{border:1px solid windowtext!important;background:window!important;color:windowtext!important}}'
       ].join('\n');
 
-    var list = null, pinWatch = null, itemWatch = null, timer = 0, focusTimer = 0;
-    function schedule() { if (!timer) timer = setTimeout(function () { timer = 0; pass(); }, 0); }
+    var list = null, pinWatch = null, itemWatch = null, timer = 0, focusTimer = 0, earlyPasses = 0;
+    function schedule() { if (!timer) timer = setTimeout(function () { timer = 0; earlyPasses = 0; pass(); }, 0); }
+    // Windows builds the clipboard's list again on every open. A frame can be
+    // painted before the scheduled pass, but not before this observer, so rows
+    // a theme has not drawn yet are drawn here. The scheduled pass still runs
+    // and does the rest; the limit keeps a row that can never be drawn, or a
+    // pass that fails, from holding up the page.
+    function observed() {
+      schedule();
+      if (!theme || earlyPasses >= 4 || !theme.undrawn()) return;
+      earlyPasses++;
+      pass();
+    }
+    // Windows empties its lists before it fetches the history again.
+    function reloading() {
+      return !!expandedView && ko.isObservable(expandedView.viewLists) &&
+        !(expandedView.viewLists.peek() || []).length && !(S.otherTab && S.otherTab());
+    }
     function armFocusRetry() {
       if (focusTimer) return;
       focusTimer = setTimeout(function () {
@@ -2577,6 +2593,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       // Drops what is known about clips that left the history or got a label.
       function pruneMeta(present) {
         Object.keys(metaWanted).concat(Object.keys(meta), Object.keys(metaAsked)).forEach(function (key) {
+          // The same clip can be in a new row since the last open.
+          if (present && present[key] && metaWanted[key]) metaWanted[key] = present[key];
           if (!present || !present[key] || !metaAllowed(key)) forgetMeta(key);
         });
       }
@@ -3183,7 +3201,15 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         }
         listNode = null;
       }
+      // True while a clipboard row shows that the theme has not drawn yet.
+      function undrawn() {
+        return !!document.querySelector('.clipboard-history-items-list:not(.winv-theme-ruler) ' +
+          '.clipboard-history-items-list-item:not([data-winv-row]):not([data-winv-hidden])');
+      }
       function update(h, items) {
+        // Between two lists the panel keeps its colors, key hints and what is
+        // known about the clips, so nothing flickers when the rows come back.
+        if (!h && !disposed && reloading()) { closeMenu(); rows = []; return; }
         if (header !== h) {
           if (header) {
             ['winv-theme-header','winv-theme-tabs','winv-theme-search','winv-theme-more-on'].forEach(function (n) { header.classList.remove(n); });
@@ -3235,7 +3261,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           var present = {};
           each('.clipboard-history-items-list-item', history, function (row) {
             var data = ko.dataFor(row);
-            if (data) present[itemKey(itemId(data))] = true;
+            if (data) present[itemKey(itemId(data))] = row;
           });
           pruneMeta(present);
         }
@@ -3333,7 +3359,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         document.body.style.removeProperty('--winv-theme-top');
         document.body.style.removeProperty('--winv-theme-bottom');
       }});
-      return {leastRows:preset.leastRows,update:update,navigate:navigate,place:placeMenus,reserved:reserved,rulerMarkup:rulerMarkup};
+      return {leastRows:preset.leastRows,update:update,navigate:navigate,place:placeMenus,reserved:reserved,rulerMarkup:rulerMarkup,undrawn:undrawn};
     }
 
     var theme = config.theme ? installTheme() : null;
@@ -3475,7 +3501,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     document.addEventListener('keydown', onKeyDown, true);
     document.addEventListener('keyup', onKeyUp, true);
     document.addEventListener('mousedown', onMouseDown, true);
-    var observer = new MutationObserver(schedule);
+    var observer = new MutationObserver(observed);
     observer.observe(document.body, { childList: true, subtree: true, characterData: !!config.clipboardSearch || customLines,
       attributes: true, attributeFilter: ['tabindex'] });
     S.pinnedPass = schedule;

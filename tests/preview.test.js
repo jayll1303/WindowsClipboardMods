@@ -304,6 +304,7 @@ window.runPreviewTests = function () {
       entries.push(entry); return entry;
     }
     return activeFixture = { host: host, list: list, owner: owner, native: native, add: add, storage: storage,
+      entries: function () { return entries; },
       enableNativeTemplate: function (entry) {
         // Same template/foreach/afterRender contract as the installed history
         // list, including its real Knockout arrayChange subscription and DOM.
@@ -3335,6 +3336,112 @@ window.runPreviewTests = function () {
       return settle();
     }).then(function () {
       assert(title() === look.title + 'Clipboard|Win+V', 'the title did not come back');
+    });
+  });
+
+  // Windows empties the clipboard's list and builds it again on every open
+  // (viewLists([]), then the fetched history), as new objects and elements.
+  function reopening(f) {
+    var items = f.list.items().slice();
+    f.enableNativeTemplate({ markup: f.entries()[0].markup });
+    return {
+      empty: function () { f.replace(null); },
+      fill: function () {
+        var next = Object.assign({}, f.list, { items: ko.observableArray(items.slice()) });
+        f.replace(next);
+      },
+      raw: function () {
+        return Array.prototype.filter.call(f.host.querySelectorAll('.clipboard-history-items-list-item'), function (row) {
+          return !row.hasAttribute('data-winv-row') || !row.parentNode.classList.contains('winv-theme-list') || !document.body.classList.contains('winv-theme-on');
+        }).length;
+      }
+    };
+  }
+  eachTheme('Command styles the list Windows rebuilds on each open before the page can paint it', function (f) {
+    for (var i = 0; i < 4; i++) f.add('re-' + i, 'Clip ' + i, false);
+    var open = reopening(f), rounds = 0;
+    script(themed());
+    function round() {
+      open.empty();
+      return settle().then(function () {
+        assert(document.body.classList.contains('winv-theme-on') && document.querySelector('.winv-theme-footer'),
+          'the theme left the panel while Windows reloads the list');
+        open.fill();
+        assert(open.raw() === 4, 'the fixture did not build native rows');
+        // Mutation observers run before the next task, so before any paint.
+        return Promise.resolve().then(function () {}).then(function () {
+          assert(open.raw() === 0, open.raw() + ' native rows could be painted');
+          return settle();
+        });
+      }).then(function () {
+        assert(open.raw() === 0 && f.host.querySelectorAll('li[data-winv-index]').length === 4, 'the rows are not complete');
+        if (++rounds < 3) return round();
+      });
+    }
+    return settle().then(round).then(function () {
+      // Another view's empty list is not the clipboard's.
+      var S = window.__winvPanelTweaks, tab = S.otherTab;
+      S.otherTab = function () { return true; };
+      open.empty();
+      return settle().then(function () {
+        S.otherTab = tab;
+        assert(!document.body.classList.contains('winv-theme-on') && !document.querySelector('.winv-theme-footer'),
+          'the theme stayed on over another view');
+      });
+    });
+  });
+
+  test('A theme keeps the details of clips that are still there when Windows rebuilds the list, and forgets the rest', function (f) {
+    f.add('kept', 'Image', false, 'image'); f.add('gone', 'Image', false, 'image');
+    var lists = 0, open = reopening(f), first = f.list.items()[0];
+    function clip(id) {
+      return { id: id, data: { availableFormats: { size: 1, 0: 'HTML Format' }, getHtmlFormatAsync: function () {
+        return Promise.resolve('<img src="https://images.example/' + id + '.png">');
+      } } };
+    }
+    window.NativeBridge_8 = { getClipboardItemsAsync: function () { lists++; return Promise.resolve([clip('kept'), clip('gone')]); } };
+    function captions() {
+      return Array.prototype.map.call(f.host.querySelectorAll('.clipboard-history-items-list-item-content'), function (c) { return c.getAttribute('data-winv-caption'); }).join();
+    }
+    script(themed({clipboardSearch:false}));
+    return settle().then(settle).then(function () {
+      assert(captions() === 'kept.png,gone.png', 'the details were not read: ' + captions());
+      lists = 0; open.empty();
+      return settle();
+    }).then(function () {
+      open.fill();
+      return Promise.resolve().then(function () {}).then(function () {
+        assert(captions() === 'kept.png,gone.png', 'the details came late after a reload: ' + captions());
+        return settle();
+      });
+    }).then(function () {
+      assert(lists === 0, 'the details were read again');
+      f.replace(null);
+      return settle();
+    }).then(function () {
+      f.replace(Object.assign({}, f.list, { items: ko.observableArray([first]) }));
+      return settle();
+    }).then(function () { open.empty(); return settle(); }).then(function () { open.fill(); return settle().then(settle); }).then(function () {
+      assert(lists === 1 && captions() === 'kept.png,gone.png', 'a clip that left the history was not forgotten: ' + lists + ' ' + captions());
+      delete window.NativeBridge_8;
+    }, function (error) { delete window.NativeBridge_8; throw error; });
+  });
+
+  eachTheme('Command keeps working when a row it cannot read never gets styled', function (f) {
+    f.add('odd-a', 'Clip', false);
+    script(themed());
+    return settle().then(function () {
+      var S = window.__winvPanelTweaks, observed = 0, list = f.host.querySelector('.clipboard-history-items-list');
+      var watch = new MutationObserver(function () { observed++; });
+      watch.observe(document.body, { childList: true, subtree: true, attributes: true });
+      var odd = document.createElement('li');
+      odd.className = 'expanded-view-list-item clipboard-history-items-list-item';
+      odd.setAttribute('ux-test-class', 'expanded-view-list-item');
+      list.appendChild(odd);
+      return settle().then(settle).then(function () {
+        watch.disconnect(); list.removeChild(odd);
+        assert(S === window.__winvPanelTweaks && observed < 12, 'an unreadable row kept the page busy: ' + observed);
+      });
     });
   });
 
