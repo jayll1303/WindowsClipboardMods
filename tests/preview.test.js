@@ -3001,6 +3001,165 @@ window.runPreviewTests = function () {
     }, function (error) { delete window.NativeBridge_8; throw error; });
   });
 
+  test('Windows default sends no fitted height once item fitting is off, after the history emptied', function (f) {
+    f.add('fit-off', 'Only clip', false);
+    script(Object.assign({}, config, {maxItems:1, minItems:1}));
+    function sent() { return (f.storeMessages || []).filter(function (m) { return m.op === 'height'; }).map(function (m) { return m.height; }); }
+    return settle().then(settle).then(function () {
+      assert(sent().length && sent()[sent().length - 1] > 0, 'no fitted height for one clip: ' + sent().join());
+      // The last clip was deleted: Windows shows its empty history message.
+      f.owner.updateViewListBinding(7, {}, [{ items: [], status: 2 }], [], {});
+      return settle();
+    }).then(function () {
+      script(Object.assign({}, config, {maxItems:0}));
+      return settle().then(settle);
+    }).then(function () {
+      var heights = sent();
+      assert(heights[heights.length - 1] === 0, 'item fitting off kept the last fitted height: ' + heights.join());
+    });
+  });
+
+  // Saving fails, then works: the editor, its draft and the field stay, and
+  // Save can be pressed again in the shortest editors.
+  test('Command keeps the label editor, its draft and a reachable Save when saving fails, and a retry saves', function (f) {
+    var entries = [], failures = [], combos = [];
+    for (var i = 0; i < 8; i++) entries.push(f.add('sf-' + i, 'Clip number ' + i + ' with some longer text', i === 0 || i === 7));
+    addPinAction(entries[0]); addPinAction(entries[7]);
+    var scroller = panelScroller(f, 360, 332);
+    [[360, 150, 100], [180, 198, 100], [180, 198, 200], [360, 368, 200]].forEach(function (g) {
+      ['first', 'last'].forEach(function (end) { combos.push({ width: g[0], height: g[1], size: g[2], end: end }); });
+    });
+    function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+    function run(c, index) {
+      var name = c.width + 'x' + c.height + ' ' + c.size + '% ' + c.end;
+      var entry = c.end === 'first' ? entries[0] : entries[7], id = c.end === 'first' ? 'sf-0' : 'sf-7', draft = 'Retry ' + index;
+      var problems = [], input, top;
+      function intact(step) {
+        var editor = editorOf(entry);
+        if (!editor || !document.documentElement.contains(input)) { problems.push(step + ': the editor closed'); return false; }
+        if (input.value !== draft) { problems.push(step + ': the draft is "' + input.value + '"'); return false; }
+        if (Math.abs(input.getBoundingClientRect().top - top) >= 1) problems.push(step + ': the field moved');
+        return true;
+      }
+      function press(step) {
+        var save = editorOf(entry).querySelector('.winv-preview-save');
+        save.focus();
+        return afterFrames().then(function () {
+          if (!intact(step + ' focus')) return false;
+          var r = save.getBoundingClientRect(), region = save.parentNode;
+          var hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+          if (region.clientHeight < save.offsetHeight) problems.push(step + ': the buttons area is ' + region.clientHeight + ' px');
+          if (!(hit && (hit === save || save.contains(hit)))) { problems.push(step + ': Save is covered by ' + (hit ? hit.className || hit.tagName : 'nothing')); return false; }
+          save.click();
+          return true;
+        });
+      }
+      ids().forEach(function (key) { f.storage.setItem(storageKey(key), 'Label of ' + key); });
+      f.host.style.width = c.width + 'px'; scroller.style.width = c.width + 'px';
+      scroller.style.height = '332px'; scroller.scrollTop = 0;
+      script(command({clipboardSearch:false, itemScale:c.size}));
+      return settle().then(function () {
+        scroller.style.height = c.height + 'px';
+        if (c.end === 'last') scroller.scrollTop = scroller.scrollHeight;
+        window.__winvPanelTweaks.runPassSync();
+        f.native.stats.collapses = 0;
+        return afterFrames();
+      }).then(function () { return openEditor(entry); }).then(function (field) { input = field; return type(input, draft); }).then(afterFrames).then(function () {
+        top = input.getBoundingClientRect().top;
+        f.native.press('Tab');
+        return afterFrames();
+      }).then(function () {
+        var region = editorOf(entry) && editorOf(entry).querySelector('.winv-preview-editor-buttons');
+        if (region) region.scrollTop = region.scrollHeight;
+        return afterFrames();
+      }).then(function () {
+        if (!intact('before saving')) return;
+        f.failStore = true;
+        return press('first Save').then(function (pressed) {
+          if (!pressed) return;
+          return wait(250).then(afterFrames).then(afterFrames).then(function () {
+            if (!intact('after the failed save')) return;
+            var error = editorOf(entry).querySelector('.winv-preview-save-error');
+            if (!error || !error.textContent || error.getBoundingClientRect().height < 4) problems.push('the error is not shown');
+            if (f.storage.getItem(storageKey(id)) !== 'Label of ' + id) problems.push('the failed save changed the label');
+            f.failStore = false;
+            return afterFrames().then(afterFrames).then(function () { return press('retry'); });
+          }).then(function (pressed) {
+            if (!pressed) return;
+            return afterFrames().then(function () {
+              var stored = f.storage.getItem(storageKey(id));
+              if (stored !== draft) problems.push('the retry stored ' + JSON.stringify(stored));
+              if (editorOf(entry)) problems.push('the retry left the editor open');
+            });
+          });
+        });
+      }).then(null, function (error) { problems.push(error.message); }).then(function () {
+        f.failStore = false;
+        if (problems.length) failures.push(name + ': ' + problems.join('; '));
+        f.native.press('Escape'); f.native.press('Escape');
+        return settle().then(function () { return entry.item.hideSecondaryViewAsync(); }).then(settle);
+      });
+    }
+    function ids() { return ['sf-0', 'sf-7']; }
+    var chain = settle();
+    combos.forEach(function (c, index) { chain = chain.then(function () { return run(c, index); }); });
+    return chain.then(function () {
+      assert(!failures.length, failures.length + ' of ' + combos.length + ' cases failed: ' + failures.join(' | '));
+    });
+  });
+
+  test('Command does not read a clip the filter hides and reads it once the filter clears', function (f) {
+    var image = f.add('filt-image', 'Image', false, 'image'), other = f.add('filt-text', 'Alpha text', false);
+    var reads = [], answer, pending = [];
+    function caption() { return image.row.querySelector('.clipboard-history-items-list-item-content').getAttribute('data-winv-caption'); }
+    window.NativeBridge_8 = { getClipboardItemsAsync: function () {
+      return new Promise(function (resolve) { answer = function () {
+        resolve([{ id: '{FILT-IMAGE}', data: { availableFormats: { size: 1, 0: 'HTML Format' },
+          getHtmlFormatAsync: function () {
+            reads.push('filt-image');
+            return new Promise(function (done) { pending.push(function () { done('<img src="https://images.example/hidden-cabin.png">'); }); });
+          } } }]);
+      }; });
+    } };
+    function release() { var go = pending; pending = []; go.forEach(function (done) { done(); }); return settle(); }
+    function clear() { searchInput(f).focus(); f.native.press('Escape'); return settle(); }
+    script(command());
+    return settle().then(function () {
+      assert(typeof answer === 'function', 'the history lookup did not start');
+      return typeSearch(f, 'Alpha');
+    }).then(function () {
+      assert(getComputedStyle(image.row).display === 'none' && getComputedStyle(other.row).display !== 'none', 'the filter did not hide only the image');
+      // The lookup returns while the filter hides the image.
+      answer(); answer = null;
+      return settle();
+    }).then(function () {
+      assert(!reads.length, 'a clip the filter hides was read: ' + reads.join());
+      return clear();
+    }).then(function () {
+      assert(getComputedStyle(image.row).display !== 'none', 'the filter did not clear');
+      if (answer) { answer(); answer = null; }
+      return settle();
+    }).then(function () {
+      assert(reads.length === 1, 'the image was not read once the filter cleared: ' + reads.join());
+      // A result that arrives after the filter hid the clip again is dropped.
+      return typeSearch(f, 'Alpha');
+    }).then(function () {
+      return release();
+    }).then(function () {
+      assert(caption() !== 'hidden-cabin.png', 'a result for a clip the filter hides was used');
+      return clear();
+    }).then(function () {
+      if (answer) { answer(); answer = null; }
+      return settle();
+    }).then(function () {
+      assert(reads.length === 2, 'the image was not read again after the filter cleared: ' + reads.join());
+      return release();
+    }).then(function () {
+      assert(caption() === 'hidden-cabin.png', 'the image name is not shown: ' + caption());
+      delete window.NativeBridge_8;
+    }, function (error) { delete window.NativeBridge_8; throw error; });
+  });
+
   test('themes keep Windows tabs, the hidden tabs and the hidden tab row', function (f) {
     f.add('tabs', 'Text');
     var nav = document.createElement('div'), gif = document.createElement('div'), emoji = document.createElement('div');

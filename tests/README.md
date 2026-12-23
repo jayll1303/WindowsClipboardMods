@@ -262,8 +262,9 @@ the native operation on the original history item.
   scale rules with Command (default, wider, fitted and tall panels with and
   without content scaling, including a live change) and the gapless tab row
   removal under Command.
-- 167 defined asynchronous preview scenarios. Thirty-five are Command theme cases
-  (see [Clipboard themes](#clipboard-themes)); the others retain the original 19 label,
+- 170 defined asynchronous preview scenarios. Thirty-seven are Command theme cases
+  (see [Clipboard themes](#clipboard-themes)), one checks that Windows default
+  gives the panel back to Windows' height once item fitting is off; the others retain the original 19 label,
   persistence, cleanup and failure-handling cases; add 16 native delegation,
   keyboard, composition and teardown cases; cover 45 menu/editor geometry
   combinations; add nine native rectangle/replacement regressions; and add 12
@@ -405,6 +406,11 @@ The thirty-three EdgeHTML theme cases use synthetic items and Windows' installed
   the cases, are on top and store the draft, keep the label or clear it.
   Escape, hiding the panel and a history without the clip still close the
   editor without saving the draft.
+- When saving a label fails (at 360x150 and 180x198 px at 100%, and 180x198
+  and 360x368 px at 200% clip size, first and last clip, after Tab and a
+  scroll of the buttons), the editor, its draft and the field's position stay,
+  the message shows, the buttons' area still holds Save, and pressing Save
+  again after several frames stores the draft.
 - After the arrow keys reach Delete in a scrolling clip menu, a scroll back to
   the top stays through placement passes, and the next arrow key shows the
   item it focuses.
@@ -420,6 +426,8 @@ The thirty-three EdgeHTML theme cases use synthetic items and Windows' installed
   a labeled clip is never read, a result that arrives after the clip got a
   label or after disable is dropped, and a clip that leaves the history is
   forgotten, even when search hides every row while the lookup is pending.
+  A clip search hides is not read, neither when the lookup returns nor when a
+  result arrives after the filter hid it, and it is read once search clears.
 - Windows' tabs stay in the theme's colors, hidden tabs stay hidden, and the
   hidden tab row stays hidden under the theme.
 - The header "..." menu forwards Clear all and opens Theme settings; Escape
