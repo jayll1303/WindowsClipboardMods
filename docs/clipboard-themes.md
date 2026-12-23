@@ -5,6 +5,10 @@ Win+V Panel Tweaks 1.7.0 ships the theme engine with three themes,
 describes the shipped behavior and settings. This page records the target
 design and how the release keeps the native panel and its settings intact.
 
+**A theme changes how the panel looks. Every other setting keeps the meaning it
+has with Windows default.** Where a concept and a setting conflict, the setting
+wins. See [The settings contract](#the-settings-contract).
+
 The other six presets (Paper, Studio, Shelf, OLED, Liquid Glass and Neo
 Brutalism) and the Grid, Shelf and Split layouts stay on the
 `feat/theme-concept-parity` branch until each passes its own release checks.
@@ -44,12 +48,13 @@ scale. Known differences:
   the text `</>` in the code font.
 - When the text would get less than four times its font size (about eight
   characters), or under twice its font size beside a hovered clip's "..." and
-  Pin, the rows give way in steps: first the Alt chips go (Alt+1 to Alt+9 still
-  paste), then padding, type icons and thumbnails shrink, then the icons and
-  thumbnails go. At 50% panel width this starts at 100% clip size; at the
+  Pin, the rows give way in steps: first the Alt chips shorten to their number,
+  then padding, type icons and thumbnails shrink, then the icons and
+  thumbnails go. The number always stays, because quick-paste promises it. At
+  50% panel width this starts at 100% clip size; at the
   default width and clip size the rows stay as above, and from 150% clip size
-  the chips can go. At 50% width and 200% clip size a pinned clip still shows
-  only about six characters.
+  the chips can shorten. At 50% width and 200% clip size a pinned clip still
+  shows only about six characters.
 
 Windows centers the clipboard list inside two wrappers and sizes it from the
 panel width. Command overrides both so the list takes the header's margins;
@@ -112,9 +117,8 @@ without a `dark` palette is light only, and then the whole panel is:
   in use, it takes the title row back at the next open.
 
 Compact has no key hints. A blank band covers a last row that would be cut,
-and popups may cover the band. A panel fitted to one clip would be too low for
-the label editor, so a fit keeps the height of at least two rows (`leastRows`)
-and the band covers the second.
+and popups may cover the band. A panel fitted to one clip is too low for the
+label editor, so it grows [while the editor is open](#popups-in-a-short-panel).
 
 ## Terminal
 
@@ -169,7 +173,10 @@ area, as laid out, cannot hold one whole button, the "Edit label" heading and
 the hint are hidden and the buttons take only their text's height. The line
 for a failed save's message is kept from the start, so the message neither
 moves the field nor takes room from the buttons, and Save can be pressed
-again. Scrolling the list itself, outside the popup, still moves the clip
+again. When even this short form does not fit a panel with "Maximum visible
+items" set, the editor asks for the missing height (`editorRoom`). The panel
+grows below the field, shows no more clips, and goes back to its height when
+the editor closes. Scrolling the list itself, outside the popup, still moves the clip
 and closes the editor, as in the native panel.
 
 A menu shows its focused item when it opens and when the focus moves; a wheel
@@ -238,18 +245,52 @@ the other tabs.
   unthemed strip above and below the page. Windows default, disabling or
   unloading the mod restore it. Win+. still opens Emoji.
 
-### Sizing with one-line rows
+### The settings contract
 
-A theme shows one line per clip, so "Minimum text lines" and "Maximum text
-lines" apply only to Windows' native cards. "Maximum visible items" fits the
-first visible rows, and "Minimum visible items" reserves missing rows
-at the theme's row height. The fitted height includes the key hints at the
+A theme changes how the panel looks, not what a setting means. What the two
+share is decided as follows:
+
+| Setting | With a theme |
+| --- | --- |
+| Panel width, position, private browser copies, pinned shortcut | Handled outside the page; a theme never sees them |
+| Maximum and minimum visible items | Count whole theme rows; 0 keeps Windows' height |
+| Minimum and maximum text lines | 3 and 3: the theme's one-line row. Any other values: reserve the minimum, wrap up to the maximum |
+| Scale content with the panel, Clipboard item size | Scale the rows as they scale Windows' cards; the width stays |
+| Hidden tabs | Each hides its tab; all five hide the row |
+| Pinned button | Off: no Pinned tab. The shortcut still opens the pinned clips |
+| Search box, quick-paste | Off: no search field, no Alt labels. On: the first nine visible clips are always marked |
+
+The default line limits of 3 describe Windows' own card, and the mod cannot
+tell a chosen 3 and 3 from the default. With both at 3 a theme therefore keeps
+its one-line row, the look the owner approved, and rows of exactly three lines
+are the one combination a theme can't show. With other limits a row is the
+one-line row plus 20 units for each further line, as in Windows' cards. The
+icon, pin mark, buttons, Alt label and accent bar stay centered on it. Image and file
+rows keep their height, as Windows' do. A labeled clip reserves the minimum
+too, but its label is one line and its row never tells how long the text is.
+
+Screen space limits a fitted panel as it does without a theme.
+
+`tests/preview.test.js` holds this contract as scenarios that run for Windows
+default and for every entry in `presets`, read from the script itself, so a new
+theme is tested without being listed anywhere. The native settings test does
+the same for what reaches the page, and the Node suite checks that the setting,
+the script and the mod offer the same themes.
+
+### Sizing
+
+"Maximum visible items" fits the first visible rows, whatever their height, and
+"Minimum visible items" reserves missing rows at the height of a row with the
+minimum number of lines. The fitted height includes the key hints at the
 bottom. When the panel is not fitted, the key hints start where the last whole
-row ends instead of cutting a row in half; item fitting still counts only the
-hints' own height, so the two do not feed each other. The page counts the
+row ends instead of cutting a row in half, unless that would leave more than a
+one-line row empty: a long clip is then cut, as Windows cuts it. Item fitting
+still counts only the hints' own height, so the two do not feed each other. The page counts the
 native 32-DIP title row and the mod requests that height as is. A fitted page
 fills the WebView instead of the height Windows last reported to it, which can
-lag a resize. While the panel closes or switches views no clipboard rows
+lag a resize. At a fractional display scale the page ends on a whole device
+pixel, so differences under one pixel are ignored: counting them made the panel
+ask for one pixel more and one less in turn. While the panel closes or switches views no clipboard rows
 show, and with item fitting on the last fitted height is kept, so the panel
 opens at it once instead of at Windows' size first. With item fitting off
 the page always gives the panel back to Windows' own height.
@@ -286,8 +327,9 @@ Before each release, check in the live panel:
 
 1. Each theme with search on and off, keyboard navigation, pinned labels and
    quick-paste, at 100% and a larger display scale.
-2. Maximum and minimum visible items with each theme, with and without the
-   hidden tab row.
+2. Maximum and minimum visible items and text lines with each theme, with and
+   without the hidden tab row. At a maximum of 1, open and close Compact's label
+   editor: the panel grows for it and goes back.
 3. Command and Compact: the title lines up with the tabs and the rows, without
    a seam under it, and changes on Emoji. Terminal: the frame meets without a gap or step between the title row and
    the page, at each display scale in use, also on Emoji and in high contrast.

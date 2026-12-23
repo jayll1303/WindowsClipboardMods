@@ -40,6 +40,8 @@ position, scale override and hidden tab row.
 
 ## Sizing with one-line rows
 
+Changed on 2026-12-23: the text line limits work with themes too (last section).
+
 1.5.0 sizes text cards by line count and fits the panel by item count.
 Command rows hold one line, so:
 
@@ -65,9 +67,10 @@ still shows the row on Emoji.
 * New Compact theme: one-line rows about half as high as Command's, with small colored type icons and Alt 1-9 labels. Compact is always light; Command follows Windows' light or dark mode.
 * New Terminal theme: green on black in a monospace font, one double frame around the whole panel, a prompt in the title row, three-letter type codes and an inverted selected row.
 * Themes show their own title in the panel's title row: "Clipboard" and Win+V, or "Emoji and more" and Win+. on the other tabs. Terminal shows a prompt.
-* On a narrow panel or at a large clip size, theme rows keep room for the text: the Alt labels are hidden first (Alt+1-9 still paste), then the padding, type icons and thumbnails shrink, then the icons and thumbnails are hidden.
+* On a narrow panel or at a large clip size, theme rows keep room for the text: the Alt labels shorten to their number first, then the padding, type icons and thumbnails shrink, then the icons and thumbnails are hidden.
 * With a theme, a clip's "..." or a right-click opens its menu as a popup without moving the clips; popups stay inside the panel at any width and clip size. Clear all moves into the header menu.
-* Panel width and position, item fitting, clip size, hidden tabs and the hidden tab row, pinned labels, search and quick-paste work with the themes. Theme rows always show one line, so the text line limits apply only to Windows' cards.
+* Panel width and position, item fitting, clip size, hidden tabs and the hidden tab row, pinned labels, search and quick-paste work with the themes. With the default text line limits, theme rows show one line; any other limits apply to them as they do to Windows' cards.
+* With item limits set, the panel no longer changes its height by one pixel back and forth at some fractional display scales.
 
 <!-- changelog:end -->
 
@@ -394,3 +397,24 @@ Compact's header, and that dark Compact looked like Command in another color.
 - Not yet checked in the live panel: the WebView's background color, the
   text Windows writes in the two fields, and the first open after sign-in,
   which can show Windows' dark panel until the script runs.
+
+## Settings win over the theme (2026-12-23)
+
+The owner's rule after trying the light Compact: a theme changes only the look,
+and every other setting must still hold. An audit of every setting with Windows
+default and the three themes found these that did not:
+
+- Text line limits were ignored in all themes. They now work like Windows'
+  cards, except at the default 3 and 3, where a theme keeps its one-line row.
+  The mod can't tell a chosen 3 and 3 from the default.
+- A maximum of one item made a Compact panel two rows high, to hold the label
+  editor. The panel now fits one and grows only while the editor is open.
+- The Alt+1-9 marks went away on narrow rows and at 200% clip size at the default
+  width. They shorten to the number now and never go away.
+- At a fractional display scale, a panel with item limits could ask for one pixel
+  more and one less in turn without end, also with Windows default, and a
+  theme's hints could cover a pixel of the last row. The page took the rounding
+  of its own height for free space.
+
+The rest already held. A contract test runs the same checks for Windows default
+and for every theme in the script, so this can't slip again unnoticed.
