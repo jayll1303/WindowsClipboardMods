@@ -128,12 +128,14 @@ void Theme(wchar_t const* name, wchar_t const* color, std::wstring const& title)
 }
 
 void RunChecks(Panel const& p) {
-    std::wstring const kTitle = L"#58f985|C:\\> clipboard\x2588|Win+V";
-    for (auto bad : {L"#58f985", L"#58f985|a", L"58f985|a|b", L"#58f98|a|b", L"#58f985|a|b|c", L"#58f985|a\n|b",
-                     L"#58f985|\x202e|b", L"#58f985|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|b"}) {
+    std::wstring const kTitle = L"frame|#58f985|#58f985|22|C:\\> clipboard\x2588|Win+V";
+    for (auto bad : {L"", L"frame", L"frame|#58f985|#58f985|22|a", L"box|#58f985|#58f985|22|a|b", L"caps|58f985|#58f985|22|a|b",
+                     L"caps|#58f985|#58f98|22|a|b", L"caps|#58f985|#58f985||a|b", L"caps|#58f985|#58f985|-1|a|b",
+                     L"caps|#58f985|#58f985|1000|a|b", L"caps|#58f985|#58f985|22|a|b|c", L"plain|#58f985|#58f985|22|a\n|b",
+                     L"plain|#58f985|#58f985|22|\x202e|b",
+                     L"frame|#58f985|#58f985|22|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|b"}) {
         Check(!ParseTitleLook(bad), "an invalid title message was accepted");
     }
-    Check(ParseTitleLook(L"") && !ParseTitleLook(L"")->ink, "a theme without a frame was rejected");
 
     auto native = Describe(p.Title());
     auto children = p.Title().Children().Size();
@@ -155,13 +157,26 @@ void RunChecks(Panel const& p) {
     Check(p.Title().Children().Size() == children + 1 && frame().Visibility() == wux::Visibility::Visible,
           "opening again repeated or hid the frame");
 
-    // A theme without a frame, then the framed one again.
-    Theme(L"command", L"#151926", L"");
-    PaintPanelTitle();
-    Check(!frame() && p.Title().Children().Size() == children, "the frame stayed under another theme");
-    Theme(L"terminal", L"#010f0b", kTitle);
-    PaintPanelTitle();
-    Check(p.Title().Children().Size() == children + 1, "the frame did not come back");
+    // Another theme, a title without a shortcut and the first theme again
+    // each replace the title.
+    for (auto title : {L"caps|#eceef8|#262b3b|26|Clipboard|Win+V", L"plain|#f1f4f9|#a8b2c2|22|Emoji and more|Win+.",
+                       L"plain|#f1f4f9|#a8b2c2|22|Clipboard|", kTitle.c_str()}) {
+        Theme(L"command", L"#151926", title);
+        PaintPanelTitle();
+        Pump(50);
+        Check(frame() && p.Title().Children().Size() == children + 1 && p.Title().ActualHeight() == 32,
+              "a title was added to the last one, or changed the row's height");
+        auto parts = frame().Children();
+        auto first = parts.GetAt(g_titleLook.style == L"frame" ? 2 : 0).as<wux::FrameworkElement>();
+        auto last = parts.GetAt(parts.Size() - 1).as<wux::FrameworkElement>();
+        auto x = [&](wux::FrameworkElement const& e, double at) {
+            return e.TransformToVisual(p.Title()).TransformPoint({static_cast<float>(at), 0}).X;
+        };
+        Check(std::abs(x(first, 0) - g_titleLook.inset) < 1, "the title does not start at its inset");
+        Check(g_titleLook.note.empty() ||
+                  std::abs(x(last, last.ActualWidth()) - (p.Title().ActualWidth() - g_titleLook.inset)) < 1.5,
+              "the shortcut does not end at its inset");
+    }
 
     // Windows default.
     g_theme.clear();
@@ -176,7 +191,7 @@ void RunChecks(Panel const& p) {
     ForgetPanelTitle();
     Pump(100);
     Check(Describe(p.Title()) == native, "unloading did not give the title row back");
-    Check(!g_titleFrame && !g_titleLook.ink && g_hiddenTitle.empty(), "unloading kept title row state");
+    Check(!g_titleFrame && g_titleLook.style.empty() && g_hiddenTitle.empty(), "unloading kept title row state");
 }
 
 int wmain(int argc, wchar_t** argv) {

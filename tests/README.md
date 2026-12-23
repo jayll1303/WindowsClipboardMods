@@ -451,8 +451,8 @@ concept's details:
   closes it without closing the panel. It is not there in the Pinned view.
 
 `title-row.test.cpp` builds the panel's title row from real XAML elements in a
-hidden window and runs the production title code on them: the frame, texts and
-colors for Terminal, the plain band for Command, reopening, elements XAML
+hidden window and runs the production title code on them: each
+theme's title with its texts, colors and insets, Terminal's frame, reopening, elements XAML
 created again, and an exact restore on a theme change, Windows default and
 unload. It never shows a window or takes focus. With a file name as its first
 argument it draws the row into that file instead.
@@ -481,7 +481,7 @@ host resizes the WebView the way the panel does: the requested height minus
 the 32 DIP title row. It opens the panel twice, with the clipboard view out
 of the DOM between opens, prints each open's requested heights, the fit and
 the layout, and frames the WebView with the title row in the color the page
-sent, next to the theme's concept. For Terminal the title row is drawn by the
+sent, next to the theme's concept. The title row is drawn by the
 production code on real XAML elements. `-OwnerTheme compact` or `terminal` picks the theme;
 `-OwnerSetup default` or `search` replays the default settings, without and
 with search; `-OwnerWidth`, `-OwnerItemScale`, `-OwnerLight` and

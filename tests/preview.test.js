@@ -1710,9 +1710,9 @@ window.runPreviewTests = function () {
   // What a theme test needs to know of each theme: its row and key hint
   // heights, row padding, palette and how its narrow rows step down.
   var LOOKS = {
-    Command: { name:'command', row:48, hints:32, out:0, tab:0, pad:10, end:58, act:54, font:14, frame:60,
+    Command: { name:'command', title:'caps|#eceef8|#262b3b|26|', row:48, hints:32, out:0, tab:0, pad:10, end:58, act:54, font:14, frame:60,
       light:'rgb(244, 245, 251)', dark:'rgb(21, 25, 38)', step180:'2', chipSize:100, least:1 },
-    Compact: { name:'compact', row:26, hints:6, out:8, tab:6, pad:10, end:46, act:42, font:13, frame:24,
+    Compact: { name:'compact', title:'plain|#f1f4f9|#a8b2c2|22|', row:26, hints:6, out:8, tab:0, pad:10, end:52, act:48, font:13, frame:24,
       light:'rgb(230, 239, 252)', dark:'rgb(28, 33, 43)', step180:'1', chipSize:150, least:2 }
   };
   var look = LOOKS.Command;
@@ -3308,6 +3308,34 @@ window.runPreviewTests = function () {
       assert(document.body.classList.contains('winv-theme-on'),'theme is off with the tab row hidden');
       nav.parentNode.removeChild(nav);
     }, function (error) { nav.parentNode.removeChild(nav); throw error; });
+  });
+
+  eachTheme('Command title names the view that shows, and starts where the tabs and rows do', function (f) {
+    f.add('ti-a', 'First', false); f.add('ti-b', 'Second', false);
+    var other = document.createElement('div');
+    other.className = 'expanded-view-content';
+    other.innerHTML = '<ul><li class="expanded-view-list-item">emoji</li></ul>';
+    windowsWrappers(f); clearAll(f);
+    document.getElementById('viewmodel-css-variables').textContent = ':root{--expanded-view-scale-ratio:1;--debug-text-scale-factor:1}';
+    function title() { return f.storeMessages.filter(function (m) { return m.op === 'paint'; }).pop().id; }
+    script(themed({clipboardSearch:false}));
+    return settle().then(function () {
+      assert(title() === look.title + 'Clipboard|Win+V', 'wrong title: ' + title());
+      var header = f.host.querySelector('.category-header-container'), box = f.host.getBoundingClientRect();
+      var inset = Number(look.title.split('|')[3]), all = header.querySelector('.winv-theme-all');
+      var left = all.getBoundingClientRect().left + parseFloat(getComputedStyle(all).paddingLeft) - box.left;
+      assert(Math.abs(left - inset) < 1.5, 'All starts at ' + left + ' instead of ' + inset);
+      f.host.style.display = 'none'; document.body.appendChild(other);
+      window.__winvPanelTweaks.runPassSync();
+      return settle();
+    }).then(function () {
+      assert(title() === look.title + 'Emoji and more|Win+.', 'wrong title over another tab: ' + title());
+      document.body.removeChild(other); f.host.style.display = '';
+      window.__winvPanelTweaks.runPassSync();
+      return settle();
+    }).then(function () {
+      assert(title() === look.title + 'Clipboard|Win+V', 'the title did not come back');
+    });
   });
 
   eachTheme('Command header menu holds Clear all outside the Pinned view, by mouse and keyboard', function (f) {

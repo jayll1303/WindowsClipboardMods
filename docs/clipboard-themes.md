@@ -32,7 +32,8 @@ search field share the same left and right edges at any panel width and
 scale. Known differences:
 
 - Windows' own tab strip (Emoji, GIF, ...) stays above the search bar; the
-  hidden tab row setting removes it.
+  hidden tab row setting removes it. The title row above it is not in the
+  concept (see [Title row](#title-row)).
 - At the default panel height a row band can stay empty above the key hints,
   because the hints start where the last whole row ends (see below).
 - An image row shows the image's name when Windows knows it, and its size
@@ -68,7 +69,7 @@ with its palettes, row heights, text size and spacing, which `paint` and
 `fitLevel` both read, plus its own touches in `themed`. The
 [test render](../images/winv-theme-compact.png) matches the concept's
 search field and placeholder, bold All tab with a rule under the tabs, rows
-wider than the search field whose Alt labels end where the field ends, blue
+wider than the search field, blue
 type icons, terminal icon, eyedropper in the clip's color, ruled rows and full
 height accent bar. Where the concept and the real panel conflict, usability in
 the panel decides. Known differences:
@@ -79,9 +80,10 @@ the panel decides. Known differences:
 - The "..." button stays in the search field (or at the end of the tabs without
   search), and hovered or selected rows show "..." and Pin. They are the only
   way to Clear all and the clip menu with a mouse.
-- Windows' title row space and tabs stay above the search field.
+- The title row and Windows' tabs stay above the search field.
 - Rows stop 8 units from the panel edge, more than in the concept, which
-  leaves Windows' scrollbar its place clear of the Alt labels.
+  leaves Windows' scrollbar its place clear of the Alt labels. The labels end
+  where the title row's shortcut does, 6 units inside the search field.
 - Website and app logos and the map pin are not drawn: links, email addresses
   and labels have the engine's icons. Icons are outlines without a light fill.
 - An image Windows has no file name for shows a thumbnail in the icon's place,
@@ -114,12 +116,9 @@ edge. Those distances don't follow the panel scale, because the title row
 doesn't either; everything inside the frame does. The lines are whole device
 pixels in the page.
 
-**Title row.** It shows `C:\> clipboard` and `Win+V`. The block cursor stands
-there while search is off and moves into the search field when it is on. On
-Emoji and the other tabs only the prompt stays. Below 240 DIP of width `Win+V`
-is left out. The page sends the texts and colors; the mod accepts only a short
-line of plain characters. Its elements have no event handlers, and Windows'
-own contents come back as they were on a theme change and on unload.
+**Title row.** It shows `C:\> clipboard`. The block cursor stands there while
+search is off and moves into the search field when it is on. On Emoji and the
+other tabs only the prompt stays.
 
 **Colors.** Terminal is green on black in both Windows modes. High contrast
 hides the frame and keeps Windows' colors.
@@ -158,6 +157,30 @@ and closes the editor, as in the native panel.
 A menu shows its focused item when it opens and when the focus moves; a wheel
 scroll keeps the position the user scrolled to.
 
+## Title row
+
+Windows keeps 32 DIP above the page for its "Emoji and more" title. A theme
+collapses Windows' contents there and shows its own title, so the space above
+the tabs is not an empty band:
+
+| Theme | Left | Right |
+| --- | --- | --- |
+| Command | Clipboard, semibold | Win and V as key caps |
+| Compact | Clipboard, small | Win+V, small and muted |
+| Terminal | `C:\> clipboard` in the frame | Win+V |
+
+On Windows' other tabs Command and Compact show "Emoji and more" and the
+shortcut becomes Win+., which opens them. Below 240 DIP of width the shortcut
+is left out. The title starts and ends where Windows' tabs, the header and the
+rows' content do (`inset` in the preset). Its text does not follow the panel
+scale, because the row's height doesn't.
+
+The page sends the style, colors, inset and texts; the mod accepts only a
+short line of plain characters. Its elements have no event handlers and are
+hidden from screen readers, which already get the panel's own name. Windows'
+own contents come back as they were on a theme change and on unload. High
+contrast has no title: the row stays as Windows draws it.
+
 ## What stays the same
 
 - **Windows default** (`clipboardTheme: native`, the default) leaves the panel
@@ -176,8 +199,8 @@ scroll keeps the position the user scrolled to.
   settings, including the hidden tab row, work as in 1.6.0. Windows' Emoji,
   GIF, Kaomoji and Symbols tabs stay, in the theme's colors.
 - While a theme is active the native "Emoji and more" title row keeps its
-  32 DIP but hides its contents (Terminal draws its own) and takes the theme's background color, which the
-  page sends; Escape closes the panel. Windows sizes the WebView to the panel
+  32 DIP, takes the theme's background color and shows the theme's
+  [title](#title-row) instead of its contents; Escape closes the panel. Windows sizes the WebView to the panel
   minus that row whether it shows or not, so taking the row out left an
   unthemed strip above and below the page. Windows default, disabling or
   unloading the mod restore it. Win+. still opens Emoji.
@@ -213,9 +236,9 @@ and how the page measured it. The log has sizes only.
 
 A theme has no settings of its own: the panel showed them in a page of
 controls during development, and the owner chose one good look per theme
-instead. Command and Compact follow Windows' light and dark mode, also when it changes
-between two opens of the panel; Terminal is always green on black. High
-contrast uses Windows' colors, and Command fades in only while Windows'
+instead. Command and Compact follow Windows' light and dark mode, also when it
+changes between two opens of the panel; Terminal is always green on black.
+High contrast uses Windows' colors, and Command fades in only while Windows'
 animations are on. Choices a development build stored are left in Windhawk's
 storage and never read.
 
@@ -231,7 +254,8 @@ Before each release, check in the live panel:
    quick-paste, at 100% and a larger display scale.
 2. Maximum and minimum visible items with each theme, with and without the
    hidden tab row.
-3. Terminal: the frame meets without a gap or step between the title row and
+3. Command and Compact: the title lines up with the tabs and the rows, without
+   a seam under it, and changes on Emoji. Terminal: the frame meets without a gap or step between the title row and
    the page, at each display scale in use, also on Emoji and in high contrast.
 4. Switching back to Windows default restores the native panel and its title
    row without restarting, and Win+. still opens Emoji.

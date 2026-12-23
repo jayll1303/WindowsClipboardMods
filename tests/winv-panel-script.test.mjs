@@ -506,6 +506,7 @@ function createMockEnv(itemsSpec) {
   };
   win.window = win;
 
+  win.getComputedStyle = () => ({ getPropertyValue: () => '' });
   const context = vm.createContext(win);
 
   function runScript(configJs) {

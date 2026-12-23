@@ -20,9 +20,9 @@
 The Win+V clipboard panel and the Win+. emoji panel are the same panel, with
 tabs for Most recently used, Emoji, GIF, Kaomoji, Symbols and Clipboard. This
 mod makes the panel bigger or smaller, can center it, hides the tabs you turn
-off, scales clipboard items, labels pinned previews, offers three themes,
-Command, Compact and Terminal, and adds keyboard-first clipboard filtering, Alt+1-9 quick-paste, and a
-pinned-only view.
+off, scales clipboard items, labels pinned previews, offers three themes
+(Command, Compact and Terminal), and adds keyboard-first clipboard filtering,
+Alt+1-9 quick-paste, and a pinned-only view.
 
 ![The Win+V clipboard panel with only the Clipboard tab left](https://raw.githubusercontent.com/jayll1303/WindowsClipboardMods/main/images/winv-panel-tweaks-taller-clipboard-only.png)
 
@@ -53,10 +53,10 @@ when Windows is in light mode.
 A theme changes how the panel looks, not what it can do. Windows' tabs
 (Emoji, GIF, Symbols and the rest) stay, in the theme's colors, and the tabs
 you hide stay hidden, including the hidden tab row. The "Emoji and more" title
-row takes the theme's color: Command leaves it empty, and Terminal writes a
-short prompt there. Escape closes the panel. Panel width, position, clip size,
-pinned labels, the pinned view and its shortcut, search and quick-paste work
-the same. "Maximum visible items" and "Minimum visible items" fit and reserve
+row takes the theme's color and shows its own title with the shortcut: "Clipboard" and
+Win+V, or "Emoji and more" and Win+. on the other tabs; Terminal writes a
+prompt there. Escape closes the panel. Panel width, position, clip size, pinned
+labels, the pinned view and its shortcut, search and quick-paste work the same. "Maximum visible items" and "Minimum visible items" fit and reserve
 the theme's one-line rows. The text line limits apply only to Windows' cards,
 because a theme's row always shows one line.
 
@@ -83,9 +83,9 @@ hides the Alt labels (Alt+1 to Alt+9 still paste), then tightens the padding
 and shrinks the type marks and thumbnails, then hides them. At the default
 width and clip size the rows look as described above.
 
-Each theme has one fixed look. Command and Compact follow Windows' light or dark mode,
-high contrast uses Windows' own colors, and nothing moves or fades when
-animations are turned off in Windows.
+Each theme has one fixed look. Command and Compact follow Windows' light or
+dark mode, high contrast uses Windows' own colors, and nothing moves or fades
+when animations are turned off in Windows.
 
 These pictures are test renders in EdgeHTML with Windows' clipboard styles and
 sample clips, not screenshots of the live panel.
@@ -252,7 +252,8 @@ quick-paste badges and the theme's styles. Tweaks therefore show up the next
 time the panel opens after the mod is enabled. While a theme is active the
 panel's native "Emoji and more" title row keeps its place and height, hides
 its own contents and takes the theme's background color, which the page sends.
-For Terminal the mod also draws the top of the frame and the prompt there.
+The mod draws the theme's own title there, and for Terminal the top of the
+frame.
 Windows default and disabling the mod bring back its contents.
 
 The pinned view shortcut is registered as a global hotkey from a small
@@ -396,6 +397,7 @@ Source and research notes: https://github.com/jayll1303/WindowsClipboardMods
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Data.Json.h>
 #include <winrt/Windows.UI.h>
+#include <winrt/Windows.UI.Text.h>
 #include <winrt/Windows.UI.ViewManagement.h>
 #include <winrt/Windows.UI.Xaml.Automation.h>
 #include <winrt/Windows.UI.Xaml.Automation.Peers.h>
@@ -2219,29 +2221,35 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       // popups in. codes replaces the icons with a three-letter code per kind of
       // clip. frame draws a square double line around the whole panel, title row
       // included, and is the space it takes, in pixels at any panel scale,
-      // because the title row does not scale. title and note are the texts of
-      // that row. A theme that is not listed keeps the native panel.
+      // because the title row does not scale. title is what that row shows: its
+      // style, its text over the clipboard and over Windows' other tabs, and a
+      // cursor while search has none. inset is how far its texts, Windows' tabs
+      // and the header's texts stand from the list's sides. A theme that is not
+      // listed keeps the native panel.
       var presets = {
         command: {
           light: {bg:'#f4f5fb',card:'#ffffff',ink:'#1b1e2b',muted:'#5d6380',line:'#dfe2ee',sel:'#e5e8f8',accent:'#4f5bd5',onAccent:'#ffffff'},
           dark: {bg:'#151926',card:'#1d2233',ink:'#eceef8',muted:'#9aa1bd',line:'#262b3b',sel:'#2a3047',accent:'#a5b4fc',onAccent:'#111111'},
-          row: 48, font: 14, mark: 24, gap: 10, margin: 16, end: 58, act: 54, radius: 6, menuRow: 34, leastRows: 1, thumbs: true, fade: true,
+          row: 48, font: 14, mark: 24, gap: 10, margin: 16, inset: 26, end: 58, act: 54, radius: 6, menuRow: 34, leastRows: 1, thumbs: true, fade: true,
+          title: { style:'caps', text:'Clipboard', other:'Emoji and more' },
           hints: '<span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span><span><kbd>Enter</kbd> Paste</span><span><kbd>Esc</kbd> Close</span>'
         },
         compact: {
           light: {bg:'#e6effc',card:'#f1f6fe',ink:'#0c0f14',muted:'#4f5969',line:'#cad4e5',sel:'#c4dcfb',accent:'#0060e8',onAccent:'#ffffff'},
           dark: {bg:'#1c212b',card:'#262c38',ink:'#f1f4f9',muted:'#a8b2c2',line:'#323a48',sel:'#28446c',accent:'#6cabff',onAccent:'#111111'},
-          row: 26, font: 13, mark: 24, gap: 12, margin: 8, end: 46, act: 42, radius: 6, menuRow: 28, leastRows: 2,
+          row: 26, font: 13, mark: 24, gap: 12, margin: 8, inset: 22, end: 52, act: 48, radius: 6, menuRow: 28, leastRows: 2,
           kinds: { cmd:'>_', hex:0xEF3C, note:0xE90A, txt:0xF000, file:0xF000 },
-          placeholder: 'Search clipboard'
+          placeholder: 'Search clipboard',
+          title: { style:'plain', text:'Clipboard', other:'Emoji and more' }
         },
         // One phosphor green on near-black, also in Windows' light mode.
         terminal: {
           dark: {bg:'#010f0b',card:'#010f0b',ink:'#58f985',muted:'#37b863',line:'#58f985',sel:'#58f985',accent:'#58f985',onAccent:'#010f0b'},
-          row: 38, font: 14, mark: 26, gap: 16, margin: 3, end: 58, act: 54, radius: 0, menuRow: 34, leastRows: 1, frame: 9,
+          row: 38, font: 14, mark: 26, gap: 16, margin: 3, inset: 13, end: 58, act: 54, radius: 0, menuRow: 34, leastRows: 1, frame: 9,
           codes: { img:'IMG', url:'URL', pin:'PIN', cmd:'CMD', hex:'HEX', mail:'TXT', file:'FIL', note:'TXT', txt:'TXT' },
           hints: '<span>Enter Paste</span><span>Esc Close</span>',
-          placeholder: 'Search clipboard\u2588', title: 'C:\\> clipboard', note: 'Win+V'
+          placeholder: 'Search clipboard\u2588',
+          title: { style:'frame', text:'C:\\> clipboard', other:'C:\\>', cursor:true }
         }
       };
       var preset = presets[name];
@@ -2770,8 +2778,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             ';--system-accent-color:' + c.accent + ';--text-on-accent-color:' + c.onAccent + '}',
           'body.winv-theme .expanded-view-top-container{background:transparent!important}',
           // Windows' tabs sit in 12 units of padding with 14 under them; the
-          // theme keeps them closer to its header, which starts under them.
-          on + ' .expanded-view-top-container{padding-bottom:' + u(4) + '!important}',
+          // theme keeps them as close to its header as to the title row.
+          on + ' .expanded-view-top-container{padding-bottom:0!important}',
           on + ' .expanded-view-navigation .navigation-menu-item{padding-top:' + u(8) + '!important;padding-bottom:' + u(8) + '!important}',
           on + ' .expanded-view-navigation .navigation-menu-item-selected-highlight{top:' + u(5) + '!important}',
           '.winv-theme-header{flex-shrink:0!important;display:grid!important;grid-template-columns:auto auto minmax(0,1fr) auto;align-items:center;justify-content:stretch!important;color:' + c.ink + ';padding:' + u(2) + ' 0 0;margin:0!important;box-sizing:border-box;max-width:100%}',
@@ -2795,11 +2803,11 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             ';width:' + u(30) + ';height:' + u(30) + ';margin:0 ' + u(4) + ' ' + u(13) + ' ' + u(4) + '}',
           '.winv-theme-header:not(.winv-theme-search)>*{grid-row:1!important}',
           // Windows leaves room above and below its header; the tabs sit close to the rows.
-          '.winv-theme-header-host{flex-shrink:0!important;position:-webkit-sticky;position:sticky;top:0;z-index:30;background:' + c.bg + ';margin:0 ' + u(16) + ' ' + u(4) + '!important;padding-top:' + u(10) + '}',
+          '.winv-theme-header-host{flex-shrink:0!important;position:-webkit-sticky;position:sticky;top:0;z-index:30;background:' + c.bg + ';margin:0 ' + u(16) + ' ' + u(4) + '!important;padding-top:' + u(14) + '}',
           '.winv-theme-header:not(.winv-theme-search) .winv-theme-more{margin:0 0 0 ' + u(4) + '}',
           // Without search, All and Pinned are a tab bar on a rule, with the
           // menu button at its end.
-          '.winv-theme-header-host.winv-theme-header-plain{padding-top:' + u(2) + ';border-bottom:1px solid ' + c.line + ';margin-bottom:' + u(6) + '!important}',
+          '.winv-theme-header-host.winv-theme-header-plain{padding-top:0;border-bottom:1px solid ' + c.line + ';margin-bottom:' + u(6) + '!important}',
           '.winv-theme-more:hover{background:' + c.sel + '}',
           // All and Pinned tabs with an accent underline.
           '.winv-theme-header>.winv-pinned-action{grid-row:2;grid-column:2;margin:0!important}',
@@ -2944,17 +2952,20 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             lit + '{border-radius:' + r + '!important}',
             rowSel(':focus:before') + ',' + rowSel(':hover:before') + '{content:""!important;display:block!important;position:absolute!important;left:0!important;top:' + u(8) + '!important;bottom:' + u(8) +
               '!important;right:auto!important;width:' + u(3) + '!important;height:auto!important;margin:0!important;border:0!important;border-radius:' + u(2) + '!important;background:' + c.accent + '!important;opacity:1!important;z-index:23}',
-            chip + '{border:1px solid ' + c.muted + '!important;padding:0 ' + u(6) + '!important;color:' + c.ink + '!important}'
+            chip + '{border:1px solid ' + c.muted + '!important;padding:0 ' + u(6) + '!important;color:' + c.ink + '!important}',
+            '.winv-theme-header:not(.winv-theme-search) .winv-theme-more{margin-right:' + u(3) + '}'
           ],
           compact: [
-            '.winv-theme-header-host{padding-top:' + u(4) + ';border-bottom:1px solid ' + c.line + ';margin-bottom:0!important}',
+            // Title, Windows' tabs, header and rows start and end together.
+            'body.winv-theme .expanded-view-navigation{padding-left:' + u(8) + '!important}',
+            '.winv-theme-header-host{padding-top:' + u(8) + ';border-bottom:1px solid ' + c.line + ';margin-bottom:0!important}',
             '.winv-theme-header-host.winv-theme-header-plain{padding-top:0;margin-bottom:0!important}',
             '.winv-theme-header .winv-search-wrap{height:' + u(30) + ';margin-bottom:' + u(4) + ';border-color:' + translucent(c.muted, .45) + '!important}',
             '.winv-theme-header .winv-search-wrap:after{display:none}',
             '.winv-theme-header .winv-search-input{font-size:' + u(preset.font) + '}',
             '.winv-theme-more{height:' + u(26) + ';margin-bottom:' + u(4) + '}',
-            tab + ',' + pinTab + '{padding:' + u(3) + ' ' + u(7) + ' ' + u(5) + '!important;margin:0;font-size:' + u(preset.font) + '!important}',
-            tab + '{margin:0 ' + u(14) + ' 0 ' + u(6) + '}',
+            tab + ',' + pinTab + '{padding:' + u(3) + ' ' + u(6) + ' ' + u(5) + '!important;margin:0;font-size:' + u(preset.font) + '!important}',
+            tab + '{margin-right:' + u(14) + '}',
             tab + '.winv-tab-on:after,' + pinTab + '.winv-pinned-on:after{left:0;right:0;height:' + u(2) + '}',
             pinTab + ':before{display:none}',
             rowSel() + '{box-shadow:inset 0 -1px 0 ' + c.line + '!important;border-radius:0!important}',
@@ -2964,8 +2975,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             // Tight rows keep the bar clear of the text.
             fitAt(2, ':focus:before') + ',' + fitAt(2, ':hover:before') + '{width:' + u(2) + '!important}',
             rowSel(':hover[data-winv-index]:after') + ',' + rowSel(':focus[data-winv-index]:after') + '{color:' + c.muted + '!important}',
-            chip + '{right:' + u(8) + '!important}',
-            'body[dir=rtl] ' + chip + '{left:' + u(8) + '!important}',
+            chip + '{right:' + u(14) + '!important}',
+            'body[dir=rtl] ' + chip + '{left:' + u(14) + '!important}',
             normal + mark + '{color:' + c.accent + '}',
             // A command's icon is a small terminal; an eyedropper takes its color.
             normal + '[data-winv-row="cmd"] .clipboard-history-items-list-item-text{font-family:inherit}',
@@ -3069,12 +3080,19 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         paintTitle();
       }
 
-      // Sends the title row's color and, for a framed theme, the frame's color
-      // and the row's texts: the first names the clipboard only while it shows, and
-      // a narrow panel has no room for the second.
+      // Sends the title row's colors and texts. They name the clipboard only
+      // while it shows; Windows' other tabs open with Win+. instead. A narrow
+      // panel has no room for the shortcut.
       function paintTitle() {
         if (!surface) return;
-        var title = preset.frame ? [surface.line, !active && otherViewShown() ? preset.title.split(' ')[0] : preset.title + (config.clipboardSearch ? '' : '\u2588'), window.innerWidth < 240 ? '' : preset.note].join('|') : '';
+        var look = preset.title, other = !active && (!!(S.otherTab && S.otherTab()) || otherViewShown()), css = getComputedStyle(document.body);
+        var scale = ['--expanded-view-scale-ratio', '--debug-text-scale-factor'].reduce(function (k, name) {
+          return k * (parseFloat(css.getPropertyValue(name)) || 1);
+        }, 1);
+        var title = [look.style, look.style === 'frame' ? surface.line : surface.ink, look.style === 'plain' ? surface.muted : surface.line,
+          Math.round((preset.frame || 0) + preset.inset * scale),
+          other ? look.other : look.text + (look.cursor && !config.clipboardSearch ? '\u2588' : ''),
+          window.innerWidth < 240 ? '' : other ? 'Win+.' : 'Win+V'].join('|');
         if (surface.bg + title === painted) return;
         painted = surface.bg + title;
         notifyPreviewStore('paint', title, surface.bg);
@@ -3514,11 +3532,15 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       row = row.parentNode;
     }
     if (row === document.body) row = null;
-    function updateTabRow() {
-      if (!row) return;
-      var hide = !!config.hideTabRow && !(ko.unwrap(nav.navigationMenuItems) || []).some(function (item) {
+    function otherTab() {
+      return (ko.unwrap(nav.navigationMenuItems) || []).some(function (item) {
         return baseId(ko.unwrap(item.id)) !== 'clipboard' && !!ko.unwrap(item.isSelected);
       });
+    }
+    S.otherTab = otherTab;
+    function updateTabRow() {
+      if (!row) return;
+      var hide = !!config.hideTabRow && !otherTab();
       if (hide === row.hasAttribute('data-winv-hidden-row')) return;
       if (hide) {
         row.setAttribute('data-winv-hidden-row', '');
@@ -3547,6 +3569,10 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         if (config.hideTabRow && ko.isObservable(item.isSelected)) {
           itemSubs.push(item.isSelected.subscribe(updateTabRow));
         }
+        // A theme's title names the view.
+        if (config.theme && ko.isObservable(item.isSelected)) {
+          itemSubs.push(item.isSelected.subscribe(function () { if (S.pinnedPass) S.pinnedPass(); }));
+        }
       });
       updateTabRow();
     }
@@ -3554,6 +3580,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     S.subs.push({ dispose: function () {
       itemSubs.forEach(function (s) { s.dispose(); });
       itemSubs = [];
+      S.otherTab = null;
       if (row && row.hasAttribute('data-winv-hidden-row')) {
         row.removeAttribute('data-winv-hidden-row');
         row.hidden = false;
@@ -3720,18 +3747,22 @@ std::wstring PreviewJson(wj::JsonObject const& object) {
     return result;
 }
 
-// What a framed theme draws in the title row: the top of its frame and a text
-// at each end, in one color. Without a color the row stays blank.
+// What a theme draws in the title row: a text at the left and a shortcut at the
+// right, inset from the panel's sides. "frame" also draws the top of the
+// theme's double frame, "caps" shows the shortcut as key caps and "plain" is
+// small text. second is the caps' border or the plain shortcut's color.
 struct TitleLook {
-    std::optional<winrt::Windows::UI::Color> ink;
+    std::wstring style;
+    winrt::Windows::UI::Color ink{};
+    winrt::Windows::UI::Color second{};
+    int inset = 0;
     std::wstring text;
     std::wstring note;
-    bool operator==(TitleLook const&) const = default;
 };
 
 // What the page reports about the panel: its fitted height with how it was
-// measured (names and numbers only), or the theme's background color and what a
-// framed theme shows in the title row.
+// measured (names and numbers only), or the theme's background color and what it
+// shows in the title row.
 struct PanelReport {
     int height = -1;
     std::wstring parts;
@@ -3760,23 +3791,26 @@ std::optional<winrt::Windows::UI::Color> ParseThemeColor(std::wstring const& tex
                                      static_cast<uint8_t>(b)};
 }
 
-// "#rrggbb|text|note", with short texts of printable ASCII or a block cursor.
-// An empty string is a theme without a frame; nullopt is anything else.
+// "style|#rrggbb|#rrggbb|inset|text|note", with short texts of printable ASCII or
+// a block cursor.
 std::optional<TitleLook> ParseTitleLook(std::wstring_view value) {
-    if (value.empty()) return TitleLook{};
-    auto first = value.find(L'|');
-    auto second = first == value.npos ? first : value.find(L'|', first + 1);
-    if (value.size() > 64 || second == value.npos || value[0] != L'#') return std::nullopt;
-    TitleLook look{ParseThemeColor(std::wstring(value.substr(0, first))),
-                   std::wstring(value.substr(first + 1, second - first - 1)),
-                   std::wstring(value.substr(second + 1))};
-    auto valid = [](std::wstring_view text) {
-        return std::all_of(text.begin(), text.end(), [](wchar_t c) {
-            return (c >= 0x20 && c < 0x7F && c != L'|') || c == 0x2588;
-        });
-    };
-    if (!look.ink || !valid(look.text) || !valid(look.note)) return std::nullopt;
-    return look;
+    if (value.size() > 96) return std::nullopt;
+    std::vector<std::wstring> fields(1);
+    for (wchar_t c : value) {
+        if (c == L'|') fields.emplace_back();
+        else if ((c >= 0x20 && c < 0x7F) || c == 0x2588) fields.back() += c;
+        else return std::nullopt;
+    }
+    if (fields.size() != 6 || (fields[0] != L"frame" && fields[0] != L"caps" && fields[0] != L"plain")) {
+        return std::nullopt;
+    }
+    auto ink = ParseThemeColor(fields[1]), second = ParseThemeColor(fields[2]);
+    auto const& inset = fields[3];
+    if (!ink || !second || inset.empty() || inset.size() > 3 ||
+        inset.find_first_not_of(L"0123456789") != inset.npos) {
+        return std::nullopt;
+    }
+    return TitleLook{fields[0], *ink, *second, std::stoi(inset), fields[4], fields[5]};
 }
 
 // How the page measured a fitted height: the names below, each followed by a
@@ -3972,12 +4006,11 @@ wuxc::WebView FindWebView(wux::DependencyObject const& element) {
 // while one is active. InputApp sizes the WebView to the panel's
 // height minus that row whether the row is shown or not, so the row keeps its
 // place: its contents are collapsed and it takes the theme's background
-// color, which the page sends. A framed theme also gets the top of its frame
-// and two short texts there, in an element of the mod's own that is removed
-// again; Windows' elements are only collapsed. The row is found by the names InputApp gives
-// the title text and close button, looking at the WebView's ancestors and
-// their other children, so an unknown layout leaves the panel alone. Escape
-// still closes the panel.
+// color, which the page sends. The theme's title is drawn there in an element
+// of the mod's own that is removed again; Windows' elements are only
+// collapsed. The row is found by the names InputApp gives the title text and
+// close button, looking at the WebView's ancestors and their other children, so
+// an unknown layout leaves the panel alone. Escape still closes the panel.
 // The elements are kept, not only weakly referenced: XAML recreates the
 // objects of elements nobody holds, and a weak reference to one that is still
 // in the tree then finds nothing to restore.
@@ -3992,7 +4025,7 @@ std::vector<HiddenTitlePart> g_hiddenTitle;
 winrt::weak_ref<wux::FrameworkElement> g_titleGrid;
 // The theme's background color, once the page has sent it.
 std::optional<winrt::Windows::UI::Color> g_titleColor;
-// What a framed theme shows in the title row, and the mod's element there.
+// What the theme shows in the title row, and the mod's element there.
 TitleLook g_titleLook;
 wuxc::Grid g_titleFrame{nullptr};
 
@@ -4041,38 +4074,77 @@ void RemoveTitleFrame() {
     }
 }
 
-// The top of a framed theme's frame, over the whole title row. The page draws
-// the sides and the bottom at the same distances from the panel's edge, with
+wuxc::TextBlock TitleText(std::wstring const& text, wchar_t const* font, double size,
+                          winrt::Windows::UI::Color color) {
+    wuxc::TextBlock block;
+    block.Text(text);
+    block.FontFamily(wuxm::FontFamily(font));
+    block.FontSize(size);
+    block.IsTextScaleFactorEnabled(false);
+    block.Foreground(wuxm::SolidColorBrush(color));
+    block.VerticalAlignment(wux::VerticalAlignment::Center);
+    // Decoration only: screen readers already get the panel's own name.
+    wux::Automation::AutomationProperties::SetAccessibilityView(
+        block, wux::Automation::Peers::AccessibilityView::Raw);
+    return block;
+}
+
+// The theme's title, over the whole title row. The page draws the sides and
+// the bottom of a frame at the same distances from the panel's edge, with
 // lines as many whole screen pixels wide.
 wuxc::Grid MakeTitleFrame(TitleLook const& look, double scale) {
     wuxc::Grid frame;
     frame.Name(L"WinvPanelTweaksTitle");
     frame.IsHitTestVisible(false);
-    wuxm::SolidColorBrush ink(*look.ink);
-    double line = std::max(1.0, std::floor(scale)) / scale;
-    for (double inset : {4.0, 8.0}) {
-        wuxc::Border border;
-        border.Margin({inset, inset, inset, 0});
-        border.BorderThickness({line, line, line, 0});
-        border.BorderBrush(ink);
-        frame.Children().Append(border);
+    bool framed = look.style == L"frame", caps = look.style == L"caps";
+    if (framed) {
+        double line = std::max(1.0, std::floor(scale)) / scale;
+        for (double inset : {4.0, 8.0}) {
+            wuxc::Border border;
+            border.Margin({inset, inset, inset, 0});
+            border.BorderThickness({line, line, line, 0});
+            border.BorderBrush(wuxm::SolidColorBrush(look.ink));
+            frame.Children().Append(border);
+        }
     }
-    for (auto text : {&look.text, &look.note}) {
-        wuxc::TextBlock block;
-        block.Text(*text);
-        block.FontFamily(wuxm::FontFamily(L"Consolas"));
-        block.FontSize(14);
-        block.IsTextScaleFactorEnabled(false);
-        block.Foreground(ink);
-        block.HorizontalAlignment(text == &look.text ? wux::HorizontalAlignment::Left
-                                                     : wux::HorizontalAlignment::Right);
-        block.VerticalAlignment(wux::VerticalAlignment::Center);
-        // Lined up with the rows' type codes and shortcuts below.
-        block.Margin({22, 10, 22, 0});
-        // Decoration only: screen readers already get the panel's own name.
-        wux::Automation::AutomationProperties::SetAccessibilityView(
-            block, wux::Automation::Peers::AccessibilityView::Raw);
-        frame.Children().Append(block);
+    auto font = framed ? L"Consolas" : L"Segoe UI Variable Text, Segoe UI";
+    double size = look.style == L"plain" ? 12 : 14;
+    // Lined up with Windows' tabs, the header and the shortcuts in the rows.
+    wux::Thickness margin{double(look.inset), framed ? 10.0 : 8.0, double(look.inset), 0};
+    auto text = TitleText(look.text, font, size, look.ink);
+    if (caps) text.FontWeight({600});
+    text.HorizontalAlignment(wux::HorizontalAlignment::Left);
+    text.Margin(margin);
+    frame.Children().Append(text);
+    if (look.note.empty()) return frame;
+    if (caps) {
+        wuxc::StackPanel keys;
+        keys.Orientation(wuxc::Orientation::Horizontal);
+        keys.Spacing(4);
+        keys.HorizontalAlignment(wux::HorizontalAlignment::Right);
+        keys.VerticalAlignment(wux::VerticalAlignment::Center);
+        keys.Margin(margin);
+        for (size_t start = 0; start <= look.note.size();) {
+            auto end = std::min(look.note.find(L'+', start), look.note.size());
+            auto key = TitleText(look.note.substr(start, end - start), font, 12, look.ink);
+            key.HorizontalAlignment(wux::HorizontalAlignment::Center);
+            wuxc::Border cap;
+            cap.MinWidth(20);
+            cap.Height(20);
+            cap.Padding({5, 0, 5, 1});
+            cap.BorderThickness({1, 1, 1, 1});
+            cap.BorderBrush(wuxm::SolidColorBrush(look.second));
+            cap.CornerRadius({4, 4, 4, 4});
+            cap.Child(key);
+            keys.Children().Append(cap);
+            start = end + 1;
+        }
+        frame.Children().Append(keys);
+    } else {
+        auto note = TitleText(look.note, font, size, framed ? look.ink : look.second);
+        note.HorizontalAlignment(wux::HorizontalAlignment::Right);
+        note.Margin(margin);
+        frame.Children().Append(note);
     }
     // No event handlers: nothing of the mod's code may stay behind on unload.
     return frame;
@@ -4086,7 +4158,7 @@ void PaintPanelTitle() {
         }
     }
     RemoveTitleFrame();
-    if (!g_titleLook.ink) return;
+    if (g_titleLook.style.empty()) return;
     for (auto& part : g_hiddenTitle) {
         auto element = part.element;
         auto panel = element.try_as<wuxc::Panel>();

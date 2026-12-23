@@ -701,12 +701,18 @@ void MessageTests() {
                                        Case{L"rgba(1,2,3,1) x", false, {}},
                                        Case{L"var(--system-accent-color)", false, {}}}) {
             auto request = Request(L"paint");
-            WithLabel(request, L"", text);
+            WithLabel(request, L"plain|#f1f4f9|#a8b2c2|22|Clipboard|Win+V", text);
             PanelReport report;
             HandlePreviewStoreMessage(Message(request), &report);
             Check(report.color.has_value() == ok && (!ok || *report.color == color),
                   "A theme color was parsed wrongly");
+            Check((report.title.text == L"Clipboard" && report.title.inset == 22) == ok, "The title did not come with its color");
         }
+        auto request = Request(L"paint");
+        WithLabel(request, L"plain|#f1f4f9|no color|22|Clipboard|Win+V", L"#151926");
+        PanelReport report;
+        HandlePreviewStoreMessage(Message(request), &report);
+        Check(!report.color, "An invalid title was taken");
     });
 }
 }  // namespace preview_test

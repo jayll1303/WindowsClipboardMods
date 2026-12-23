@@ -64,6 +64,7 @@ still shows the row on Emoji.
 * New "Clipboard theme" setting with a Command theme: a search bar with a "..." menu, All and Pinned tabs, one line per clip with a type icon or color swatch, outlined Alt 1-9 chips and key hints. Windows default keeps the native panel.
 * New Compact theme: one-line rows about half as high as Command's, with small colored type icons and Alt 1-9 labels. Command and Compact follow Windows' light or dark mode.
 * New Terminal theme: green on black in a monospace font, one double frame around the whole panel, a prompt in the title row, three-letter type codes and an inverted selected row.
+* Themes show their own title in the panel's title row: "Clipboard" and Win+V, or "Emoji and more" and Win+. on the other tabs. Terminal shows a prompt.
 * On a narrow panel or at a large clip size, theme rows keep room for the text: the Alt labels are hidden first (Alt+1-9 still paste), then the padding, type icons and thumbnails shrink, then the icons and thumbnails are hidden.
 * With a theme, a clip's "..." or a right-click opens its menu as a popup without moving the clips; popups stay inside the panel at any width and clip size. Clear all moves into the header menu.
 * Panel width and position, item fitting, clip size, hidden tabs and the hidden tab row, pinned labels, search and quick-paste work with the themes. Theme rows always show one line, so the text line limits apply only to Windows' cards.
@@ -339,3 +340,14 @@ rows, so Compact is back with its colors, icons and spacing as preset data.
   small thumbnail, because a size alone doesn't tell screenshots apart.
 - The long popup and label editor sweeps run in full for Command and over half
   of the combinations for Compact (`WINV_TEST_FULL` runs all of them).
+
+## Titles for Command and Compact (2026-12-23)
+
+The empty title row was what made both themes look unfinished; Terminal, which
+drew a prompt there, did not have the problem. All three now send a style, two
+colors, an inset and two texts, and one function in the mod draws them.
+
+- The title starts and ends where Windows' tabs, the header and the rows'
+  content do. For Compact that moved the tabs and the Alt labels 6 units.
+- Over Windows' other tabs the title says "Emoji and more" and Win+., because
+  "Clipboard" would be wrong there.
