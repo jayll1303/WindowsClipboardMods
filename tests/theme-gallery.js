@@ -19,8 +19,10 @@
     var request = JSON.parse(payload);
     messages.push(request);
     var s = window.__winvPanelTweaks;
-    if (s && s.previewStoreResult) s.previewStoreResult({ request: request.request, session: request.session, ok: true, labels: {} });
+    if (s && s.previewStoreResult) s.previewStoreResult({ request: request.request, session: request.session, ok: true, labels: galleryLabels });
   };
+  // The store answers with the labels the page started with.
+  var galleryLabels = gallery.owner ? {} : { 'g-label': 'Work email' };
   function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
   function lastMessage(op) {
     for (var i = messages.length - 1; i >= 0; i--) if (messages[i].op === op) return messages[i];
@@ -70,7 +72,7 @@
     // What Windows reports and publishes as CSS variables for a WebView of
     // this height (refreshCssVariables, with no collapsed view).
     function reportSize(height) {
-      var info = { totalViewWidth: 360, totalViewHeight: height, collapsedViewHeight: 0 };
+      var info = { totalViewWidth: gallery.panelWidth, totalViewHeight: height, collapsedViewHeight: 0 };
       provider.onContainerViewSizeInfoUpdated(info);
       var r = provider.scalingInfo(), a = provider.referenceDimensions();
       document.getElementById('viewmodel-css-variables').textContent = ':root{--debug-text-scale-factor:1;--text-scale-factor:1;' +
@@ -138,7 +140,7 @@
     })[0].config, {
       itemScale: gallery.itemScale || 100, theme: gallery.theme, themeOptions: gallery.options || (gallery.mode ? '0.' + (gallery.mode === 'light' ? 2 : 3) : ''), clipboardSearch: true, quickPaste: true,
       pinnedView: true, pinnedButton: true, effects: true, animations: false, lightTheme: !!gallery.light,
-      labels: { 'g-label': 'Work email' }, labelToken: 'gallery-token'
+      labels: galleryLabels, labelToken: 'gallery-token'
     });
     window.eval(scalingAssets.script.replace('%CONFIG%', JSON.stringify(settings)));
     // Text whose contrast with the color behind it is under WCAG AA.
@@ -242,7 +244,7 @@
 
     // Gives the WebView a height through the host and waits for it.
     function resize(height) {
-      window.__winvHostResize = '360,' + height;
+      window.__winvHostResize = gallery.panelWidth + ',' + height;
       var start = Date.now();
       return new Promise(function (resolve) {
         (function poll() {
