@@ -380,6 +380,8 @@ window.runPreviewTests = function () {
     sequence = sequence.then(function () {
       var fixture = render(memoryStorage()), started = Date.now();
       look = LOOKS.Command;
+      // Each case starts at Windows' normal scale, whichever case ran before it.
+      cssVariables('--expanded-view-scale-ratio:1;--debug-text-scale-factor:1');
       return Promise.resolve().then(function () { return callback(fixture); }).then(function () {
         tests.push({ name: name, passed: true, ms: Date.now() - started }); return cleanup(fixture);
       }, function (error) {
@@ -2244,6 +2246,124 @@ window.runPreviewTests = function () {
       covered.row.focus();
       assert(covered.row.getBoundingClientRect().top >= host.getBoundingClientRect().bottom - 1, 'Up left the focused row under the header');
       scroller.scrollTop = 0;
+    });
+  });
+
+  // Rows may start further out than the header (Compact). Whatever scrolls
+  // behind the header or the key hints must stay hidden from edge to edge.
+  eachTheme('Command header and key hints cover the rows behind them at any scroll position', function (f) {
+    var entries = [], failures = [], checked = 0, selected = 0;
+    for (var i = 0; i < 40; i++) entries.push(f.add('behind-' + i, 'Clip ' + i, i % 9 === 4));
+    var scroller = panelScroller(f, 360, 420), chain = Promise.resolve();
+    function checkCovers(where) {
+      var host = document.querySelector('.winv-theme-header-host'), footer = document.querySelector('.winv-theme-footer');
+      [host, footer].forEach(function (cover) {
+        var c = cover.getBoundingClientRect(), top = Math.max(c.top, 0), bottom = Math.min(c.bottom, scroller.getBoundingClientRect().bottom, window.innerHeight);
+        entries.forEach(function (e) {
+          var r = e.row.getBoundingClientRect(), from = Math.max(r.top, top) + .5, to = Math.min(r.bottom, bottom) - .5;
+          if (to <= from) return;
+          if (e.row === document.activeElement) selected++;
+          [r.left + 1, r.left + 5, r.left + r.width / 2, r.right - 5, r.right - 1].forEach(function (x) {
+            [from, (from + to) / 2, to].forEach(function (y) {
+              checked++;
+              var hit = document.elementFromPoint(x, y);
+              if (hit && e.row.contains(hit)) failures.push(where + ': ' + (cover === host ? 'header' : 'key hints') + ' leaves the row open at ' + Math.round(x - r.left) + ' of ' + Math.round(r.width));
+            });
+          });
+        });
+      });
+    }
+    [true, false].forEach(function (search) {
+      [false, true].forEach(function (light) {
+        chain = chain.then(function () {
+          script(themed({clipboardSearch:search, lightTheme:light, maxItems:0}));
+          return settle();
+        }).then(function () {
+          [[280, 1], [360, 1], [360, 1.25], [360, 1.5], [540, 1.8], [540, 2]].forEach(function (size) {
+            scroller.style.width = f.host.style.width = size[0] + 'px';
+            cssVariables('--expanded-view-scale-ratio:' + size[1] + ';--debug-text-scale-factor:1;--total-width-pixels:' + size[0] + 'px');
+            window.__winvPanelTweaks.runPassSync();
+            var where = [search ? 'search' : 'no search', light ? 'light' : 'dark', size.join('*')].join(' '), step = entries[1].row.getBoundingClientRect().height;
+            assert(scroller.scrollWidth <= scroller.clientWidth, where + ': the list scrolls sideways');
+            entries[6].row.focus();
+            // The line above the header, where the list starts between two device
+            // pixels, is hidden by a shadow, which hit tests do not see.
+            var style = getComputedStyle(document.querySelector('.winv-theme-header-host'));
+            assert(style.boxShadow.replace(/#(..)(..)(..)/, function (all, r, g, b) { return 'rgb(' + [r, g, b].map(function (h) { return parseInt(h, 16); }).join(', ') + ')'; }) === '0px -2px 0px ' + style.backgroundColor, where + ': a line of a row can show above the header: ' + style.boxShadow);
+            // The selected row passes behind the header, then the last positions.
+            var host = document.querySelector('.winv-theme-header-host').getBoundingClientRect();
+            var start = scroller.scrollTop + entries[6].row.getBoundingClientRect().top - host.bottom;
+            [.25, .5, .75, 1.1].forEach(function (part) { scroller.scrollTop = Math.round(start + step * part); checkCovers(where); });
+            scroller.scrollTop = 1e6; checkCovers(where + ' end');
+            scroller.scrollTop = 0; checkCovers(where + ' start');
+          });
+        });
+      });
+    });
+    return chain.then(function () {
+      assert(checked > 500 && selected > 20, 'no row ran behind the header or key hints: ' + checked + ', ' + selected);
+      assert(!failures.length, failures.length + ' open spots; ' + failures.slice(0, 4).join('; '));
+    });
+  });
+
+  // Windows' Page Up and Page Down focus a row and scroll afterwards, by a page
+  // less 32 pixels, to where that row just fits the list without a header.
+  eachTheme('Command keeps a row the page keys select clear of the key hints and the header', function (f) {
+    var entries = [], covered = 0, chain = Promise.resolve();
+    for (var i = 0; i < 60; i++) entries.push(f.add('page-' + i, 'Clip ' + i, false));
+    var scroller = panelScroller(f, 360, 420);
+    function page(forward) {
+      var size = scroller.clientHeight, from = scroller.scrollTop, limit = scroller.scrollHeight - size;
+      var to = Math.max(0, Math.min(limit, from + (forward ? 1 : -1) * (size - 32))), edge = scroller.getBoundingClientRect().top;
+      var at = entries.map(function (e) { return e.row; }).indexOf(document.activeElement), found = null;
+      if (to !== from && to > 0 && to < limit) for (var n = at + (forward ? 1 : -1); n >= 0 && n < entries.length && !found; n += forward ? 1 : -1) {
+        var r = entries[n].row.getBoundingClientRect(), y = r.top - edge + from;
+        if (to <= y && y + r.height <= to + size) found = entries[n].row;
+      }
+      found = found || entries[forward ? entries.length - 1 : 0].row;
+      found.focus();
+      scroller.scrollTop = to;
+      var view = clear();
+      if (found.getBoundingClientRect().top < view.top - 1 || found.getBoundingClientRect().bottom > view.bottom + 1) covered++;
+      return found;
+    }
+    function clear() {
+      return { top: document.querySelector('.winv-theme-header-host').getBoundingClientRect().bottom, bottom: document.querySelector('.winv-theme-footer').getBoundingClientRect().top };
+    }
+    [true, false].forEach(function (search) {
+      chain = chain.then(function () {
+        script(themed({clipboardSearch:search, maxItems:0}));
+        scroller.scrollTop = 0;
+        return settle();
+      }).then(function () {
+        entries[0].row.focus();
+        return [true, true, true, false, false, false].reduce(function (last, forward, n) {
+          return last.then(function () {
+            var row = page(forward);
+            return settle().then(function () {
+              var r = row.getBoundingClientRect(), view = clear();
+              assert(document.activeElement === row, 'the page key lost its row');
+              assert(r.top >= view.top - 1 && r.bottom <= view.bottom + 1, (search ? 'search' : 'no search') + ', page ' + n + ': the selected row is at ' + Math.round(r.top) + '-' + Math.round(r.bottom) + ', not in ' + Math.round(view.top) + '-' + Math.round(view.bottom));
+            });
+          });
+        }, Promise.resolve());
+      });
+    });
+    return chain.then(function () { assert(covered, 'no page put its row behind the header or key hints'); });
+  });
+
+  // Quick paste numbers the first nine clips only, wherever the list is.
+  eachTheme('Command shows Alt labels on the first nine clips and none further down', function (f) {
+    var entries = [];
+    for (var i = 0; i < 30; i++) entries.push(f.add('nine-' + i, 'Clip ' + i, false));
+    var scroller = panelScroller(f, 360, 300);
+    script(themed({clipboardSearch:false, maxItems:0}));
+    return settle().then(function () {
+      entries[20].row.focus();
+      scroller.scrollTop = scroller.scrollHeight / 2;
+      return settle();
+    }).then(function () {
+      assert(badges(entries) === '1,2,3,4,5,6,7,8,9' + new Array(22).join(',-'), 'wrong Alt labels: ' + badges(entries));
     });
   });
 

@@ -136,7 +136,7 @@ draft can still be saved. A final nontext type (`NoPreview=1` or `Image=3`), or
 unpinning, clears metadata and closes the editor. A moved final text row closes
 the editor and releases delegation while preserving the saved label.
 
-The host awaits the preview suite's promise with a 90-second bound (individual
+The host awaits the preview suite's promise with a 600-second bound (individual
 navigation/script operations retain their 30-second bound) and always
 closes its own WebView. Scenarios yield through real timer/observer turns between
 opening, typing, saving, deleting and unpinning, and check for idle mutation
@@ -264,7 +264,7 @@ the native operation on the original history item.
   repeat the scale rules (default, wider, fitted and tall panels with and
   without content scaling, including a live change) and the gapless tab row
   removal under it.
-- 270 defined asynchronous preview scenarios. About 130 are theme cases
+- 279 defined asynchronous preview scenarios. About 140 are theme cases
   (see [Clipboard themes](#clipboard-themes)), one checks that Windows default
   gives the panel back to Windows' height once item fitting is off; the others
   retain the original 19 label,
@@ -432,6 +432,10 @@ stands for any theme, except for the concept's details:
   scroll of the buttons), the editor, its draft and the field's position stay,
   the message shows, the buttons' area still holds Save, and pressing Save
   again after several frames stores the draft.
+- Rows stay hidden behind the header and the key hints from edge to edge as the
+  list scrolls, with search on and off, light and dark, at several widths and
+  scales. The row Page Up or Page Down selects ends clear of both. Alt labels
+  stay on the first nine clips.
 - After the arrow keys reach Delete in a scrolling clip menu, a scroll back to
   the top stays through placement passes, and the next arrow key shows the
   item it focuses.
