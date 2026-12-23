@@ -1716,8 +1716,8 @@ window.runPreviewTests = function () {
   var LOOKS = {
     Command: { name:'command', title:'caps|#eceef8|#262b3b|26|', row:48, hints:32, out:0, tab:0, pad:10, end:58, act:54, font:14, frame:60,
       light:'rgb(244, 245, 251)', dark:'rgb(21, 25, 38)', step180:'2', chipSize:100, least:1 },
-    Compact: { name:'compact', title:'plain|#f1f4f9|#a8b2c2|22|', row:26, hints:6, out:8, tab:0, pad:10, end:52, act:48, font:13, frame:24,
-      light:'rgb(230, 239, 252)', dark:'rgb(28, 33, 43)', step180:'1', chipSize:150, least:2 },
+    Compact: { name:'compact', title:'plain|#0c0f14|#4f5969|22|', row:26, hints:6, out:8, tab:0, pad:10, end:52, act:48, font:13, frame:24,
+      light:'rgb(230, 239, 252)', dark:'rgb(230, 239, 252)', step180:'1', chipSize:150, least:2 },
     Terminal: { name:'terminal', title:'frame|#58f985|#58f985|22|', text:'C:\\> clipboard', cursor:'\u2588', other:'C:\\>', bracket:3, edge:3, frameEdge:9, row:38, hints:45, out:0, tab:0, pad:10, end:58, act:54, font:14, frame:46,
       light:'rgb(1, 15, 11)', dark:'rgb(1, 15, 11)', step180:'1', chipSize:100, least:1 }
   };
@@ -2128,7 +2128,9 @@ window.runPreviewTests = function () {
       assert(!document.querySelector('.winv-theme-footer').children.length, 'Compact shows key hints');
       function glyph(entry) { return content(entry).getAttribute('data-winv-glyph'); }
       assert(glyph(cmd) === '>_' && glyph(hex) === '\uEF3C' && glyph(note) === '\uE90A' && glyph(long) === '\uF000' && glyph(label) === '\uE8EC', 'wrong type icons');
-      assert(pseudo(content(hex), '::before').color === 'rgb(233, 119, 82)', 'the eyedropper has not the clip color: ' + pseudo(content(hex), '::before').color);
+      // The clip's color, only as much darker as the selected row needs (3:1).
+      var drop = pseudo(content(hex), '::before').color.match(/\d+/g).map(Number), selected = contrast(drop, [196, 220, 251]);
+      assert(selected >= 3 && selected < 3.3 && Math.abs(drop[1] / drop[0] - 119 / 233) < .04 && Math.abs(drop[2] / drop[0] - 82 / 233) < .04, 'the eyedropper has not the clip color: ' + drop + ' at ' + selected);
       // A named image shows the type icon, an unnamed one itself in the same place.
       assert(content(image).getAttribute('data-winv-caption') === 'lake-cabin.jpg' && getComputedStyle(frame(image)).display === 'none' &&
         pseudo(content(image), '::before').display !== 'none', 'a named image has no type icon');
@@ -3802,6 +3804,205 @@ window.runPreviewTests = function () {
     }).then(function () {
       assert(themeShown() && complete(f, 2) && place() === tabs, 'the list is not complete after Emoji');
     }).then(function () { nav.navigationMenuItems = saved; }, function (error) { nav.navigationMenuItems = saved; throw error; });
+  });
+
+  // Compact is light in both of Windows' modes. Windows' own content takes its
+  // colors from variables on the page's root; every one is a marker here, so
+  // any part that still followed Windows' dark mode would show it.
+  var MARK = 'rgb(1, 2, 3)';
+  function windowsColorNames() {
+    var names = {}, css = document.querySelector('style').textContent, found, find = /var\((--[\w-]+)/g;
+    while ((found = find.exec(css))) if (/color|background|border|hover|pressed|-rest|placeholder|separator|text-on/.test(found[1]) && !/size/.test(found[1])) names[found[1]] = true;
+    return Object.keys(names);
+  }
+  function windowsDark(names) {
+    var style = document.head.insertBefore(document.createElement('style'), document.head.firstChild.nextSibling);
+    style.textContent = ':root{' + names.map(function (name) { return name + ':' + MARK; }).join(';') + '}';
+    return style;
+  }
+  function windowsValue(name) { return getComputedStyle(document.body).getPropertyValue(name).replace(/^\s+|\s+$/g, ''); }
+  function rgba(color) {
+    var parts = /rgba?\(([^)]+)\)/.exec(color);
+    if (color === 'transparent' || !parts) return [0, 0, 0, 0];
+    parts = parts[1].split(',').map(parseFloat);
+    return [parts[0], parts[1], parts[2], parts.length > 3 ? parts[3] : 1];
+  }
+  function behind(node) {
+    var layers = [], color = [255, 255, 255];
+    for (; node && node.nodeType === 1; node = node.parentNode) {
+      var back = rgba(getComputedStyle(node).backgroundColor);
+      layers.push(back); if (back[3] === 1) break;
+    }
+    layers.reverse().forEach(function (layer) { color = color.map(function (value, i) { return layer[i] * layer[3] + value * (1 - layer[3]); }); });
+    return color;
+  }
+  // The parts of Windows' other tabs, with its own classes.
+  var OTHER_TABS = '<div class="expanded-view-top-container"><div class="expanded-view-navigation">' +
+      '<div class="navigation-menu-item"><span class="navigation-menu-item-text">a</span></div>' +
+      '<div class="navigation-menu-item navigation-menu-item-selected"><span class="navigation-menu-item-text navigation-menu-item-text-selected">b</span>' +
+      '<div class="navigation-menu-item-selected-container"><div class="navigation-menu-item-selected-highlight" data-fill></div></div></div></div>' +
+      '<div class="search-box-container" data-fill><input class="search-box-input" value="cat"></div></div>' +
+    '<div class="category-header-container"><span class="category-header-text">Symbols</span><button class="category-header-action-content">More</button></div>' +
+    '<ul class="symbol-items-grid"><li class="expanded-view-list-item symbol-items-grid-item" tabindex="0" data-fill>+</li></ul>' +
+    '<ul class="kaomoji-items-grid"><li class="expanded-view-list-item kaomoji-items-grid-item" tabindex="0" data-fill>:-)</li></ul>' +
+    '<div class="expanded-view-messageview"><span class="expanded-view-messageview-titletext">Nothing here</span>' +
+      '<span class="expanded-view-messageview-bodytext">Copy something</span><span class="expanded-view-messageview-linkText">Learn more</span>' +
+      '<button class="expanded-view-messageview-actiontext">Turn on</button></div>' +
+    '<div class="tooltip-view" data-fill><span>Tip</span></div>' +
+    '<div class="flyout-action-menu-action-list" data-fill><span>Tone</span></div>';
+  test('Compact makes every part Windows draws light while Windows is dark, and gives the colors back', function (f) {
+    look = LOOKS.Compact;
+    f.add('ld-a', 'One', false); f.add('ld-b', 'Two', true);
+    var names = windowsColorNames(), dark = windowsDark(names), failures = [];
+    var other = f.host.appendChild(document.createElement('div'));
+    other.innerHTML = OTHER_TABS;
+    function left() { return names.filter(function (name) { return windowsValue(name) === MARK; }); }
+    function done(error) { dark.parentNode.removeChild(dark); if (other.parentNode) other.parentNode.removeChild(other); if (error) throw error; }
+    script(themed({lightTheme:false}));
+    return settle().then(function () {
+      assert(names.length > 40, 'Windows\' color variables were not found: ' + names.length);
+      assert(!left().length, 'still Windows\' dark colors: ' + left().join(', '));
+      assert(getComputedStyle(document.body).backgroundColor === look.light, 'the panel is not light');
+      each(other.querySelectorAll('*'), function (node) {
+        var css = getComputedStyle(node), text = node.tagName === 'INPUT' ? node.value : node.children.length ? '' : node.textContent, back = behind(node);
+        ['color', 'backgroundColor', 'borderTopColor', 'borderBottomColor'].forEach(function (key) {
+          if (css[key] === MARK) failures.push(node.className + ' ' + key + ' follows Windows');
+        });
+        if (text && contrast(rgba(css.color), back) < 4.5) failures.push(node.className + ' text ' + css.color + ' on ' + back + ' is ' + contrast(rgba(css.color), back).toFixed(2));
+        if (node.hasAttribute('data-fill') && !node.classList.contains('navigation-menu-item-selected-highlight') &&
+          Math.min.apply(null, back) < 180) failures.push(node.className + ' is dark: ' + back);
+        if (node.classList.contains('navigation-menu-item-selected-highlight') && contrast(back, rgba(look.light)) < 3) failures.push('the selected mark is hard to see');
+      });
+      assert(!failures.length, failures.join('; '));
+      // Another theme keeps Windows' colors for what it does not draw itself.
+      script(themed({theme:'command'}));
+      return settle();
+    }).then(function () {
+      assert(windowsValue('--default-button-rest') === MARK && windowsValue('--search-box-background') === MARK, 'Command kept Compact\'s light colors');
+      script(themed({theme:'compact'}));
+      return settle();
+    }).then(function () {
+      assert(!left().length, 'Compact did not take the colors again');
+      script(themed({theme:undefined}));
+      return settle();
+    }).then(function () {
+      assert(left().length === names.length, 'Windows default did not get its colors back');
+      script(themed({theme:'compact'}));
+      return settle();
+    }).then(function () {
+      script(scalingAssets.restore);
+      assert(left().length === names.length && !themeArtifacts(), 'unloading did not give Windows its colors back');
+    }).then(function () { done(); }, done);
+  });
+
+  test('Compact looks the same with Windows dark and light, also where Windows draws the text', function (f) {
+    look = LOOKS.Compact;
+    var entry = f.add('sm-a', 'One'), dark = windowsDark(windowsColorNames()), seen = {};
+    f.storage.setItem(storageKey(entry.item.id), 'Work email');
+    f.add('sm-b', '#E97752', false); f.add('sm-c', 'git status', false);
+    clearAll(f);
+    function colorsOf(light) {
+      f.storeMessages = [];
+      script(themed({lightTheme:light}));
+      var out = [], input, menu;
+      function note(node, pseudo) {
+        // Windows writes in text fields itself, once it is ready; see below.
+        if (node.tagName === 'INPUT') return;
+        var css = getComputedStyle(node, pseudo);
+        out.push([node.className || node.tagName, pseudo || '', css.color, css.backgroundColor, css.borderTopColor, css.borderBottomColor, css.boxShadow].join(' '));
+      }
+      function all(root) { note(root); each(root.querySelectorAll('*'), function (node) { note(node); note(node, ':before'); note(node, ':after'); }); }
+      return settle().then(function () {
+        entry.row.focus();
+        all(document.querySelector('.winv-theme-header-host')); all(entry.row.parentNode); all(document.querySelector('.winv-theme-footer'));
+        document.querySelector('.winv-theme-more').click();
+        all(document.querySelector('.winv-theme-menu'));
+        f.native.press('Escape');
+        return typeSearch(f, 'e');
+      }).then(function () {
+        var box = f.native.bridge.box;
+        assert(box && box.foreground.a > .99 && contrast([box.foreground.r, box.foreground.g, box.foreground.b], behind(searchInput(f))) >= 4.5,
+          'Windows writes the search in ' + JSON.stringify(box && box.foreground));
+        window.__winvPanelTweaks.pinnedOnly = false; openPanel();
+        return settle();
+      }).then(function () { return openEditor(entry); }).then(function (opened) {
+        input = opened; menu = entry.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view');
+        var box = f.native.bridge.box;
+        assert(box && Math.min(box.background.r, box.background.g, box.background.b, box.backgroundWithEmptyText.r) > 200 &&
+          contrast([box.foreground.r, box.foreground.g, box.foreground.b], [box.background.r, box.background.g, box.background.b]) >= 4.5,
+          'Windows writes the label in ' + JSON.stringify(box));
+        all(menu);
+        var paint = f.storeMessages.filter(function (m) { return m.op === 'paint'; })[0];
+        assert(paint && paint.label === '#e6effc' && /^plain\|#0c0f14\|#4f5969\|/.test(paint.id), 'the title row is not light: ' + JSON.stringify(paint));
+        f.native.press('Escape');
+        return settle();
+      }).then(function () { return entry.item.hideSecondaryViewAsync(); }).then(settle).then(function () { return out; });
+    }
+    return colorsOf(false).then(function (out) {
+      seen = out;
+      assert(out.length > 60 && !out.some(function (line) { return line.indexOf(MARK) >= 0; }), 'a part follows Windows\' dark mode: ' + out.filter(function (line) { return line.indexOf(MARK) >= 0; })[0]);
+      return colorsOf(true);
+    }).then(function (out) {
+      var different = out.filter(function (line, i) { return line !== seen[i]; });
+      assert(out.length === seen.length && !different.length, 'light and dark differ: ' + different[0]);
+    }).then(function () { dark.parentNode.removeChild(dark); }, function (error) { dark.parentNode.removeChild(dark); throw error; });
+  });
+
+  test('Compact shows no dark frame while Windows, dark, opens, changes tabs and closes', function (f) {
+    look = LOOKS.Compact;
+    for (var i = 0; i < 4; i++) f.add('fr-' + i, 'Clip ' + i, false);
+    var open = reopening(f), dark = windowsDark(windowsColorNames()), colors = {}, watching = 0, frames = 0;
+    (function frame() {
+      if (window.__winvPanelTweaks) { colors[getComputedStyle(document.body).backgroundColor + ' ' + windowsValue('--default-button-rest')] = true; frames++; }
+      watching = requestAnimationFrame(frame);
+    })();
+    f.storeMessages = [];
+    function end(error) { cancelAnimationFrame(watching); dark.parentNode.removeChild(dark); if (error) throw error; }
+    script(themed({lightTheme:false}));
+    return settle().then(function () {
+      openPanel(); open.empty();
+      return wait(120);
+    }).then(function () {
+      open.fill();
+      return wait(120);
+    }).then(function () {
+      // Closed: the lists leave the page.
+      open.empty();
+      return wait(120);
+    }).then(function () {
+      openPanel(true); open.fill();
+      return wait(120);
+    }).then(function () {
+      assert(frames > 5 && Object.keys(colors).length === 1 && Object.keys(colors)[0].indexOf(look.light) === 0, 'the panel showed ' + Object.keys(colors).join(', ') + ' in ' + frames + ' frames');
+      assert(f.storeMessages.filter(function (m) { return m.op === 'paint'; }).every(function (m) { return m.label === '#e6effc'; }), 'the title row was painted in another color');
+    }).then(function () { end(); }, end);
+  });
+
+  eachTheme('Command leaves the colors to Windows when high contrast is turned on, and takes them back', function (f) {
+    f.add('hs-a', 'One', false);
+    var match = window.matchMedia, on = false, dark = windowsDark(['--default-button-rest', '--foreground-primary-rest-color']);
+    window.matchMedia = function (query) { return query.indexOf('high-contrast') >= 0 ? { matches: on } : match.call(window, query); };
+    function paints() { return f.storeMessages.filter(function (m) { return m.op === 'paint'; }); }
+    function end(error) { window.matchMedia = match; dark.parentNode.removeChild(dark); if (error) throw error; }
+    f.storeMessages = [];
+    script(themed());
+    return settle().then(function () {
+      assert(paints().length === 1, 'the title row was not painted once');
+      on = true; openPanel();
+      return settle();
+    }).then(function () {
+      var last = paints().pop();
+      assert(paints().length === 2 && !last.label && !last.id, 'the title row kept the theme\'s colors in high contrast');
+      if (look === LOOKS.Compact) assert(windowsValue('--default-button-rest') === MARK && windowsValue('--foreground-primary-rest-color') === MARK, 'Compact replaces Windows\' high contrast colors');
+      openPanel();
+      return settle();
+    }).then(function () {
+      assert(paints().length === 2, 'high contrast was reported again');
+      on = false; openPanel();
+      return settle();
+    }).then(function () {
+      assert(paints().length === 3 && paints().pop().label && getComputedStyle(document.body).backgroundColor === look.dark, 'the theme did not come back after high contrast');
+    }).then(function () { end(); }, end);
   });
 
   // Windows' high contrast can't be turned on for one page, so its rules are

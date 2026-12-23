@@ -159,8 +159,8 @@ void RunChecks(Panel const& p) {
 
     // Another theme, a title without a shortcut and the first theme again
     // each replace the title.
-    for (auto title : {L"caps|#eceef8|#262b3b|26|Clipboard|Win+V", L"plain|#f1f4f9|#a8b2c2|22|Emoji and more|Win+.",
-                       L"plain|#f1f4f9|#a8b2c2|22|Clipboard|", kTitle.c_str()}) {
+    for (auto title : {L"caps|#eceef8|#262b3b|26|Clipboard|Win+V", L"plain|#0c0f14|#4f5969|22|Emoji and more|Win+.",
+                       L"plain|#0c0f14|#4f5969|22|Clipboard|", kTitle.c_str()}) {
         Theme(L"command", L"#151926", title);
         PaintPanelTitle();
         Pump(50);
@@ -177,6 +177,57 @@ void RunChecks(Panel const& p) {
                   std::abs(x(last, last.ActualWidth()) - (p.Title().ActualWidth() - g_titleLook.inset)) < 1.5,
               "the shortcut does not end at its inset");
     }
+
+    // High contrast: Windows' colors, and no title of the theme's.
+    auto background = g_hiddenTitle.front().background;
+    UnpaintPanelTitle();
+    Pump(50);
+    Check(!g_titleFrame && !g_titleColor && p.Title().Children().Size() == children &&
+              PartBackground(p.Title()) == background, "high contrast did not get the row's colors back");
+
+    // Only light Compact replaces the WebView's own background, where a dark
+    // panel would show for a moment, and every way out gives it back. A hidden
+    // XAML window has no working WebView, so a stand-in holds the color.
+    struct View {
+        winrt::Windows::UI::Color* color;
+        explicit operator bool() const { return color; }
+        winrt::Windows::UI::Color DefaultBackgroundColor() const { return *color; }
+        void DefaultBackgroundColor(winrt::Windows::UI::Color value) const { *color = value; }
+    };
+    winrt::Windows::UI::Color const kWindows{255, 32, 32, 32}, kLight{255, 0xe6, 0xef, 0xfc};
+    auto page = kWindows;
+    auto compact = [&] {
+        Theme(L"compact", L"#e6effc", L"plain|#0c0f14|#4f5969|22|Clipboard|Win+V");
+        // Opening twice keeps Windows' color, not the theme's.
+        PaintPageBackground(View{&page});
+        PaintPageBackground(View{&page});
+        Check(page == kLight, "the page's background is not light under Compact");
+    };
+    for (auto other : {L"command", L"terminal", L""}) {
+        Theme(other, L"#151926", kTitle);
+        PaintPageBackground(View{&page});
+        Check(page == kWindows, "another theme changed the page's background");
+        compact();
+        g_theme = other;
+        PaintPageBackground(View{&page});
+        Check(page == kWindows, "changing the theme did not give the page's background back");
+    }
+    compact();
+    UnpaintPanelTitle();
+    PaintPageBackground(View{&page});
+    Check(page == kWindows, "high contrast did not give the page's background back");
+    compact();
+    g_unloading = true;
+    PaintPageBackground(View{&page});
+    Check(page == kWindows, "unloading did not give the page's background back");
+    g_unloading = false;
+    compact();
+    PaintPageBackground(View{nullptr});
+    Check(!g_nativePageColor, "a closed page's background was kept for the next one");
+
+    Theme(L"terminal", L"#010f0b", kTitle);
+    UpdatePanelTitle(p.View());
+    Pump(50);
 
     // Windows default.
     g_theme.clear();

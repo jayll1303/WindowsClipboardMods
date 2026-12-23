@@ -712,7 +712,18 @@ void MessageTests() {
         WithLabel(request, L"plain|#f1f4f9|no color|22|Clipboard|Win+V", L"#151926");
         PanelReport report;
         HandlePreviewStoreMessage(Message(request), &report);
-        Check(!report.color, "An invalid title was taken");
+        Check(!report.color && !report.unpainted, "An invalid title was taken");
+    });
+    Test("high contrast gives the title row back only with an empty paint message", [] {
+        struct Case { PCWSTR title; PCWSTR color; bool ok; };
+        for (auto [title, color, ok] : {Case{L"", L"", true}, Case{L"", L"#e6effc", false},
+                                        Case{L"plain|#0c0f14|#4f5969|22|Clipboard|Win+V", L"", false}}) {
+            auto request = Request(L"paint");
+            WithLabel(request, title, color);
+            PanelReport report;
+            HandlePreviewStoreMessage(Message(request), &report);
+            Check(report.unpainted == ok && !report.color, "The title row was given back wrongly");
+        }
     });
 }
 }  // namespace preview_test

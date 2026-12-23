@@ -264,7 +264,7 @@ the native operation on the original history item.
   repeat the scale rules (default, wider, fitted and tall panels with and
   without content scaling, including a live change) and the gapless tab row
   removal under it.
-- 279 defined asynchronous preview scenarios. About 140 are theme cases
+- 285 defined asynchronous preview scenarios. About 150 are theme cases
   (see [Clipboard themes](#clipboard-themes)), one checks that Windows default
   gives the panel back to Windows' height once item fitting is off; the others
   retain the original 19 label,
@@ -336,6 +336,12 @@ stands for any theme, except for the concept's details:
   bar on the selected row only, and nine rows within 312 px of header and list.
 - A Compact panel fitted to one clip requests two rows' height for the label
   editor and shows one clip above the band.
+- Compact is light while Windows is dark. Every color variable Windows' installed
+  CSS uses is set to a marker color; none may show in the panel, in parts of
+  Windows' other tabs, or in any frame while the panel opens, changes tabs and
+  closes. Text there has a contrast of at least 4.5:1, also the text Windows
+  writes in the search and label fields. With Windows light every color is the
+  same. Command, Windows default and an unload give the variables back.
 - Terminal draws its concept's details: the double frame at 4 and 8 px, the
   type codes, brackets on the open tab, its key hints, unboxed Alt labels and
   the inverted row.
@@ -468,7 +474,8 @@ stands for any theme, except for the concept's details:
 - Emoji takes the theme's header and key hints away and back again; the tabs
   don't move and Emoji's list starts at Windows' own height.
 - High contrast, with its rules applied as if it were on, uses Windows' colors,
-  doesn't paint the title row and hides Terminal's frame. Without Windows'
+  doesn't paint the title row and hides Terminal's frame. Turned on between two
+  opens it gives the title row back, and turned off the theme returns. Without Windows'
   animations nothing is animated.
 - Windows default draws a rebuilt list from its timer only, as in 1.6.0, and
   sends no title.
@@ -479,7 +486,9 @@ stands for any theme, except for the concept's details:
 hidden window and runs the production title code on them: each theme's title
 with its texts, colors and insets, Terminal's frame, reopening, elements XAML
 created again, and an exact restore on a theme change, Windows default and
-unload. It never shows a window or takes focus. With a file name as its first
+unload, and that high contrast gets the row's colors back. The WebView's
+background under Compact is checked on a stand-in, because a WebView does not
+work in that window. It never shows a window or takes focus. With a file name as its first
 argument it draws the row into that file instead.
 
 The native storage suite checks that theme options an earlier build saved are
