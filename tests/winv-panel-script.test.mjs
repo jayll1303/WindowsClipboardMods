@@ -29,6 +29,18 @@ const kRestorePageConfig = [...kRestoreMatch[1].matchAll(/L"([^"]*)"/g)]
   .map((m) => m[1])
   .join('');
 
+test('every theme in the setting has a look in the page script and the native list', () => {
+  const block = modSource.match(/- clipboardTheme: native[\s\S]*?\$options:\r?\n([\s\S]*?)\r?\n- panelPosition/)[1];
+  const options = [...block.matchAll(/- (\w+):/g)].map((m) => m[1]).filter((name) => name !== 'native');
+  const looks = kScriptTemplate.slice(kScriptTemplate.indexOf('var presets = {'), kScriptTemplate.indexOf('var preset = presets[name]'));
+  // The same names the settings contract in preview.test.js runs for.
+  const presets = [...looks.matchAll(/\n {8}(\w+): \{\r?\n/g)].map((m) => m[1]);
+  const native = [...modSource.match(/kThemes\[\] = \{([^}]*)\}/)[1].matchAll(/L"(\w+)"/g)].map((m) => m[1]);
+  assert.ok(options.length > 0);
+  assert.deepEqual(presets, options);
+  assert.deepEqual(native, options);
+});
+
 // Minimal DOM + Knockout harness mimicking EdgeHTML WebView for unit testing.
 function createMockEnv(itemsSpec) {
   class ClassList {

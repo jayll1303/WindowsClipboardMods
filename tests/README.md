@@ -222,7 +222,7 @@ the native operation on the original history item.
 
 ## Coverage
 
-- 169 native settings cases include the production C++ source with in-memory
+- 283 native settings cases include the production C++ source with in-memory
   settings. They check input limits/defaults, visible item and text line
   limits, `scaleContent` to `keepScale` mapping (panel width or fitted items),
   independence of panel width and item size, the tab row flag, and the panel
@@ -235,7 +235,9 @@ the native operation on the original history item.
   size, at 100% and 200% width, placed at once or when next shown, they check
   that the panel always opens at a size inside the work area, is centered only
   when CenterScreen is offered, keeps a wider size, and leaves the limit of
-  other position types as Windows set it. Two of them turn centering on while
+  other position types as Windows set it. 111 compare every setting off its
+  default with each theme and with Windows default: apart from the theme's name
+  the page and the panel get the same. Two of them turn centering on while
   the mod runs. 30 more give CenterScreen an unusable size (one of its two
   sizes zero, negative, NaN or infinite, or both), make HasKey or Lookup fail,
   or leave out the HasKey symbol, and check that the panel keeps the caret
@@ -320,6 +322,27 @@ history. Those behaviors still require live Windhawk testing.
 
 ## Clipboard themes
 
+**The settings contract.** A theme changes only the look, so nine scenarios run
+once for Windows default and once for every entry the script has in `presets`;
+a new theme is covered without being listed. Expected values come from what a
+setting promises. They check:
+
+- the asked height and the whole clips the page then shows for minimum and
+  maximum items from 1 to 20, fewer clips than the minimum, 100% to 200% clip
+  size, search and the hidden tab row, that the height stands still at 1.25x,
+  1.5x and 1.75x display scale, and that 0 asks for no height;
+- row height and shown text for eight pairs of text line limits at 100% and
+  150%, with masked labels, images and files, and the default pair;
+- item limits and text line limits together, with rows of mixed height;
+- clip size and panel scale: rows scale, their width and the header do not;
+- the quick-paste marks on the first nine visible clips at 16 widths and sizes,
+  and none with the setting off;
+- the Pinned button, the pinned shortcut, the search box and its keys;
+- each hidden tab alone and all five;
+- settings changed while the panel is open against a fresh start;
+- a panel of one clip that grows only while the label editor is open.
+
+
 1.7.0 ships three themes, Command, Compact and Terminal, on one engine. The
 EdgeHTML theme cases use synthetic items and Windows' installed CSS.
 `eachTheme` runs a case for each of them; `LOOKS` holds the sizes, colors and
@@ -334,8 +357,6 @@ stands for any theme, except for the concept's details:
   type icons, the eyedropper in the clip's color, the type icon for a named
   image and a thumbnail in its place for an unnamed one, unboxed Alt labels, a
   bar on the selected row only, and nine rows within 312 px of header and list.
-- A Compact panel fitted to one clip requests two rows' height for the label
-  editor and shows one clip above the band.
 - Compact is light while Windows is dark. Every color variable Windows' installed
   CSS uses is set to a marker color; none may show in the panel, in parts of
   Windows' other tabs, or in any frame while the panel opens, changes tabs and
@@ -369,8 +390,11 @@ stands for any theme, except for the concept's details:
   unthemes an open menu.
 - With Maximum visible items 3 and Minimum visible items 5, the fitted height
   covers three Command rows, two missing rows measured as Command rows (not
-  Windows cards), the key hints and the title row. Text line limits do not
-  apply to Command rows.
+  Windows cards), the key hints and the title row.
+- With text line limits other than 3 and 3, the text, label, thumbnail, "..."
+  and Pin of every row are centered on it, a long label stays on one line, and
+  a long link wraps inside its row. Without item limits, a clip too long for the
+  panel stays in view under a short one.
 - Inside Windows' list wrappers, the rows' left and right edges line up with
   the search field and the tabs at 280, 360 and 540 px and at 1x and 1.5x
   scale, inset by the scaled margin on both sides.
@@ -450,8 +474,8 @@ stands for any theme, except for the concept's details:
   (three at 200%, where a pinned clip's 148 px row cannot hold more), and at
   least twice the font size beside the ... and Pin of a focused clip, which
   stay on top inside the row. Widening the panel or switching to Windows
-  default drops the steps. With the Alt chips hidden, Alt+2 still pastes the
-  second clip. At 360 px and 50% and 100% the padding, chips, thumbnail and
+  default drops the steps. The Alt chips shorten to their number, clear of the
+  text and the actions, also right to left, and Alt+2 pastes the second clip. At 360 px and 50% and 100% the padding, chips, thumbnail and
   action positions are unchanged.
 - Clip details are read only for image and no-preview clips without a label:
   a labeled clip is never read, a result that arrives after the clip got a
