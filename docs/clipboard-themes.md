@@ -268,6 +268,8 @@ one-line row plus 20 units for each further line, as in Windows' cards. The
 icon, pin mark, buttons, Alt label and accent bar stay centered on it. Image and file
 rows keep their height, as Windows' do. A labeled clip reserves the minimum
 too, but its label is one line and its row never tells how long the text is.
+Screen readers get the label as the row's name, never the text, with every look.
+A focused clip taller than the list shows its top, right under the header.
 
 Screen space limits a fitted panel as it does without a theme.
 

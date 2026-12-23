@@ -71,6 +71,8 @@ still shows the row on Emoji.
 * With a theme, a clip's "..." or a right-click opens its menu as a popup without moving the clips; popups stay inside the panel at any width and clip size. Clear all moves into the header menu.
 * Panel width and position, item fitting, clip size, hidden tabs and the hidden tab row, pinned labels, search and quick-paste work with the themes. With the default text line limits, theme rows show one line; any other limits apply to them as they do to Windows' cards.
 * With item limits set, the panel no longer changes its height by one pixel back and forth at some fractional display scales.
+* Fixed: screen readers read the original text of an item with a preview label. They get the label now, until the original is shown.
+* Fixed: changing the mod's settings while a preview label was being typed lost the text, and saving from the menu left open afterwards failed.
 
 <!-- changelog:end -->
 
@@ -418,3 +420,25 @@ default and the three themes found these that did not:
 
 The rest already held. A contract test runs the same checks for Windows default
 and for every theme in the script, so this can't slip again unnoticed.
+
+## Three fixes from an independent review (2026-12-23)
+
+- A labeled clip hid its text with CSS only. Windows names the row with the
+  clip's text for screen readers, so the text was still read out, with every look
+  and since labels exist. The mod now wraps Windows' method for that name and
+  gives it a stand-in for the text, so the name keeps Windows' "pinned" part and
+  the text can't come back with a refresh. Editing the finished name was rejected:
+  it means searching the text inside it. The other places were checked in Windows'
+  page: position is a separate attribute without text, a text row has no title,
+  tooltip or description, and the announcement on focus reads the row's name.
+- Applying settings closed an open label editor and lost what was typed. It is
+  now kept for that clip. The same test showed that the menu left open after such
+  a change still belonged to the previous run of the script, so saving from it
+  failed. Its cells are now drawn again. Windows also sets a row's classes again
+  with its name, which moved the field and closed the editor; the row is now
+  restored before the next frame.
+- A clip taller than the list was not scrolled when a key focused it. Its top now
+  goes right under the header. A press of a mouse button does not move it.
+
+Closing the panel, or scrolling the editor away, still drops a draft that no
+settings change has kept.
