@@ -1709,12 +1709,15 @@ window.runPreviewTests = function () {
       (document.body.style.getPropertyValue('--winv-theme-top') || document.body.style.getPropertyValue('--winv-theme-bottom') ? 1 : 0);
   }
   // What a theme test needs to know of each theme: its row and key hint
-  // heights, row padding, palette and how its narrow rows step down.
+  // heights, row padding, palette and how its narrow rows step down. frameEdge is the
+  // width of Terminal's frame, which does not follow the panel scale.
   var LOOKS = {
     Command: { name:'command', title:'caps|#eceef8|#262b3b|26|', row:48, hints:32, out:0, tab:0, pad:10, end:58, act:54, font:14, frame:60,
       light:'rgb(244, 245, 251)', dark:'rgb(21, 25, 38)', step180:'2', chipSize:100, least:1 },
     Compact: { name:'compact', title:'plain|#f1f4f9|#a8b2c2|22|', row:26, hints:6, out:8, tab:0, pad:10, end:52, act:48, font:13, frame:24,
-      light:'rgb(230, 239, 252)', dark:'rgb(28, 33, 43)', step180:'1', chipSize:150, least:2 }
+      light:'rgb(230, 239, 252)', dark:'rgb(28, 33, 43)', step180:'1', chipSize:150, least:2 },
+    Terminal: { name:'terminal', title:'frame|#58f985|#58f985|22|', text:'C:\\> clipboard', cursor:'\u2588', other:'C:\\>', bracket:3, edge:3, frameEdge:9, row:38, hints:45, out:0, tab:0, pad:10, end:58, act:54, font:14, frame:46,
+      light:'rgb(1, 15, 11)', dark:'rgb(1, 15, 11)', step180:'1', chipSize:100, least:1 }
   };
   var look = LOOKS.Command;
   // One scenario per theme; Command in the name stands for the theme.
@@ -1723,8 +1726,8 @@ window.runPreviewTests = function () {
       test(name.replace(/Command/g, key), function (f) { look = LOOKS[key]; return callback(f); });
     });
   }
-  // The long sweeps run in full for Command. Compact, on the same engine,
-  // takes the half that still pairs every value with every pair of the others;
+  // The long sweeps run in full for Command. Compact and Terminal, on its engine,
+  // take the half that still pairs every value with every pair of other values;
   // WINV_TEST_FULL runs all of it.
   function sweep(combos) {
     if (look === LOOKS.Command || window.__winvTestFull) return combos;
@@ -1772,7 +1775,7 @@ window.runPreviewTests = function () {
       // Command draws the color as a swatch. Compact's eyedropper has it, darkened
       // just enough (3:1) to show on the light panel.
       var swatch = hex.row.style.getPropertyValue('--winv-swatch').toLowerCase();
-      if (look === LOOKS.Command) assert(swatch === '#e97752','missing swatch');
+      if (look !== LOOKS.Compact) assert(swatch === '#e97752','missing swatch');
       else {
         var rgb = [1,3,5].map(function (i) { return parseInt(swatch.substr(i,2),16); });
         var ratio = contrast(rgb, look.light.match(/\d+/g).map(Number));
@@ -2010,7 +2013,7 @@ window.runPreviewTests = function () {
           window.__winvPanelTweaks.runPassSync();
           var search = dom.header.querySelector('.winv-search-wrap').getBoundingClientRect();
           var tab = dom.header.querySelector('.winv-theme-all').getBoundingClientRect();
-          var host = f.host.getBoundingClientRect(), inset = 16 * ratio;
+          var host = f.host.getBoundingClientRect(), inset = (look.edge || 16) * ratio + (look.frameEdge || 0);
           entries.forEach(function (entry) {
             var row = entry.row.getBoundingClientRect();
             if (Math.abs(row.left - search.left + look.out * ratio) > 1 || Math.abs(row.right - search.right - look.out * ratio) > 1 || Math.abs(tab.left - search.left - look.tab * ratio) > 1)
@@ -2146,6 +2149,42 @@ window.runPreviewTests = function () {
     }, function (error) { delete window.NativeBridge_8; throw error; });
   });
 
+  test('Terminal draws the concept details: one frame, type codes, bracketed tabs, plain Alt labels and an inverted row', function (f) {
+    var label = f.add('te-label','Hidden original'), url = f.add('te-url','github.com/jayll1303', false);
+    var cmd = f.add('te-cmd','git status', false), hex = f.add('te-hex','#E97752', false), note = f.add('te-note','Meet at 10 tomorrow', false);
+    f.storage.setItem(storageKey(label.item.id), 'Work email');
+    look = LOOKS.Terminal;
+    windowsWrappers(f);
+    script(themed());
+    function pseudo(node, which) { return getComputedStyle(node, which); }
+    function content(entry) { return entry.row.querySelector('.clipboard-history-items-list-item-content'); }
+    return settle().then(function () {
+      var header = f.host.querySelector('.category-header-container'), css = document.getElementById('winv-theme-style').textContent;
+      assert(css.indexOf('-calc(') < 0 && css.indexOf('undefined') < 0 && css.indexOf('NaN') < 0, 'the theme CSS holds an invalid length');
+      [[':before', '4px'], [':after', '8px']].forEach(function (line) {
+        var frame = pseudo(document.body, line[0]);
+        assert(frame.position === 'fixed' && frame.left === line[1] && frame.right === line[1] && frame.bottom === line[1] && frame.top === '0px' &&
+          frame.pointerEvents === 'none', 'the frame line is not ' + line[1] + ' from the edges, or takes clicks');
+      });
+      assert([label, url, cmd, hex, note].map(function (e) { return content(e).getAttribute('data-winv-glyph'); }).join() === 'PIN,URL,CMD,HEX,TXT', 'wrong type codes');
+      assert(searchInput(f).getAttribute('placeholder') === 'Search clipboard\u2588', 'wrong search placeholder');
+      var all = header.querySelector('.winv-theme-all'), pinned = header.querySelector('.winv-pinned-action .category-header-action-content');
+      assert(pseudo(all, '::before').content.indexOf('[') >= 0 && pseudo(all, '::before').visibility === 'visible' && pseudo(pinned, '::before').visibility === 'hidden', 'only the open tab stands in brackets');
+      assert(document.querySelector('.winv-theme-footer').textContent === 'Enter PasteEsc Close', 'wrong key hints');
+      assert(parseFloat(String(pseudo(url.row, '::after').borderTopWidth).replace(/^calc\(/, '')) === 0, 'the Alt label is boxed');
+      url.row.focus(); window.__winvPanelTweaks.runPassSync();
+      var on = getComputedStyle(url.row), off = getComputedStyle(note.row);
+      assert(on.backgroundColor === 'rgb(88, 249, 133)' && getComputedStyle(content(url)).color === 'rgb(1, 15, 11)', 'the selected row is not inverted: ' + getComputedStyle(content(url)).color + ' on ' + on.backgroundColor);
+      assert(off.backgroundColor !== on.backgroundColor, 'another row is inverted');
+      assert(parseFloat(String(on.borderTopLeftRadius).replace(/^calc\(/, '')) === 0, 'the selected row is round: ' + on.borderTopLeftRadius);
+      script(Object.assign({}, config, {clipboardSearch:true}));
+      return settle();
+    }).then(function () {
+      assert(searchInput(f).getAttribute('placeholder') === 'Search clipboard...', 'Windows default kept the Terminal placeholder');
+      assert(pseudo(document.body, ':before').content !== '""', 'Windows default kept the frame');
+    });
+  });
+
   test('switching native, Command, Compact, Terminal and back while the panel is open leaves each look as on its own', function (f) {
     var entries = [f.add('tri-a','git status', false), f.add('tri-b','Pinned original'), f.add('tri-c','Image', false, 'image')];
     f.storage.setItem(storageKey('tri-b'), 'Label');
@@ -2223,7 +2262,7 @@ window.runPreviewTests = function () {
       var b = bar.getBoundingClientRect(), h = host.getBoundingClientRect(), row = entries[0].row.getBoundingClientRect();
       assert(host.classList.contains('winv-theme-header-plain'), 'the header without search is not a tab bar');
       assert(b.top >= h.bottom - 1 && b.bottom <= footer.getBoundingClientRect().top + 1, 'the scrollbar runs beside the header or key hints');
-      assert(b.right <= window.innerWidth && b.right >= window.innerWidth - 8, 'the scrollbar is not inside the panel edge');
+      assert(b.right <= window.innerWidth && b.right >= window.innerWidth - 8 - (look.frameEdge || 0), 'the scrollbar is not inside the panel edge');
       assert(b.left >= row.right - 1 || b.left >= window.innerWidth - 16, 'the scrollbar sits over the rows');
       bar.parentNode.removeChild(bar);
       script(scalingAssets.restore);
@@ -2265,7 +2304,7 @@ window.runPreviewTests = function () {
       // The theme's default density sets the row height, times the panel scale and the clip size.
       assert(Math.abs(step - look.row * 1.5 * 1.5) < 2, 'rows ignore the scale or the clip size: ' + step);
       var footer = document.querySelector('.winv-theme-footer');
-      assert(Math.abs(footer.offsetHeight - look.hints * 1.5) < 2, 'key hints ignore the panel scale: ' + footer.offsetHeight);
+      assert(Math.abs(footer.offsetHeight - ((look.hints - (look.frameEdge || 0)) * 1.5 + (look.frameEdge || 0))) < 2, 'key hints ignore the panel scale: ' + footer.offsetHeight);
       var expected = Math.ceil(32 + rows[1].bottom + 3 * step + footer.offsetHeight + 4), sent = lastHeight(f);
       assert(Math.abs(sent - expected) <= 1, 'fitted height ' + sent + ' does not reserve three scaled Command rows (' + expected + ')');
       script(themed({hidden:ALL_TABS, hideTabRow:true, minItems:5, maxItems:6, itemScale:100}));
@@ -3321,28 +3360,29 @@ window.runPreviewTests = function () {
     function title() { return f.storeMessages.filter(function (m) { return m.op === 'paint'; }).pop().id; }
     script(themed({clipboardSearch:false}));
     return settle().then(function () {
-      assert(title() === look.title + 'Clipboard|Win+V', 'wrong title: ' + title());
+      assert(title() === look.title + (look.text || 'Clipboard') + (look.cursor || '') + '|Win+V', 'wrong title: ' + title());
       var header = f.host.querySelector('.category-header-container'), box = f.host.getBoundingClientRect();
       var inset = Number(look.title.split('|')[3]), all = header.querySelector('.winv-theme-all');
       var left = all.getBoundingClientRect().left + parseFloat(getComputedStyle(all).paddingLeft) - box.left;
-      assert(Math.abs(left - inset) < 1.5, 'All starts at ' + left + ' instead of ' + inset);
+      // Terminal's brackets stand outside the line its texts share.
+      assert(Math.abs(left + (look.bracket || 0) - inset) < 1.5, 'All starts at ' + left + ' instead of ' + inset);
       f.host.style.display = 'none'; document.body.appendChild(other);
       window.__winvPanelTweaks.runPassSync();
       return settle();
     }).then(function () {
-      assert(title() === look.title + 'Emoji and more|Win+.', 'wrong title over another tab: ' + title());
+      assert(title() === look.title + (look.other || 'Emoji and more') + '|Win+.', 'wrong title over another tab: ' + title());
       document.body.removeChild(other); f.host.style.display = '';
       window.__winvPanelTweaks.runPassSync();
       return settle();
     }).then(function () {
-      assert(title() === look.title + 'Clipboard|Win+V', 'the title did not come back');
+      assert(title() === look.title + (look.text || 'Clipboard') + (look.cursor || '') + '|Win+V', 'the title did not come back');
     });
   });
 
   // Windows empties the clipboard's list and builds it again on every open
   // (viewLists([]), then the fetched history), as new objects and elements.
   function reopening(f) {
-    var items = f.list.items().slice();
+    var items = f.list.items().slice(), frames = [], watching = 0;
     f.enableNativeTemplate({ markup: f.entries()[0].markup });
     return {
       empty: function () { f.replace(null); },
@@ -3352,10 +3392,26 @@ window.runPreviewTests = function () {
       },
       raw: function () {
         return Array.prototype.filter.call(f.host.querySelectorAll('.clipboard-history-items-list-item'), function (row) {
+          if (getComputedStyle(row).display === 'none') return false;
           return !row.hasAttribute('data-winv-row') || !row.parentNode.classList.contains('winv-theme-list') || !document.body.classList.contains('winv-theme-on');
         }).length;
-      }
+      },
+      // Counts native rows in every frame, before the page paints it.
+      watch: function () {
+        var api = this;
+        (function frame() { frames.push(api.raw()); watching = requestAnimationFrame(frame); })();
+      },
+      painted: function () { cancelAnimationFrame(watching); return { frames: frames.length, raw: frames.filter(Boolean).length }; }
     };
+  }
+  function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+  function themeShown() { return document.body.classList.contains('winv-theme-on') && !!document.querySelector('.winv-theme-footer'); }
+  // What the mod runs in the page each time the panel opens.
+  function openPanel(pinned) { window.eval(scalingAssets.panelOpen + !!pinned + ',false)'); }
+  function complete(f, count) {
+    return Array.prototype.filter.call(f.host.querySelectorAll('.winv-theme-list > li[data-winv-row]'), function (row) {
+      return getComputedStyle(row).display !== 'none' && row.hasAttribute('data-winv-index');
+    }).length === count;
   }
   eachTheme('Command styles the list Windows rebuilds on each open before the page can paint it', function (f) {
     for (var i = 0; i < 4; i++) f.add('re-' + i, 'Clip ' + i, false);
@@ -3441,6 +3497,249 @@ window.runPreviewTests = function () {
       return settle().then(settle).then(function () {
         watch.disconnect(); list.removeChild(odd);
         assert(S === window.__winvPanelTweaks && observed < 12, 'an unreadable row kept the page busy: ' + observed);
+      });
+    });
+  });
+
+  eachTheme('Command paints no native row in any frame of a slow, quick, interrupted or Pinned opening', function (f) {
+    for (var i = 0; i < 4; i++) f.add('fr-' + i, 'Clip ' + i, i === 1);
+    var open = reopening(f);
+    script(themed());
+    return settle().then(function () {
+      open.watch();
+      openPanel(); open.empty();
+      return wait(400);
+    }).then(function () {
+      assert(themeShown(), 'the theme left while a slow list loads');
+      open.fill();
+      return settle();
+    }).then(function () {
+      assert(complete(f, 4), 'a slow opening is not complete');
+      // Closed and opened again before the first list is there.
+      openPanel(); open.empty(); openPanel(); open.empty(); open.fill(); open.empty();
+      return turn();
+    }).then(function () {
+      open.fill(); openPanel(); open.empty(); open.fill();
+      return settle();
+    }).then(function () {
+      assert(complete(f, 4) && document.querySelectorAll('.winv-theme-footer').length === 1, 'quick reopening is not complete');
+      openPanel(true); open.empty();
+      return turn();
+    }).then(function () { open.fill(); return settle(); }).then(function () {
+      assert(complete(f, 1), 'a Pinned opening is not complete');
+      openPanel(); open.empty(); open.fill();
+      return settle();
+    }).then(function () {
+      var seen = open.painted();
+      assert(complete(f, 4), 'the Pinned view stayed on');
+      assert(seen.frames > 20 && !seen.raw, seen.raw + ' of ' + seen.frames + ' frames show native rows');
+    });
+  });
+
+  eachTheme('Command gives the panel back when the history is empty or never loads, and takes it again with the next list', function (f) {
+    f.add('nl-a', 'One', false); f.add('nl-b', 'Two', true);
+    var open = reopening(f), shown = ko.observable(true);
+    f.owner.parentViewModel.isLastShowHideEventShow = shown;
+    script(themed());
+    return settle().then(function () {
+      f.replace({ id: 'message', items: ko.observableArray([]), config: { datasource: 7, header: { template: ko.observable('category-header-template') } },
+        messageViewModel: { resultStatus: 2 } });
+      return settle();
+    }).then(function () {
+      assert(!themeShown() && !document.querySelector('.winv-theme-footer'), 'key hints stay over an empty history');
+      open.fill();
+      return settle();
+    }).then(function () {
+      assert(themeShown() && complete(f, 2), 'the theme did not come back after an empty history');
+      // Reading the history fails: Windows leaves its lists empty.
+      openPanel(); open.empty();
+      return wait(2500);
+    }).then(function () {
+      assert(themeShown(), 'a slow list lost the theme too early');
+      return wait(900);
+    }).then(function () {
+      assert(!document.body.classList.contains('winv-theme-on') && !document.querySelector('.winv-theme-footer'), 'key hints stay when the list never comes');
+      assert(document.body.classList.contains('winv-theme'), 'the panel lost its colors');
+      openPanel(); open.empty(); open.fill();
+      return Promise.resolve().then(function () {}).then(function () {
+        assert(open.raw() === 0, 'native rows show after a failed opening');
+        return settle();
+      });
+    }).then(function () {
+      assert(themeShown() && complete(f, 2), 'the next opening is not complete');
+    });
+  });
+
+  eachTheme('Command waits with a panel that closes while the list loads, and is ready at the next opening', function (f) {
+    f.add('cl-a', 'One', false); f.add('cl-b', 'Two', false);
+    var open = reopening(f), shown = ko.observable(true);
+    f.owner.parentViewModel.isLastShowHideEventShow = shown;
+    script(themed());
+    return settle().then(function () {
+      openPanel(); open.empty();
+      return settle();
+    }).then(function () {
+      shown(false);
+      return wait(3200);
+    }).then(function () {
+      assert(themeShown(), 'the closed panel lost the theme');
+      shown(true); openPanel(); open.empty();
+      return settle();
+    }).then(function () {
+      assert(themeShown(), 'the theme is off when the panel opens again');
+      open.fill();
+      return settle();
+    }).then(function () {
+      assert(complete(f, 2), 'the next opening is not complete');
+      // The list can also come while the panel is closed.
+      openPanel(); open.empty(); shown(false); open.fill();
+      return settle();
+    }).then(function () {
+      assert(themeShown() && complete(f, 2), 'a list that came after closing was not drawn');
+    });
+  });
+
+  eachTheme('Command can be changed or unloaded while the list loads, without leaving anything behind', function (f) {
+    f.add('un-a', 'One', false); f.add('un-b', 'Two', true);
+    var open = reopening(f), mine = look, others = Object.keys(LOOKS).map(function (key) { return LOOKS[key]; });
+    var next = others[(others.indexOf(mine) + 1) % others.length];
+    function back() { return getComputedStyle(document.body).backgroundColor; }
+    script(themed());
+    return settle().then(function () {
+      // With the list there, and while the next one loads.
+      look = next; script(themed()); look = mine;
+      return settle();
+    }).then(function () {
+      assert(back() === next.dark && complete(f, 2), 'the theme did not change while the panel is open');
+      open.empty();
+      return turn();
+    }).then(function () {
+      script(themed());
+      return settle();
+    }).then(function () {
+      assert(back() === mine.dark && document.querySelectorAll('#winv-theme-style').length === 1, 'the theme did not change while the list loads');
+      open.fill();
+      return Promise.resolve().then(function () {}).then(function () {
+        assert(open.raw() === 0, 'native rows show after a theme change');
+        return settle();
+      });
+    }).then(function () {
+      assert(themeShown() && complete(f, 2), 'the list is not complete after a theme change');
+      openPanel(); open.empty();
+      return turn();
+    }).then(function () {
+      script(scalingAssets.restore);
+      assert(!themeArtifacts() && !window.__winvPanelTweaks, 'unloading while the list loads left theme state');
+      open.fill();
+      return wait(3200);
+    }).then(function () {
+      assert(!themeArtifacts() && !f.host.querySelector('[data-winv-index],[data-winv-row]') && !window.__winvPanelTweaks, 'something ran after the unload');
+      // The other way round: to Windows default while the list loads.
+      script(themed());
+      return settle();
+    }).then(function () {
+      open.empty();
+      return turn();
+    }).then(function () {
+      script(themed({theme:undefined})); open.fill();
+      return settle();
+    }).then(function () {
+      assert(!themeArtifacts() && f.host.querySelectorAll('li[data-winv-index]').length === 2, 'Windows default is not native after a change while loading');
+    });
+  });
+
+  eachTheme('Command leaves the panel to Emoji and comes back, with the tabs in one place', function (f) {
+    f.add('em-a', 'One', false); f.add('em-b', 'Two', false);
+    document.getElementById('viewmodel-css-variables').textContent = ':root{--expanded-view-scale-ratio:1;--debug-text-scale-factor:1}';
+    var open = reopening(f), nav = root.navigationMenuViewModel, saved = nav.navigationMenuItems;
+    function item(id, on) { return { id: ko.observable(id), isSelected: ko.observable(on), shouldBeHidden: ko.observable(false) }; }
+    var emoji = item('emoji', false), clips = item('clipboard', true);
+    nav.navigationMenuItems = ko.observableArray([emoji, clips]);
+    var top = document.createElement('div');
+    top.className = 'expanded-view-top-container';
+    top.innerHTML = '<div class="expanded-view-navigation"><div class="navigation-menu-item"><span class="navigation-menu-item-text">x</span></div></div>';
+    f.host.insertBefore(top, f.host.firstChild);
+    var icon = top.querySelector('.navigation-menu-item-text');
+    function place() { return Math.round((icon.getBoundingClientRect().top - top.getBoundingClientRect().top) * 10) / 10; }
+    var nativeHeight = top.getBoundingClientRect().height, tabs;
+    function select(which) { emoji.isSelected(which === emoji); clips.isSelected(which === clips); }
+    script(themed());
+    return settle().then(function () {
+      assert(themeShown(), 'the theme is off');
+      tabs = place();
+      // Windows empties the lists, then fills Emoji's.
+      select(emoji); open.empty();
+      return settle();
+    }).then(function () {
+      assert(!themeShown() && !document.querySelector('.winv-theme-footer'), 'key hints stay on Emoji');
+      assert(place() === tabs, 'the tabs move on Emoji: ' + place() + ' instead of ' + tabs);
+      assert(Math.abs(top.getBoundingClientRect().height - nativeHeight) < 1, 'Emoji starts at another height: ' + top.getBoundingClientRect().height + ' instead of ' + nativeHeight);
+      select(clips); open.empty(); open.fill();
+      return Promise.resolve().then(function () {}).then(function () {
+        assert(open.raw() === 0, 'native rows show on the way back');
+        return settle();
+      });
+    }).then(function () {
+      assert(themeShown() && complete(f, 2) && place() === tabs, 'the list is not complete after Emoji');
+    }).then(function () { nav.navigationMenuItems = saved; }, function (error) { nav.navigationMenuItems = saved; throw error; });
+  });
+
+  // Windows' high contrast can't be turned on for one page, so its rules are
+  // applied as if it were.
+  eachTheme('Command uses Windows colors in high contrast and stands still without animations', function (f) {
+    var entry = f.add('hc-a', 'One', false), other = f.add('hc-b', 'Two', false), match = window.matchMedia;
+    function system(color) {
+      var probe = document.body.appendChild(document.createElement('i'));
+      probe.style.color = color; var value = getComputedStyle(probe).color;
+      document.body.removeChild(probe); return value;
+    }
+    function moving() {
+      return Array.prototype.filter.call(document.querySelectorAll('.winv-theme-list,.winv-theme-list *,.winv-theme-header *,.winv-theme-footer'), function (node) {
+        return getComputedStyle(node).animationName !== 'none';
+      }).length;
+    }
+    f.storeMessages = [];
+    window.matchMedia = function (query) { return query.indexOf('high-contrast') >= 0 ? { matches: true } : match.call(window, query); };
+    function restoreMatch() { window.matchMedia = match; }
+    script(themed({animations:false}));
+    return settle().then(function () {
+      assert(!moving(), 'something is animated with animations off');
+      assert(!f.storeMessages.some(function (m) { return m.op === 'paint'; }), 'the title row was painted in high contrast');
+      var style = document.getElementById('winv-theme-style');
+      style.textContent = style.textContent.replace(/@media \(-ms-high-contrast:active\)/g, '@media all');
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      [document.body, entry.row, f.host.querySelector('.winv-theme-header'), document.querySelector('.winv-theme-footer')].forEach(function (node) {
+        var css = getComputedStyle(node);
+        assert(css.backgroundColor === system('Window') && css.color === system('WindowText'), (node.className || node.tagName) + ' is ' + css.color + ' on ' + css.backgroundColor);
+      });
+      other.row.focus();
+      var css = getComputedStyle(other.row);
+      assert(css.backgroundColor === system('Highlight') && css.color === system('HighlightText'), 'the selected row is ' + css.color + ' on ' + css.backgroundColor);
+      if (look.name === 'terminal') assert(getComputedStyle(document.body, ':before').display === 'none', 'the frame shows in high contrast');
+      restoreMatch();
+      script(themed({animations:true}));
+      return settle();
+    }).then(function () {
+      assert(!!moving() === (look === LOOKS.Command), 'only Command fades its list in');
+    }).then(restoreMatch, function (error) { restoreMatch(); throw error; });
+  });
+
+  test('Windows default draws a rebuilt list from its timer only, as before, and sends no colors', function (f) {
+    f.add('nd-a', 'One', false); f.add('nd-b', 'Two', true);
+    var open = reopening(f);
+    script(themed({theme:undefined}));
+    return settle().then(function () {
+      var S = window.__winvPanelTweaks;
+      openPanel(); open.empty();
+      return settle().then(function () {
+        open.fill();
+        return Promise.resolve().then(function () {}).then(function () {
+          assert(!f.host.querySelector('[data-winv-index]'), 'Windows default ran a pass before the timer');
+          return settle();
+        });
+      }).then(function () {
+        assert(f.host.querySelectorAll('li[data-winv-index]').length === 2 && S === window.__winvPanelTweaks, 'the native list is not complete');
+        assert(!themeArtifacts() && !(f.storeMessages || []).some(function (m) { return m.op === 'paint'; }), 'Windows default went through the theme');
       });
     });
   });
