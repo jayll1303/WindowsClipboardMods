@@ -447,11 +447,13 @@ $exe = Join-Path $artifacts 'scaling-webview-host.exe'
 & $Compiler @compilerFlags -municode `
     (Join-Path $PSScriptRoot 'scaling-webview-host.cpp') -o $exe -lole32 -loleaut32 -lruntimeobject -luser32
 if ($LASTEXITCODE -ne 0) { throw "Test host compilation failed ($LASTEXITCODE)" }
-# The scenarios mostly wait for timers and frames, so three hosts share them:
-# the label editor sweep at each panel width, and everything else.
+# The scenarios mostly wait for timers and frames, so four hosts share them:
+# the label editor sweep at each panel width, the settings contract, and
+# everything else.
 $sweep = 'keeps the label editor and its draft while Tab'
+$contract = '^Setting contract, '
 $shards = @(if ($env:WINV_TEST_ONLY) { , @([string]$env:WINV_TEST_ONLY, '') } else {
-    @('', $sweep), @("$sweep.* 180 px", ''), @("$sweep.* 360 px", '')
+    @('', "$sweep|$contract"), @($contract, ''), @("$sweep.* 180 px", ''), @("$sweep.* 360 px", '')
 })
 $hosts = for ($i = 0; $i -lt $shards.Count; $i++) {
     $fixture = Join-Path $artifacts "fixture-$i.html"

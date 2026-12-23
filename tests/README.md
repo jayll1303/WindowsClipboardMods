@@ -17,7 +17,7 @@ The runner also builds and runs `preview-storage.test.cpp`,
 `-Compiler`, `-Package` and `-Source` can override the detected paths. Set
 `WINV_TEST_ONLY` to a pattern to run only the preview scenarios whose names
 match it, while iterating; the full run leaves it unset and shares the
-scenarios among three hidden hosts, because one would pass the host's 10-minute
+scenarios among four hidden hosts, because one would pass the host's 10-minute
 limit. The merged results (`results.json`), the generated HTML fixtures and a
 screenshot are saved in a unique directory
 under `%LOCALAPPDATA%\Temp\opencode`. The runner closes its own WebView process.
@@ -266,7 +266,8 @@ the native operation on the original history item.
   repeat the scale rules (default, wider, fitted and tall panels with and
   without content scaling, including a live change) and the gapless tab row
   removal under it.
-- 285 defined asynchronous preview scenarios. About 150 are theme cases
+- 326 defined asynchronous preview scenarios. 36 hold the settings contract
+  and about 150 are theme cases
   (see [Clipboard themes](#clipboard-themes)), one checks that Windows default
   gives the panel back to Windows' height once item fitting is off; the others
   retain the original 19 label,
