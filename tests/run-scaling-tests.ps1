@@ -11,7 +11,14 @@ param(
     # and the panel's sizing, framed with Windows' 32 DIP title row. 'new' is
     # this mod; 'old' frames -Source as the earlier release did (the WebView
     # centered where the title row was taken out, and the fit minus 32).
-    [ValidateSet('new', 'old')][string]$Owner
+    [ValidateSet('new', 'old')][string]$Owner,
+    # With -Owner: the theme, Windows' mode, and the settings: 'owner' is the
+    # owner's, 'default' the mod's defaults and 'search' those with search on.
+    [ValidateSet('command', 'terminal')][string]$OwnerTheme = 'command',
+    [ValidateSet('owner', 'default', 'search')][string]$OwnerSetup = 'owner',
+    [ValidateRange(50, 300)][int]$OwnerWidth = 100,
+    [ValidateRange(50, 200)][int]$OwnerItemScale = 100,
+    [switch]$OwnerLight
 )
 
 $ErrorActionPreference = 'Stop'
@@ -178,10 +185,23 @@ if ($Owner) {
     $null = New-Item -ItemType Directory -Path $GalleryOut -Force
     # The configuration from the owner's log, search off and three tabs hidden.
     $ownerConfig = [ordered]@{ hidden = @('gif', 'kaomoji', 'symbol'); keepScale = $true; contentWidth = 360; contentHeight = 368
-        itemScale = 100; minItems = 1; maxItems = 5; minLines = 3; maxLines = 3; hideTabRow = $false; theme = 'command'
+        itemScale = 100; minItems = 1; maxItems = 5; minLines = 3; maxLines = 3; hideTabRow = $false; theme = $OwnerTheme
         pinnedView = $true; pinnedButton = $true; clipboardSearch = $false; quickPaste = $true }
-    $tokens = '--foreground-primary-rest-color:#ffffff;--foreground-secondary-rest-color:#c5c5c5;--history-card-item-background:#2b2b2b;--history-card-item-content-floating-background:#2d2d2d;--history-card-item-border-color:rgba(255,255,255,.08);--search-box-background:#2d2d2d;--system-accent-color:#4cc2ff;--text-on-accent-color:#000000'
-    $settings = @{ theme = 'command'; owner = $Owner; config = $ownerConfig; tokens = $tokens } | ConvertTo-Json -Compress -Depth 5
+    if ($OwnerSetup -ne 'owner') {
+        $ownerConfig.hidden = @('gif', 'kaomoji')
+        $ownerConfig.maxItems = 0
+        $ownerConfig.keepScale = $false
+        $ownerConfig.clipboardSearch = $OwnerSetup -eq 'search'
+    }
+    $ownerConfig.itemScale = $OwnerItemScale
+    if ($OwnerWidth -ne 100) { $ownerConfig.keepScale = $true }
+    $panelWidth = [int](360 * $OwnerWidth / 100)
+    $tokens = if ($OwnerLight) {
+        '--foreground-primary-rest-color:#1b1b1b;--foreground-secondary-rest-color:#5f5f5f;--history-card-item-background:#ffffff;--history-card-item-content-floating-background:#ffffff;--history-card-item-border-color:rgba(0,0,0,.06);--search-box-background:#ffffff;--system-accent-color:#005fb8;--text-on-accent-color:#ffffff'
+    } else {
+        '--foreground-primary-rest-color:#ffffff;--foreground-secondary-rest-color:#c5c5c5;--history-card-item-background:#2b2b2b;--history-card-item-content-floating-background:#2d2d2d;--history-card-item-border-color:rgba(255,255,255,.08);--search-box-background:#2d2d2d;--system-accent-color:#4cc2ff;--text-on-accent-color:#000000'
+    }
+    $settings = @{ theme = $OwnerTheme; owner = $Owner; config = $ownerConfig; tokens = $tokens; light = [bool]$OwnerLight; panelWidth = $panelWidth } | ConvertTo-Json -Compress -Depth 5
     $icon = "style=`"font-family:'Segoe Fluent Icons','Segoe MDL2 Assets'`""
     $page = @"
 <!doctype html><html><head><meta charset="utf-8">
@@ -212,7 +232,7 @@ if ($Owner) {
     $results = Join-Path $artifacts "owner-$Owner.json"
     $bitmap = Join-Path $artifacts "owner-$Owner.bmp"
     [IO.File]::WriteAllText($fixture, $page, $utf8)
-    & $exe $fixture $results $bitmap 360 368 1.25
+    & $exe $fixture $results $bitmap $panelWidth 368 1.25
     if ($LASTEXITCODE -ne 0) { throw "Owner panel render failed ($LASTEXITCODE). Artifacts: $artifacts" }
     $report = [IO.File]::ReadAllText($results) | ConvertFrom-Json
     if ($report.PSObject.Properties['fatal']) { throw "Owner panel page failure: $($report.fatal)" }
@@ -228,9 +248,9 @@ if ($Owner) {
     Add-Type -AssemblyName System.Drawing
     $view = [Drawing.Image]::FromFile($bitmap)
     try {
-        $scale = $view.Width / 360
+        $scale = $view.Width / $panelWidth
         $panelHeight = [int][Math]::Round(($o.view + 32) * $scale)
-        $frame = New-Object Drawing.Bitmap ([int](360 * $scale) + 2), ($panelHeight + 2)
+        $frame = New-Object Drawing.Bitmap ([int]($panelWidth * $scale) + 2), ($panelHeight + 2)
         $g = [Drawing.Graphics]::FromImage($frame)
         $g.Clear([Drawing.Color]::FromArgb(0x41, 0x41, 0x41))
         $native = [Drawing.Color]::FromArgb(0x23, 0x23, 0x23)
@@ -238,24 +258,33 @@ if ($Owner) {
         $m = [regex]::Match($o.paint, '^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$', 'IgnoreCase')
         if ($m.Success) { $band = [Drawing.Color]::FromArgb([Convert]::ToInt32($m.Groups[1].Value, 16), [Convert]::ToInt32($m.Groups[2].Value, 16), [Convert]::ToInt32($m.Groups[3].Value, 16)) }
         $brush = New-Object Drawing.SolidBrush $(if ($Owner -eq 'old') { $native } else { $band })
-        $g.FillRectangle($brush, 1, 1, [int](360 * $scale), $panelHeight)
+        $g.FillRectangle($brush, 1, 1, [int]($panelWidth * $scale), $panelHeight)
         $top = if ($Owner -eq 'old') { [int](16 * $scale) } else { [int](32 * $scale) }
         $g.DrawImage($view, 1, 1 + $top, $view.Width, [int][Math]::Round($o.view * $scale))
         $g.Dispose()
-        $out = Join-Path $GalleryOut "winv-owner-$Owner.png"
+        # The owner's Command panel keeps its short name.
+        $name = "winv-owner-$Owner"
+        if ($OwnerTheme -ne 'command') { $name += "-$OwnerTheme" }
+        if ($OwnerSetup -ne 'owner') { $name += "-$OwnerSetup" }
+        if ($OwnerWidth -ne 100) { $name += "-w$OwnerWidth" }
+        if ($OwnerItemScale -ne 100) { $name += "-s$OwnerItemScale" }
+        if ($OwnerLight) { $name += '-light' }
+        $out = Join-Path $GalleryOut "$name.png"
         $frame.Save($out, [Drawing.Imaging.ImageFormat]::Png)
         # Next to the concept, at the same height.
-        $concept = [Drawing.Image]::FromFile((Join-Path $PSScriptRoot '..\docs\theme-concepts\command.png'))
+        $concept = [Drawing.Image]::FromFile((Join-Path $PSScriptRoot "..\docs\theme-concepts\$OwnerTheme.png"))
         try {
-            $conceptWidth = [int]($concept.Width * $frame.Height / $concept.Height)
-            $pair = New-Object Drawing.Bitmap ($frame.Width + 16 + $conceptWidth), $frame.Height
+            # A panel shorter than the concept's square is shown beside it at full width.
+            $conceptHeight = [Math]::Max($frame.Height, [int]($concept.Height * $frame.Width / $concept.Width))
+            $conceptWidth = [int]($concept.Width * $conceptHeight / $concept.Height)
+            $pair = New-Object Drawing.Bitmap ($frame.Width + 16 + $conceptWidth), $conceptHeight
             $g = [Drawing.Graphics]::FromImage($pair)
             $g.Clear([Drawing.Color]::White)
             $g.DrawImage($frame, 0, 0, $frame.Width, $frame.Height)
             $g.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-            $g.DrawImage($concept, $frame.Width + 16, 0, $conceptWidth, $frame.Height)
+            $g.DrawImage($concept, $frame.Width + 16, 0, $conceptWidth, $conceptHeight)
             $g.Dispose()
-            $pair.Save((Join-Path $GalleryOut "winv-owner-$Owner-vs-concept.png"), [Drawing.Imaging.ImageFormat]::Png)
+            $pair.Save((Join-Path $GalleryOut "$name-vs-concept.png"), [Drawing.Imaging.ImageFormat]::Png)
             $pair.Dispose()
         } finally { $concept.Dispose() }
         $frame.Dispose()
@@ -369,30 +398,55 @@ $html = @"
 <div class="expanded-view-content-lists"><div id="emoji" class="expanded-view-content-lists-item-font-size-container-emoji"><span id="emoji-sample">Emoji</span> reference</div></div>
 <script>$knockout</script>
 <script>var OfficeOnlineMediaItem={stickerContainerSize:0}; $provider window.TestViewDimensionsProvider=ViewDimensionsProvider;</script>
-<script>var scalingAssets=$assetsJson; window.__winvTestOnly=$(ConvertTo-Json ([string]$env:WINV_TEST_ONLY));</script>
+<script>var scalingAssets=$assetsJson; window.__winvTestOnly=/*only*/''; window.__winvTestSkip=/*skip*/''; window.__winvTestFull=$(if ($env:WINV_TEST_FULL) { 'true' } else { 'false' });</script>
 <script>$testJs</script>
 <script>$previewTestJs</script>
 </body></html>
 "@
-$fixture = Join-Path $artifacts 'fixture.html'
 $results = Join-Path $artifacts 'results.json'
 $preview = Join-Path $artifacts 'preview.bmp'
 $exe = Join-Path $artifacts 'scaling-webview-host.exe'
-[IO.File]::WriteAllText($fixture, $html, $utf8)
-
 & $Compiler @compilerFlags -municode `
     (Join-Path $PSScriptRoot 'scaling-webview-host.cpp') -o $exe -lole32 -loleaut32 -lruntimeobject -luser32
 if ($LASTEXITCODE -ne 0) { throw "Test host compilation failed ($LASTEXITCODE)" }
-& $exe $fixture $results $preview
-if ($LASTEXITCODE -ne 0) { throw "EdgeHTML tests could not run ($LASTEXITCODE). Artifacts: $artifacts" }
+# The scenarios mostly wait for timers and frames, so three hosts share them:
+# the label editor sweep at each panel width, and everything else.
+$sweep = 'keeps the label editor and its draft while Tab'
+$shards = @(if ($env:WINV_TEST_ONLY) { , @([string]$env:WINV_TEST_ONLY, '') } else {
+    @('', $sweep), @("$sweep.* 180 px", ''), @("$sweep.* 360 px", '')
+})
+$hosts = for ($i = 0; $i -lt $shards.Count; $i++) {
+    $fixture = Join-Path $artifacts "fixture-$i.html"
+    $page = $html.Replace("/*only*/''", (ConvertTo-Json $shards[$i][0])).Replace("/*skip*/''", (ConvertTo-Json $shards[$i][1]))
+    [IO.File]::WriteAllText($fixture, $page, $utf8)
+    $bitmap = if ($i -eq 0) { $preview } else { Join-Path $artifacts "preview-$i.bmp" }
+    $process = Start-Process -FilePath $exe -NoNewWindow -PassThru -ArgumentList @("`"$fixture`"", "`"$(Join-Path $artifacts "results-$i.json")`"", "`"$bitmap`"")
+    $null = $process.Handle # Keeps the exit code readable.
+    $process
+}
+$hosts | Wait-Process
+foreach ($process in $hosts) {
+    if ($process.ExitCode -ne 0) { throw "EdgeHTML tests could not run ($($process.ExitCode)). Artifacts: $artifacts" }
+}
 Add-Type -AssemblyName System.Drawing
 $image = [Drawing.Image]::FromFile($preview)
 try { $image.Save((Join-Path $artifacts 'preview.png'), [Drawing.Imaging.ImageFormat]::Png) }
 finally { $image.Dispose() }
-$report = [IO.File]::ReadAllText($results) | ConvertFrom-Json
-if ($report.PSObject.Properties['fatal']) {
-    throw "EdgeHTML page failure: $($report.fatal). Artifacts: $artifacts"
+# Every host runs the scaling tests; the first one's are reported.
+$report = $null
+for ($i = 0; $i -lt $shards.Count; $i++) {
+    $part = [IO.File]::ReadAllText((Join-Path $artifacts "results-$i.json")) | ConvertFrom-Json
+    if ($part.PSObject.Properties['fatal']) {
+        throw "EdgeHTML page failure: $($part.fatal). Artifacts: $artifacts"
+    }
+    if (-not $report) { $report = $part; continue }
+    foreach ($list in 'tests', 'errors', 'samples') {
+        $report.preview.$list = @($report.preview.$list) + @($part.preview.$list)
+    }
+    $report.preview.passed += $part.preview.passed
+    $report.preview.failed += $part.preview.failed
 }
+[IO.File]::WriteAllText($results, ($report | ConvertTo-Json -Depth 10), $utf8)
 Write-Output "Engine: $($report.scaling.engine)"
 Write-Output "Scaling: $($report.scaling.passed) passed, $($report.scaling.failed) failed"
 Write-Output "Preview: $($report.preview.passed) passed, $($report.preview.failed) failed"

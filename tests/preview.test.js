@@ -374,10 +374,12 @@ window.runPreviewTests = function () {
   function test(name, callback) {
     // WINV_TEST_ONLY runs the matching scenarios only, while iterating.
     if (window.__winvTestOnly && !new RegExp(window.__winvTestOnly, 'i').test(name)) return;
+    // The runner shares the scenarios among several hosts.
+    if (window.__winvTestSkip && new RegExp(window.__winvTestSkip, 'i').test(name)) return;
     sequence = sequence.then(function () {
-      var fixture = render(memoryStorage());
+      var fixture = render(memoryStorage()), started = Date.now();
       return Promise.resolve().then(function () { return callback(fixture); }).then(function () {
-        tests.push({ name: name, passed: true }); return cleanup(fixture);
+        tests.push({ name: name, passed: true, ms: Date.now() - started }); return cleanup(fixture);
       }, function (error) {
         tests.push({ name: name, passed: false, error: String(error.stack || error.message || error) }); return cleanup(fixture);
       });
@@ -2758,12 +2760,12 @@ window.runPreviewTests = function () {
   // 150 px and the default height, search on and off, first and last clip.
   // Each case types a draft, tabs through every button and back, scrolls the
   // popup and its buttons to both ends, then saves, cancels or clears.
-  test('Command keeps the label editor and its draft while Tab and scrolling move through its buttons', function (f) {
+  [180, 360].forEach(function (width) { test('Command keeps the label editor and its draft while Tab and scrolling move through its buttons at ' + width + ' px', function (f) {
     var entries = [], failures = [], combos = [], ids = ['ed-0', 'ed-7'];
     for (var i = 0; i < 8; i++) entries.push(f.add(i === 0 ? 'ed-0' : i === 7 ? 'ed-7' : 'ed-' + i, 'Clip number ' + i + ' with some longer text', i === 0 || i === 7));
     addPinAction(entries[0]); addPinAction(entries[7]);
     var scroller = panelScroller(f, 360, 332);
-    [180, 360].forEach(function (width) {
+    [width].forEach(function (width) {
       [50, 100, 150, 200].forEach(function (size) {
         ['one', 150, 'default'].forEach(function (height) {
           [false, true].forEach(function (search) {
@@ -2860,7 +2862,7 @@ window.runPreviewTests = function () {
     return chain.then(function () {
       assert(!failures.length, failures.length + ' of ' + combos.length + ' cases failed: ' + failures.slice(0, 8).join(' | '));
     });
-  });
+  }); });
 
   test('Command still closes the label editor for Escape, a deleted clip, a hidden panel and a history without the clip', function (f) {
     var entry = f.add('close-a', 'First clip text'), other = f.add('close-b', 'Second clip text', false);
