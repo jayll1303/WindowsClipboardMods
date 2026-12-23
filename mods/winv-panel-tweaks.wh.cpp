@@ -2799,12 +2799,13 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           'body.winv-theme{background:' + c.bg + '!important;color:' + c.ink + ';--foreground-primary-rest-color:' + c.ink +
             ';--foreground-secondary-rest-color:' + c.muted +
             ';--system-accent-color:' + c.accent + ';--text-on-accent-color:' + c.onAccent + '}',
-          'body.winv-theme .expanded-view-top-container{background:transparent!important}',
+          'body.winv-theme .expanded-view-top-container{background:transparent!important;padding-bottom:' + u(22) + '!important}',
           // Windows' tabs sit in 12 units of padding with 14 under them; the
-          // theme keeps them as close to its header as to the title row.
+          // theme keeps them as close to its header as to the title row. On the
+          // other tabs they stay in the same place and Windows' lists do too.
           on + ' .expanded-view-top-container{padding-bottom:0!important}',
-          on + ' .expanded-view-navigation .navigation-menu-item{padding-top:' + u(8) + '!important;padding-bottom:' + u(8) + '!important}',
-          on + ' .expanded-view-navigation .navigation-menu-item-selected-highlight{top:' + u(5) + '!important}',
+          'body.winv-theme .expanded-view-navigation .navigation-menu-item{padding-top:' + u(8) + '!important;padding-bottom:' + u(8) + '!important}',
+          'body.winv-theme .expanded-view-navigation .navigation-menu-item-selected-highlight{top:' + u(5) + '!important}',
           '.winv-theme-header{flex-shrink:0!important;display:grid!important;grid-template-columns:auto auto minmax(0,1fr) auto;align-items:center;justify-content:stretch!important;color:' + c.ink + ';padding:' + u(2) + ' 0 0;margin:0!important;box-sizing:border-box;max-width:100%}',
           '.winv-theme-header>.category-header-action:not(.winv-pinned-action){display:none!important}',
           '.winv-theme-header.winv-theme-tabs>.category-header-text{display:none}',
@@ -3034,7 +3035,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             nav + '-text:hover,' + nav + '-text-selected{color:' + c.ink + '!important}',
             nav + '-selected:before,' + nav + '-selected:after{content:"[";position:absolute;top:50%;left:' + u(2) + ';transform:translateY(-55%);font:' + u(18) + '/1 ' + mono + ';color:' + c.ink + '}',
             nav + '-selected:after{content:"]";left:auto;right:' + u(2) + '}',
-            on + ' .expanded-view-top-container{padding-top:0!important;padding-bottom:0!important}',
+            'body.winv-theme .expanded-view-top-container{padding-top:0!important;padding-bottom:' + u(24) + '!important}',
+            on + ' .expanded-view-top-container{padding-bottom:0!important}',
             // Search: a prompt and a block cursor in a square box.
             '.winv-theme-header-host{margin:0 ' + side(preset.margin) + ' ' + u(3) + '!important;padding-top:' + u(2) + ';border-bottom:' + hair + ' solid ' + c.line + '}',
             '.winv-theme-header-host.winv-theme-header-plain{padding-top:0;margin-bottom:' + u(8) + '!important}',
