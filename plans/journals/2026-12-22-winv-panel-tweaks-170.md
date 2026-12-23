@@ -1,7 +1,7 @@
 ---
 title: Win+V Panel Tweaks 1.7.0
 date: 2026-12-22
-summary: "Added the theme engine with the Command theme and the List layout on top of 1.6.0; the native panel is unchanged with Windows default. Shipped with two known issues by owner decision; final live check pending."
+summary: "Added the theme engine with the Command theme and the List layout on top of 1.6.0; the native panel is unchanged with Windows default. Both known issues were fixed before shipping; the owner checked the final build on their own panel."
 ---
 
 # Win+V Panel Tweaks 1.7.0
@@ -13,7 +13,9 @@ Command theme only, as 1.7.0 on the 1.6.0 release line. Work is on
 `jayll1303/winv-command-theme`, based on `origin/release/winv-1.5.x`
 (`c37734a`). Before starting, that branch's mod file was compared with the
 head of the open upstream PR ramensoftware/windhawk-mods#9024
-(`6e90aac`): they are identical.
+(`6e90aac`): they are identical. That PR merged on 2026-12-22 (upstream
+`7501fad`); upstream main's mod file is the same blob as this branch's base
+(`dcf0f7e`), so nothing from upstream needs merging.
 
 The theme code was ported from `feat/theme-concept-parity` (`10b3cd6`), which
 was built on 1.4.0 and still had Panel height (%). It was not merged: the
@@ -251,5 +253,10 @@ Changes:
   theme's color.
 - Upstream `compile_mod.py` built x86, x64 and ARM64; `pr_validation.py`
   reported no errors; symbol extraction succeeded.
-- Live panel: still needs the owner's check of this build, with the
-  "Panel layout" log lines.
+- Live panel: on 2026-12-23 the owner ran `4af8411` (blob `2be572a6`) in the
+  real Win+V panel with their own setup (about 1.25 display scale, search
+  off, GIF, Kaomoji and Symbols hidden, five items) and found it good. Other
+  scales, search on, Translucent and the other settings were not rechecked
+  live on this build.
+- Known limits: the theme-colored band above Windows' tab row (the kept title
+  row), and the older, separate IME Enter issue in search.

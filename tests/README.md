@@ -461,4 +461,6 @@ XAML itself does not run here.
 
 These tests do not run in the live panel: the title row's paint, the XAML
 sizes the layout log reports, the theme's colors over the real host and
-Translucent still need a live check.
+Translucent need a live check. The owner checked the 1.7.0 build in the live
+panel with their own setup (about 1.25 display scale, search off, hidden tabs,
+five items) and found it good; other setups are covered by these tests only.
