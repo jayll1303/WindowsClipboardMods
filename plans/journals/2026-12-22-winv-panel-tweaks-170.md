@@ -1,7 +1,7 @@
 ---
 title: Win+V Panel Tweaks 1.7.0
 date: 2026-12-22
-summary: "Added the theme engine with the Command and Terminal themes and the List layout on top of 1.6.0; the native panel is unchanged with Windows default. The owner checked Command on their own panel; Terminal awaits that check."
+summary: "Added the theme engine with the Command, Compact and Terminal themes on top of 1.6.0; the native panel is unchanged with Windows default. The owner checked Command on their own panel; Compact and Terminal await that check."
 ---
 
 # Win+V Panel Tweaks 1.7.0
@@ -62,6 +62,7 @@ still shows the row on Emoji.
 <!-- changelog:start -->
 
 * New "Clipboard theme" setting with a Command theme: a search bar with a "..." menu, All and Pinned tabs, one line per clip with a type icon or color swatch, outlined Alt 1-9 chips and key hints. Windows default keeps the native panel.
+* New Compact theme: one-line rows about half as high as Command's, with small colored type icons and Alt 1-9 labels. Command and Compact follow Windows' light or dark mode.
 * New Terminal theme: green on black in a monospace font, one double frame around the whole panel, a prompt in the title row, three-letter type codes and an inverted selected row.
 * On a narrow panel or at a large clip size, theme rows keep room for the text: the Alt labels are hidden first (Alt+1-9 still paste), then the padding, type icons and thumbnails shrink, then the icons and thumbnails are hidden.
 * With a theme, a clip's "..." or a right-click opens its menu as a popup without moving the clips; popups stay inside the panel at any width and clip size. Clear all moves into the header menu.
@@ -323,3 +324,18 @@ follows Windows' mode. The panel's script runs once per page load, so the
 open script passes Windows' current mode and a change shows at the next open.
 Options an earlier build stored stay in Windhawk's storage, unread. The header
 menu holds only Clear all, so it is not shown in the Pinned view.
+
+## Compact joins 1.7.0 (2026-12-23)
+
+The owner found that Compact's problem was the empty space at the top, not its
+rows, so Compact is back with its colors, icons and spacing as preset data.
+
+- Where the concept and the real panel conflict, usability in the panel wins;
+  `docs/clipboard-themes.md` lists the differences.
+- Compact has no key hints; the footer is a blank band, so a last row is never
+  cut. A fit keeps two rows' height (`leastRows`), because the label editor
+  does not fit in a panel one Compact row high, and the band covers the second.
+- An image with a known file name shows a picture icon. One without shows a
+  small thumbnail, because a size alone doesn't tell screenshots apart.
+- The long popup and label editor sweeps run in full for Command and over half
+  of the combinations for Compact (`WINV_TEST_FULL` runs all of them).

@@ -62,7 +62,7 @@
     { id: 'g-hex', label: '#E97752' },
     { id: 'g-note', label: 'Meet at 10 tomorrow' },
     { id: 'g-file', kind: 'file', label: 'Preview not available' },
-    { id: 'g-path', label: '/home/prod/voicebot/chore-working-trai/VQC/scores.json' },
+    { id: 'g-path', label: '/srv/projects/sample-app/reports/2026-12/scores.json' },
     { id: 'g-long', label: '// ==WindhawkMod==\n// @id              winv-panel-tweaks\n// @name Win+V Panel Tweaks' }
   ];
 

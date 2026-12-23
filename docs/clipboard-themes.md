@@ -1,12 +1,12 @@
 # Win+V clipboard themes
 
-Win+V Panel Tweaks 1.7.0 ships the theme engine with two themes, **Command**
-and **Terminal**. The [mod's embedded readme](../mods/winv-panel-tweaks.wh.cpp)
+Win+V Panel Tweaks 1.7.0 ships the theme engine with three themes,
+**Command**, **Compact** and **Terminal**. The [mod's embedded readme](../mods/winv-panel-tweaks.wh.cpp)
 describes the shipped behavior and settings. This page records the target
 design and how the release keeps the native panel and its settings intact.
 
-The other seven presets (Paper, Studio, Shelf, OLED, Liquid Glass,
-Neo Brutalism, Compact) and the Grid, Shelf and Split layouts stay on the
+The other six presets (Paper, Studio, Shelf, OLED, Liquid Glass and Neo
+Brutalism) and the Grid, Shelf and Split layouts stay on the
 `feat/theme-concept-parity` branch until each passes its own release checks.
 
 ## Command
@@ -54,6 +54,47 @@ Windows centers the clipboard list inside two wrappers and sizes it from the
 panel width. Command overrides both so the list takes the header's margins;
 the EdgeHTML suite checks the edges at 280, 360 and 540 px and at 1x and 1.5x
 scale.
+
+## Compact
+
+Show all nine quick-paste targets at once: a single line per clip, small icons
+and a fixed shortcut column. If the height or the text size prevents nine rows
+from fitting, the list scrolls and the focused row stays in view.
+
+![Compact concept with nine single-line clips labeled Alt 1 through Alt 9](theme-concepts/compact.png)
+
+Compact is data on the shared engine: an entry in `presets` (`installTheme`)
+with its palettes, row heights, text size and spacing, which `paint` and
+`fitLevel` both read, plus its own touches in `themed`. The
+[test render](../images/winv-theme-compact.png) matches the concept's
+search field and placeholder, bold All tab with a rule under the tabs, rows
+wider than the search field whose Alt labels end where the field ends, blue
+type icons, terminal icon, eyedropper in the clip's color, ruled rows and full
+height accent bar. Where the concept and the real panel conflict, usability in
+the panel decides. Known differences:
+
+- Rows are 26 units high; the concept's proportions give 28 at 360 px. With
+  Windows' title row and tabs, only 26 leaves room for nine rows and the
+  search field in the default 400 px panel.
+- The "..." button stays in the search field (or at the end of the tabs without
+  search), and hovered or selected rows show "..." and Pin. They are the only
+  way to Clear all and the clip menu with a mouse.
+- Windows' title row space and tabs stay above the search field.
+- Rows stop 8 units from the panel edge, more than in the concept, which
+  leaves Windows' scrollbar its place clear of the Alt labels.
+- Website and app logos and the map pin are not drawn: links, email addresses
+  and labels have the engine's icons. Icons are outlines without a light fill.
+- An image Windows has no file name for shows a thumbnail in the icon's place,
+  to tell screenshots apart. Pinned clips keep the pin after their name.
+- The background is one color; the concept's gradient is its wallpaper showing
+  through. Dark mode has its own palette, which the concept doesn't show.
+- An eyedropper too close to the background moves toward the text color until
+  it reaches a contrast of 3:1.
+
+Compact has no key hints. A blank band covers a last row that would be cut,
+and popups may cover the band. A panel fitted to one clip would be too low for
+the label editor, so a fit keeps the height of at least two rows (`leastRows`)
+and the band covers the second.
 
 ## Terminal
 
@@ -172,7 +213,7 @@ and how the page measured it. The log has sizes only.
 
 A theme has no settings of its own: the panel showed them in a page of
 controls during development, and the owner chose one good look per theme
-instead. Command follows Windows' light and dark mode, also when it changes
+instead. Command and Compact follow Windows' light and dark mode, also when it changes
 between two opens of the panel; Terminal is always green on black. High
 contrast uses Windows' colors, and Command fades in only while Windows'
 animations are on. Choices a development build stored are left in Windhawk's

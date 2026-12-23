@@ -16,8 +16,10 @@ The runner also builds and runs `preview-storage.test.cpp`,
 
 `-Compiler`, `-Package` and `-Source` can override the detected paths. Set
 `WINV_TEST_ONLY` to a pattern to run only the preview scenarios whose names
-match it, while iterating; the full run leaves it unset. Results,
-the generated HTML fixture and a screenshot are saved in a unique directory
+match it, while iterating; the full run leaves it unset and shares the
+scenarios among three hidden hosts, because one would pass the host's 10-minute
+limit. The merged results (`results.json`), the generated HTML fixtures and a
+screenshot are saved in a unique directory
 under `%LOCALAPPDATA%\Temp\opencode`. The runner closes its own WebView process.
 It never accesses clipboard content, installs hooks, or changes Windhawk state.
 
@@ -220,7 +222,7 @@ the native operation on the original history item.
 
 ## Coverage
 
-- 166 native settings cases include the production C++ source with in-memory
+- 169 native settings cases include the production C++ source with in-memory
   settings. They check input limits/defaults, visible item and text line
   limits, `scaleContent` to `keepScale` mapping (panel width or fitted items),
   independence of panel width and item size, the tab row flag, and the panel
@@ -238,12 +240,12 @@ the native operation on the original history item.
   sizes zero, negative, NaN or infinite, or both), make HasKey or Lookup fail,
   or leave out the HasKey symbol, and check that the panel keeps the caret
   placement inside the work area and that the log gives the matching reason.
-  Sixteen more check the theme setting: only Command is offered; Windows
-  default, an empty value, the eight presets left out of this release and
+  Seventeen more check the theme setting: Command and Compact are offered; Windows
+  default, an empty value, the seven presets left out of this release and
   invalid values leave the page configuration exactly as without a theme;
-  Command adds only its name and keeps width, item and line limits, position
+  a theme adds only its name and keeps width, item and line limits, position
   and the tab row flag; and a fitted height keeps the 32-DIP title row, also
-  while a theme hides it. Two more open a Command panel at 200% width,
+  while a theme hides it. Four more open each theme's panel at 200% width,
   centered, with fitted items and the title row hidden, placed at once or
   later: it stays centered and wide and keeps the fitted height. Four more
   release a WebView that went away and forget its title row state and theme
@@ -258,13 +260,14 @@ the native operation on the original history item.
   off, width-only changes, newly rendered rows, resetting to 100%, disabling
   the mod, the normal scale on the first open when the page got its size
   before the script, scaling changes without a new panel size, and removing
-  the tab row without a gap when only Clipboard is left. Two more repeat the
-  scale rules with Command (default, wider, fitted and tall panels with and
+  the tab row without a gap when only Clipboard is left. Two more per theme
+  repeat the scale rules (default, wider, fitted and tall panels with and
   without content scaling, including a live change) and the gapless tab row
-  removal under Command.
-- 170 defined asynchronous preview scenarios. Thirty-seven are Command theme cases
+  removal under it.
+- 210 defined asynchronous preview scenarios. Seventy-seven are theme cases
   (see [Clipboard themes](#clipboard-themes)), one checks that Windows default
-  gives the panel back to Windows' height once item fitting is off; the others retain the original 19 label,
+  gives the panel back to Windows' height once item fitting is off; the others
+  retain the original 19 label,
   persistence, cleanup and failure-handling cases; add 16 native delegation,
   keyboard, composition and teardown cases; cover 45 menu/editor geometry
   combinations; add nine native rectangle/replacement regressions; and add 12
@@ -317,8 +320,23 @@ history. Those behaviors still require live Windhawk testing.
 
 ## Clipboard themes
 
-1.7.0 ships the theme engine with two themes, Command and Terminal.
-The thirty-three EdgeHTML theme cases use synthetic items and Windows' installed CSS:
+1.7.0 ships three themes, Command, Compact and Terminal, on one engine. The EdgeHTML theme cases use synthetic items and Windows' installed CSS.
+`eachTheme` runs a case for Command and for Compact; `LOOKS` holds the sizes and colors
+that differ. The two long sweeps below run in full for Command and, to keep
+the suite short, over half of the combinations for Compact: the half that
+still pairs every value with every pair of the others. Set `WINV_TEST_FULL`
+to run all of them. "Command" below stands for either theme, except for the
+concept's details:
+
+- Compact draws its concept's details: the rule under the tabs, the shorter
+  search placeholder (Windows default gets its own back), no key hints, its
+  type icons, the eyedropper in the clip's color, the type icon for a named
+  image and a thumbnail in its place for an unnamed one, unboxed Alt labels, a
+  bar on the selected row only, and nine rows within 312 px of header and list.
+- A Compact panel fitted to one clip requests two rows' height for the label
+  editor and shows one clip above the band.
+- Native, Command and Compact, switched in every order while the panel is
+  open, each look the same as the first time, without leftovers.
 
 - Command draws one-line rows of the same height under the search bar and
   tabs, with the right type per row (labeled pin, text, hex swatch, link,
@@ -442,7 +460,7 @@ argument it draws the row into that file instead.
 The native storage suite checks that theme options an earlier build saved are
 neither passed to the page nor changed.
 
-To compare Command with its concept image, render it at the panel's default
+To compare a theme with its concept image, render it at the panel's default
 size:
 
 ```powershell
@@ -464,7 +482,7 @@ the 32 DIP title row. It opens the panel twice, with the clipboard view out
 of the DOM between opens, prints each open's requested heights, the fit and
 the layout, and frames the WebView with the title row in the color the page
 sent, next to the theme's concept. For Terminal the title row is drawn by the
-production code on real XAML elements. `-OwnerTheme terminal` picks the theme;
+production code on real XAML elements. `-OwnerTheme compact` or `terminal` picks the theme;
 `-OwnerSetup default` or `search` replays the default settings, without and
 with search; `-OwnerWidth`, `-OwnerItemScale`, `-OwnerLight` and
 `-OwnerLongClips` change one thing each. `-Owner old -Source <file>`

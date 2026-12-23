@@ -14,7 +14,7 @@ param(
     [ValidateSet('new', 'old')][string]$Owner,
     # With -Owner: the theme, Windows' mode, and the settings: 'owner' is the
     # owner's, 'default' the mod's defaults and 'search' those with search on.
-    [ValidateSet('command', 'terminal')][string]$OwnerTheme = 'command',
+    [ValidateSet('command', 'compact', 'terminal')][string]$OwnerTheme = 'command',
     [ValidateSet('owner', 'default', 'search')][string]$OwnerSetup = 'owner',
     [ValidateRange(50, 300)][int]$OwnerWidth = 100,
     [ValidateRange(50, 200)][int]$OwnerItemScale = 100,

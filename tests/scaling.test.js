@@ -301,7 +301,7 @@ window.runScalingTests = function () {
 
   // The same panels with each theme: a theme adds only its name to
   // the configuration, so Windows' scale and the mod's overrides stay as they are.
-  ['Command', 'Terminal'].forEach(function (name) {
+  ['Command', 'Compact', 'Terminal'].forEach(function (name) {
     function themed(panel, scaleContent, itemScale) {
       return Object.assign(JSON.parse(JSON.stringify(config(panel, scaleContent, itemScale))), { theme: name.toLowerCase() });
     }

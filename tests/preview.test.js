@@ -378,6 +378,7 @@ window.runPreviewTests = function () {
     if (window.__winvTestSkip && new RegExp(window.__winvTestSkip, 'i').test(name)) return;
     sequence = sequence.then(function () {
       var fixture = render(memoryStorage()), started = Date.now();
+      look = LOOKS.Command;
       return Promise.resolve().then(function () { return callback(fixture); }).then(function () {
         tests.push({ name: name, passed: true, ms: Date.now() - started }); return cleanup(fixture);
       }, function (error) {
@@ -1702,12 +1703,41 @@ window.runPreviewTests = function () {
   function each(nodes, callback) { Array.prototype.forEach.call(nodes, callback); }
   function themeArtifacts() {
     return document.querySelectorAll('.winv-theme-more,.winv-theme-all,.winv-theme-footer,.winv-theme-menu,#winv-theme-style,' +
-      '.winv-theme-list,.winv-theme-header,.winv-theme-header-host,.winv-theme-header-plain,.winv-theme-acting,.winv-theme-pin-cell,[data-winv-row],[data-winv-glyph],[data-winv-caption],[data-winv-place]').length +
+      '.winv-theme-list,.winv-theme-header,.winv-theme-header-host,.winv-theme-header-plain,.winv-theme-acting,.winv-theme-pin-cell,[data-winv-row],[data-winv-glyph],[data-winv-caption],[data-winv-named],[data-winv-place]').length +
       (document.body.classList.contains('winv-theme') || document.body.classList.contains('winv-theme-on') ? 1 : 0) +
       (document.body.style.getPropertyValue('--winv-theme-top') || document.body.style.getPropertyValue('--winv-theme-bottom') ? 1 : 0);
   }
-  function command(settings) {
-    return Object.assign({}, config, {theme:'command', quickPaste:true, clipboardSearch:true, pinnedView:true, pinnedButton:true}, settings || {});
+  // What a theme test needs to know of each theme: its row and key hint
+  // heights, row padding, palette and how its narrow rows step down.
+  var LOOKS = {
+    Command: { name:'command', row:48, hints:32, out:0, tab:0, pad:10, end:58, act:54, font:14, frame:60,
+      light:'rgb(244, 245, 251)', dark:'rgb(21, 25, 38)', step180:'2', chipSize:100, least:1 },
+    Compact: { name:'compact', row:26, hints:6, out:8, tab:6, pad:10, end:46, act:42, font:13, frame:24,
+      light:'rgb(230, 239, 252)', dark:'rgb(28, 33, 43)', step180:'1', chipSize:150, least:2 }
+  };
+  var look = LOOKS.Command;
+  // One scenario per theme; Command in the name stands for the theme.
+  function eachTheme(name, callback) {
+    Object.keys(LOOKS).forEach(function (key) {
+      test(name.replace(/Command/g, key), function (f) { look = LOOKS[key]; return callback(f); });
+    });
+  }
+  // The long sweeps run in full for Command. Compact, on the same engine,
+  // takes the half that still pairs every value with every pair of the others;
+  // WINV_TEST_FULL runs all of it.
+  function sweep(combos) {
+    if (look === LOOKS.Command || window.__winvTestFull) return combos;
+    return combos.filter(function (c) { return c.parity % 2 === 0; });
+  }
+  function themed(settings) {
+    return Object.assign({}, config, {theme:look.name, quickPaste:true, clipboardSearch:true, pinnedView:true, pinnedButton:true}, settings || {});
+  }
+  function contrast(a, b) {
+    var l = [a, b].map(function (color) {
+      var v = color.map(function (c) { c /= 255; return c <= .03928 ? c / 12.92 : Math.pow((c + .055) / 1.055, 2.4); });
+      return .2126 * v[0] + .7152 * v[1] + .0722 * v[2] + .05;
+    });
+    return Math.max(l[0], l[1]) / Math.min(l[0], l[1]);
   }
   // Windows' Clear all, which the theme's header menu holds.
   function clearAll(f, action) {
@@ -1719,7 +1749,7 @@ window.runPreviewTests = function () {
   }
   function rowBox(entry) { var r = entry.row.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(); }
 
-  test('Command draws one-line typed rows under a search bar and restores the native list', function (f) {
+  eachTheme('Command draws one-line typed rows under a search bar and restores the native list', function (f) {
     document.getElementById('viewmodel-css-variables').textContent = ':root{--expanded-view-scale-ratio:1;--debug-text-scale-factor:1}';
     var a = f.add('theme-a','Hidden original'), b = f.add('theme-b','Second\n  line');
     var hex = f.add('theme-hex','#E97752',false), url = f.add('theme-url','github.com/jayll1303',false);
@@ -1731,14 +1761,22 @@ window.runPreviewTests = function () {
     script(scalingAssets.restore);
     clearAll(f);
     var nativeBox = rowBox(long);
-    script(command({lightTheme:true, animations:true}));
+    script(themed({lightTheme:true, animations:true}));
     return settle().then(function () {
       assert(list.classList.contains('winv-theme-list'),'Command is not a list');
       assert(a.row.getAttribute('data-winv-index') === '1' && !nativeTextShown(a),'mask or shortcut missing');
       assert(a.row.querySelector('.winv-preview-label').textContent.indexOf('Work email') >= 0,'label not shown');
       var kinds = [[a,'pin'],[b,'txt'],[hex,'hex'],[url,'url'],[cmd,'cmd'],[mail,'mail'],[long,'txt']];
       kinds.forEach(function (k) { assert(k[0].row.getAttribute('data-winv-row') === k[1],'wrong row type for ' + k[0].item.id); });
-      assert(hex.row.style.getPropertyValue('--winv-swatch').toLowerCase() === '#e97752','missing swatch');
+      // Command draws the color as a swatch. Compact's eyedropper has it, darkened
+      // just enough (3:1) to show on the light panel.
+      var swatch = hex.row.style.getPropertyValue('--winv-swatch').toLowerCase();
+      if (look === LOOKS.Command) assert(swatch === '#e97752','missing swatch');
+      else {
+        var rgb = [1,3,5].map(function (i) { return parseInt(swatch.substr(i,2),16); });
+        var ratio = contrast(rgb, look.light.match(/\d+/g).map(Number));
+        assert(ratio >= 3 && ratio < 4 && rgb[0] > rgb[1] && rgb[1] > rgb[2],'eyedropper color ' + swatch + ' at ' + ratio);
+      }
       // Search, menu and tabs sit above the rows instead of under them.
       assert(header.querySelector('.winv-search-wrap') && header.querySelector('.winv-theme-more') &&
         header.querySelector('.winv-theme-all.winv-tab-on'),'missing header controls');
@@ -1779,12 +1817,12 @@ window.runPreviewTests = function () {
     return settle().then(function () {
       before = snapshot();
       assert(!themeArtifacts(),'native install drew a theme');
-      ['studio','paper','oled','Command','',null,'<x>'].forEach(function (name) {
+      ['studio','paper','oled','Command','Compact','Terminal','',null,'<x>'].forEach(function (name) {
         script(Object.assign({}, config, {theme:name}));
         assert(!themeArtifacts(),'unknown theme drew a theme: ' + name);
         assert(snapshot() === before,'unknown theme changed the native panel: ' + name);
       });
-      script(command());
+      script(themed());
       return settle();
     }).then(function () {
       assert(themeArtifacts(),'Command did not install');
@@ -1796,11 +1834,11 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command search on and off keeps the header usable and badges in filtered order', function (f) {
+  eachTheme('Command search on and off keeps the header usable and badges in filtered order', function (f) {
     var first = f.add('first', 'Apple', false), second = f.add('second', 'Banana', false), third = f.add('third', 'Cherry', false);
     var header = f.host.querySelector('.category-header-container');
     clearAll(f);
-    script(command({clipboardSearch:false}));
+    script(themed({clipboardSearch:false}));
     return settle().then(function () {
       assert(!header.querySelector('.winv-search-wrap') && !header.classList.contains('winv-theme-search'),'search box without search');
       var more = header.querySelector('.winv-theme-more').getBoundingClientRect(), all = header.querySelector('.winv-theme-all').getBoundingClientRect();
@@ -1808,7 +1846,7 @@ window.runPreviewTests = function () {
       assert([first, second, third].map(function (e) { return e.row.getAttribute('data-winv-index'); }).join() === '1,2,3','badges missing');
       f.native.shortcut(50, true, 64); f.native.shortcut(50, false, 64); f.native.shortcut(18, false, 0);
       assert(second.item.selected === 1 && first.item.selected === 0,'Alt+2 without search pasted the wrong row');
-      script(command());
+      script(themed());
       return settle();
     }).then(function () {
       assert(header.querySelector('.winv-search-wrap') && header.classList.contains('winv-theme-search'),'search box missing');
@@ -1831,14 +1869,14 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command keeps clip size, the Pinned view, quick-paste and label editing', function (f) {
+  eachTheme('Command keeps clip size, the Pinned view, quick-paste and label editing', function (f) {
     var loose = f.add('keep-loose', 'Unpinned clip', false), pinned = f.add('keep-pinned', 'Pinned clip');
     f.storage.setItem(storageKey(pinned.item.id), 'Saved label');
     var list = pinned.row.parentNode, small, big;
-    script(command({itemScale:100, clipboardSearch:false}));
+    script(themed({itemScale:100, clipboardSearch:false}));
     return settle().then(function () {
       small = pinned.row.getBoundingClientRect().height;
-      script(command({itemScale:150, clipboardSearch:false}));
+      script(themed({itemScale:150, clipboardSearch:false}));
       return settle();
     }).then(function () {
       big = pinned.row.getBoundingClientRect().height;
@@ -1868,12 +1906,12 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command opens a clip menu without moving the clips', function (f) {
+  eachTheme('Command opens a clip menu without moving the clips', function (f) {
     var a = f.add('menu-a', 'First clip', false), b = f.add('menu-b', 'Second clip', false), c = f.add('menu-c', 'Third clip', false);
     var list = a.row.parentNode, before;
     function boxes() { return [a, b, c].map(rowBox).join('|'); }
     function menuOf(e) { return e.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view'); }
-    script(command({clipboardSearch:false}));
+    script(themed({clipboardSearch:false}));
     return settle().then(function () {
       before = boxes();
       return openMenu(b);
@@ -1912,9 +1950,9 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command fits visible items by its one-line rows and the key hints', function (f) {
+  eachTheme('Command fits visible items by its one-line rows and the key hints', function (f) {
     var entries = [f.add('fit-a','One', false), f.add('fit-b','Two', false), f.add('fit-c','Three', false)];
-    var settings = command({maxItems:3, minItems:5, minLines:5, maxLines:6, clipboardSearch:false});
+    var settings = themed({maxItems:3, minItems:5, minLines:5, maxLines:6, clipboardSearch:false});
     script(settings);
     return settle().then(settle).then(function () {
       entries.forEach(function (e) { assert(!e.row.classList.contains('winv-text-card'), 'text line limits shaped a Command row'); });
@@ -1928,6 +1966,20 @@ window.runPreviewTests = function () {
       var expected = Math.ceil(32 + rows[2].bottom + 2 * step + footer.offsetHeight + 4);
       assert(Math.abs(sent - expected) <= 1, 'fitted height ' + sent + ' does not cover rows and key hints (' + expected + ')');
       assert(sent < 32 + rows[2].bottom + 2 * 78 + footer.offsetHeight, 'missing items were sized as Windows cards');
+    });
+  });
+
+  test('Compact fitted to one clip keeps room for the label editor and still shows one clip', function (f) {
+    var entries = [f.add('one-a','One'), f.add('one-b','Two', false), f.add('one-c','Three', false)];
+    panelScroller(f, 360, window.innerHeight);
+    look = LOOKS.Compact;
+    script(themed({clipboardSearch:false, minItems:1, maxItems:1}));
+    return settle().then(settle).then(function () {
+      var rows = entries.map(function (e) { return e.row.getBoundingClientRect(); });
+      var band = document.querySelector('.winv-theme-footer').getBoundingClientRect();
+      assert(Math.abs(band.top - rows[0].bottom) <= 1, 'the band does not start under the only visible clip: ' + band.top + ' ' + rows[0].bottom);
+      var expected = Math.ceil(32 + rows[1].bottom + look.hints + 4);
+      assert(Math.abs(lastHeight(f) - expected) <= 1, 'fitted height ' + lastHeight(f) + ' instead of ' + expected);
     });
   });
 
@@ -1945,10 +1997,10 @@ window.runPreviewTests = function () {
   }
   function cssVariables(text) { document.getElementById('viewmodel-css-variables').textContent = ':root{' + text + '}'; }
 
-  test('Command rows line up with the search field at any panel width and scale', function (f) {
+  eachTheme('Command rows line up with the search field at any panel width and scale', function (f) {
     var entries = [f.add('edge-a','One'), f.add('edge-b','github.com/jayll1303', false), f.add('edge-c','git status', false)];
     var dom = windowsWrappers(f), failures = [];
-    script(command());
+    script(themed());
     return settle().then(function () {
       [280, 360, 540].forEach(function (width) {
         [1, 1.5].forEach(function (ratio) {
@@ -1960,7 +2012,7 @@ window.runPreviewTests = function () {
           var host = f.host.getBoundingClientRect(), inset = 16 * ratio;
           entries.forEach(function (entry) {
             var row = entry.row.getBoundingClientRect();
-            if (Math.abs(row.left - search.left) > 1 || Math.abs(row.right - search.right) > 1 || Math.abs(tab.left - search.left) > 1)
+            if (Math.abs(row.left - search.left + look.out * ratio) > 1 || Math.abs(row.right - search.right - look.out * ratio) > 1 || Math.abs(tab.left - search.left - look.tab * ratio) > 1)
               failures.push(width + '@' + ratio + ' ' + entry.item.id + ' row ' + Math.round(row.left) + '-' + Math.round(row.right) +
                 ' search ' + Math.round(search.left) + '-' + Math.round(search.right) + ' tab ' + Math.round(tab.left));
           });
@@ -1980,7 +2032,7 @@ window.runPreviewTests = function () {
     f.storage.setItem(storageKey(label.item.id), 'Work email');
     windowsWrappers(f);
     clearAll(f);
-    script(command());
+    script(themed());
     return settle().then(function () {
       var header = f.host.querySelector('.category-header-container');
       var css = document.getElementById('winv-theme-style').textContent;
@@ -2021,10 +2073,10 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command key hints start below the last whole row when the panel opens', function (f) {
+  eachTheme('Command key hints start below the last whole row when the panel opens', function (f) {
     var entries = [];
     for (var i = 0; i < 30; i++) entries.push(f.add('cut-' + i, 'Clip ' + i, false));
-    script(command({maxItems:0}));
+    script(themed({maxItems:0}));
     return settle().then(function () {
       window.scrollTo(0, window.pageYOffset + f.host.getBoundingClientRect().top - 40);
       window.__winvPanelTweaks.runPassSync();
@@ -2034,7 +2086,7 @@ window.runPreviewTests = function () {
       rows.forEach(function (row, n) {
         assert(row.top >= top - 0.5 || row.bottom <= top + 1, 'row ' + n + ' is cut by the key hints (' + Math.round(row.top) + '-' + Math.round(row.bottom) + ', hints at ' + Math.round(top) + ')');
       });
-      assert(footer.offsetHeight >= 32 && footer.offsetHeight < 32 + step + 1, 'key hints grew past one row: ' + footer.offsetHeight);
+      assert(footer.offsetHeight >= look.hints && footer.offsetHeight < look.hints + step + 1, 'key hints grew past one row: ' + footer.offsetHeight);
       var list = entries[0].row.parentNode;
       assert(parseFloat(getComputedStyle(list).paddingBottom) >= footer.offsetHeight, 'the last row cannot scroll clear of the hints');
       window.scrollTo(0, 0);
@@ -2043,14 +2095,95 @@ window.runPreviewTests = function () {
     });
   });
 
+  test('Compact draws the concept details: a rule under the tabs, type icons, plain Alt labels and nine rows', function (f) {
+    var image = f.add('co-image','Image', false, 'image'), shot = f.add('co-shot','Image', false, 'image');
+    var cmd = f.add('co-cmd','git status', false), hex = f.add('co-hex','#E97752', false), note = f.add('co-note','Meet at 10 tomorrow', false);
+    var long = f.add('co-long','A long clip that keeps going well past the end of its one line row in the panel', false);
+    var label = f.add('co-label','Hidden original'), last = [f.add('co-8','Eight', false), f.add('co-9','Nine', false)];
+    f.storage.setItem(storageKey(label.item.id), 'Work email');
+    window.NativeBridge_8 = { getClipboardItemsAsync: function () {
+      return Promise.resolve([{ id: '{CO-IMAGE}', data: { availableFormats: { size: 1, 0: 'HTML Format' },
+        getHtmlFormatAsync: function () { return Promise.resolve('<img src="https://images.example/lake-cabin.jpg">'); } } }]);
+    } };
+    look = LOOKS.Compact;
+    windowsWrappers(f);
+    script(themed());
+    function pseudo(node, which) { return getComputedStyle(node, which); }
+    function px(value) { return parseFloat(String(value).replace(/^calc\(/, '')); }
+    function content(entry) { return entry.row.querySelector('.clipboard-history-items-list-item-content'); }
+    function frame(entry) { return entry.row.querySelector('.clipboard-history-items-list-item-imageframe'); }
+    return settle().then(settle).then(function () {
+      var header = f.host.querySelector('.category-header-container'), host = header.parentNode;
+      var css = document.getElementById('winv-theme-style').textContent;
+      assert(css.indexOf('-calc(') < 0 && css.indexOf('undefined') < 0 && css.indexOf('NaN') < 0, 'the theme CSS holds an invalid length');
+      assert(pseudo(header.querySelector('.winv-search-wrap'), '::after').display === 'none' && px(getComputedStyle(host).borderBottomWidth) > 0, 'the rule is not under the tabs');
+      assert(searchInput(f).getAttribute('placeholder') === 'Search clipboard', 'wrong search placeholder');
+      assert(pseudo(header.querySelector('.winv-pinned-action .category-header-action-content'), '::before').display === 'none', 'the Pinned tab has a pin');
+      assert(!document.querySelector('.winv-theme-footer').children.length, 'Compact shows key hints');
+      function glyph(entry) { return content(entry).getAttribute('data-winv-glyph'); }
+      assert(glyph(cmd) === '>_' && glyph(hex) === '\uEF3C' && glyph(note) === '\uE90A' && glyph(long) === '\uF000' && glyph(label) === '\uE8EC', 'wrong type icons');
+      assert(pseudo(content(hex), '::before').color === 'rgb(233, 119, 82)', 'the eyedropper has not the clip color: ' + pseudo(content(hex), '::before').color);
+      // A named image shows the type icon, an unnamed one itself in the same place.
+      assert(content(image).getAttribute('data-winv-caption') === 'lake-cabin.jpg' && getComputedStyle(frame(image)).display === 'none' &&
+        pseudo(content(image), '::before').display !== 'none', 'a named image has no type icon');
+      var thumb = frame(shot).getBoundingClientRect(), row = shot.row.getBoundingClientRect();
+      assert(thumb.width === 24 && thumb.height < row.height && pseudo(content(shot), '::before').display === 'none', 'an unnamed image does not show itself');
+      var text = long.row.querySelector('.clipboard-history-items-list-item-text').getBoundingClientRect();
+      assert(text.height <= 21 && text.right <= long.row.getBoundingClientRect().right - 40, 'a long clip runs under its Alt label');
+      assert(last[1].row.getAttribute('data-winv-index') === '9' && px(pseudo(last[1].row, '::after').borderTopWidth) === 0, 'the ninth Alt label is missing or boxed');
+      // Nine rows under the search field take less than Windows' 368 px page with its tabs.
+      var used = last[1].row.getBoundingClientRect().bottom - host.getBoundingClientRect().top;
+      assert(used <= 312, 'nine rows and the header take ' + used + ' px');
+      label.row.focus(); window.__winvPanelTweaks.runPassSync();
+      var bar = pseudo(label.row, '::before');
+      assert(bar.display === 'block' && px(bar.width) === 4 && pseudo(note.row, '::before').display === 'none', 'the accent bar is not on the selected row only');
+      script(Object.assign({}, config, {clipboardSearch:true}));
+      return settle();
+    }).then(function () {
+      assert(searchInput(f).getAttribute('placeholder') === 'Search clipboard...', 'Windows default kept the Compact placeholder');
+      delete window.NativeBridge_8;
+    }, function (error) { delete window.NativeBridge_8; throw error; });
+  });
+
+  test('switching native, Command, Compact, Terminal and back while the panel is open leaves each look as on its own', function (f) {
+    var entries = [f.add('tri-a','git status', false), f.add('tri-b','Pinned original'), f.add('tri-c','Image', false, 'image')];
+    f.storage.setItem(storageKey('tri-b'), 'Label');
+    windowsWrappers(f);
+    var seen = {}, chain = settle();
+    var shared = {clipboardSearch:true, quickPaste:true, pinnedView:true, pinnedButton:true, minItems:1, maxItems:3};
+    function snapshot() {
+      return entries.map(function (e) {
+        var c = getComputedStyle(e.row.querySelector('.clipboard-history-items-list-item-content'));
+        return [rowBox(e), c.paddingLeft, c.paddingRight, e.row.getAttribute('data-winv-index')].join();
+      }).join(';') + '|' + getComputedStyle(document.body).backgroundColor + '|' + lastHeight(f) + '|' + searchInput(f).getAttribute('placeholder');
+    }
+    ['', 'command', 'compact', 'terminal', 'command', '', 'terminal', 'compact', ''].forEach(function (name) {
+      chain = chain.then(function () {
+        script(Object.assign({}, config, shared, name ? {theme:name} : {}));
+        return settle();
+      }).then(settle).then(function () {
+        var now = snapshot();
+        if (seen[name]) assert(now === seen[name], (name || 'native') + ' changed after a switch: ' + now + ' instead of ' + seen[name]);
+        seen[name] = now;
+        assert(document.querySelectorAll('.winv-theme-footer').length === (name ? 1 : 0) && document.querySelectorAll('#winv-theme-style').length === (name ? 1 : 0), 'theme parts duplicated or left');
+        if (!name) assert(!themeArtifacts(), 'native kept theme state');
+      });
+    });
+    return chain.then(function () {
+      assert(seen.command !== seen.compact && seen.compact !== seen[''] && seen.terminal !== seen.compact, 'the looks do not differ');
+      altDigit(f, 1);
+      assert(entries[0].item.selected === 1, 'Alt+1 failed after switching');
+    });
+  });
+
   // Windows' Up and Down focus the next row that shows anywhere in the list
   // and scroll only when it is outside the list. The fixture cannot run that
   // search, so the rows are focused as it does, with focus().
-  test('Command keeps a row the arrow keys focus clear of the key hints and the header', function (f) {
+  eachTheme('Command keeps a row the arrow keys focus clear of the key hints and the header', function (f) {
     var entries = [];
-    for (var i = 0; i < 30; i++) entries.push(f.add('arrow-' + i, 'Clip ' + i, false));
+    for (var i = 0; i < 60; i++) entries.push(f.add('arrow-' + i, 'Clip ' + i, false));
     var scroller = panelScroller(f, 360, window.innerHeight);
-    script(command({clipboardSearch:false, maxItems:0}));
+    script(themed({clipboardSearch:false, maxItems:0}));
     return settle().then(function () {
       var footer = document.querySelector('.winv-theme-footer'), hints = footer.getBoundingClientRect().top;
       // The first row Windows counts as shown although the key hints cover it.
@@ -2074,7 +2207,7 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command keeps the scrollbar beside the rows and a tight tab bar without search', function (f) {
+  eachTheme('Command keeps the scrollbar beside the rows and a tight tab bar without search', function (f) {
     var entries = [];
     for (var i = 0; i < 12; i++) entries.push(f.add('bar-' + i, 'Clip ' + i, false));
     var scroller = panelScroller(f, 360, window.innerHeight);
@@ -2083,7 +2216,7 @@ window.runPreviewTests = function () {
     bar.style.height = scroller.clientHeight + 'px';
     scroller.appendChild(bar);
     var before = entries.map(rowBox).join(';');
-    script(command({clipboardSearch:false, maxItems:0}));
+    script(themed({clipboardSearch:false, maxItems:0}));
     return settle().then(function () {
       var host = document.querySelector('.winv-theme-header-host'), footer = document.querySelector('.winv-theme-footer');
       var b = bar.getBoundingClientRect(), h = host.getBoundingClientRect(), row = entries[0].row.getBoundingClientRect();
@@ -2117,28 +2250,28 @@ window.runPreviewTests = function () {
   }
   var ALL_TABS = ['recent', 'emoji', 'gif', 'kaomoji', 'symbol'];
 
-  test('Command fits its rows with the hidden tab row, minimum visible items and a larger scale', function (f) {
+  eachTheme('Command fits its rows with the hidden tab row, minimum visible items and a larger scale', function (f) {
     var nav = document.createElement('div');
     nav.className = 'expanded-view-navigation'; nav.style.height = '40px';
     nav.setAttribute('data-winv-hidden-row', ''); nav.hidden = true;
     f.host.parentNode.insertBefore(nav, f.host);
     var entries = [f.add('scale-a', 'One', false), f.add('scale-b', 'Two', false)];
     cssVariables('--expanded-view-scale-ratio:1.5;--debug-text-scale-factor:1');
-    script(command({hidden:ALL_TABS, hideTabRow:true, minItems:5, maxItems:6, itemScale:150}));
+    script(themed({hidden:ALL_TABS, hideTabRow:true, minItems:5, maxItems:6, itemScale:150}));
     return settle().then(settle).then(function () {
       assert(getComputedStyle(nav).display === 'none' && nav.getBoundingClientRect().height === 0, 'the hidden tab row came back under Command');
       var rows = entries.map(function (e) { return e.row.getBoundingClientRect(); }), step = rows[1].top - rows[0].top;
-      // Density Normal is 48 px per row, times the panel scale and the clip size.
-      assert(Math.abs(step - 48 * 1.5 * 1.5) < 2, 'rows ignore the scale or the clip size: ' + step);
+      // The theme's default density sets the row height, times the panel scale and the clip size.
+      assert(Math.abs(step - look.row * 1.5 * 1.5) < 2, 'rows ignore the scale or the clip size: ' + step);
       var footer = document.querySelector('.winv-theme-footer');
-      assert(Math.abs(footer.offsetHeight - 32 * 1.5) < 2, 'key hints ignore the panel scale: ' + footer.offsetHeight);
+      assert(Math.abs(footer.offsetHeight - look.hints * 1.5) < 2, 'key hints ignore the panel scale: ' + footer.offsetHeight);
       var expected = Math.ceil(32 + rows[1].bottom + 3 * step + footer.offsetHeight + 4), sent = lastHeight(f);
       assert(Math.abs(sent - expected) <= 1, 'fitted height ' + sent + ' does not reserve three scaled Command rows (' + expected + ')');
-      script(command({hidden:ALL_TABS, hideTabRow:true, minItems:5, maxItems:6, itemScale:100}));
+      script(themed({hidden:ALL_TABS, hideTabRow:true, minItems:5, maxItems:6, itemScale:100}));
       return settle();
     }).then(function () {
       var rows = entries.map(function (e) { return e.row.getBoundingClientRect(); }), step = rows[1].top - rows[0].top;
-      assert(Math.abs(step - 48 * 1.5) < 2, 'a live clip size change did not resize the rows: ' + step);
+      assert(Math.abs(step - look.row * 1.5) < 2, 'a live clip size change did not resize the rows: ' + step);
       var footer = document.querySelector('.winv-theme-footer');
       var expected = Math.ceil(32 + rows[1].bottom + 3 * step + footer.offsetHeight + 4);
       assert(Math.abs(lastHeight(f) - expected) <= 1, 'fitted height did not follow the live clip size change');
@@ -2152,11 +2285,11 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command search inside the Pinned view numbers and pastes only matching pinned clips', function (f) {
+  eachTheme('Command search inside the Pinned view numbers and pastes only matching pinned clips', function (f) {
     var loose = f.add('sp-loose', 'Alpha loose', false), first = f.add('sp-first', 'Alpha pinned');
     var other = f.add('sp-other', 'Beta pinned'), second = f.add('sp-second', 'Alpha second');
     var all = [loose, first, other, second];
-    script(command());
+    script(themed());
     return settle().then(function () {
       f.host.querySelector('.winv-pinned-action button').click();
       return settle();
@@ -2181,10 +2314,10 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command search finds a labeled clip by its label and its original while the label keeps masking it', function (f) {
+  eachTheme('Command search finds a labeled clip by its label and its original while the label keeps masking it', function (f) {
     var plain = f.add('ls-plain', 'Something else', false), labeled = f.add('ls-label', 'secret original token');
     f.storage.setItem(storageKey(labeled.item.id), 'Work email');
-    script(command());
+    script(themed());
     return settle().then(function () {
       return typeSearch(f, 'work');
     }).then(function () {
@@ -2203,13 +2336,13 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('switching between Windows default and Command while the panel is open keeps the settings and the view', function (f) {
+  eachTheme('switching between Windows default and Command while the panel is open keeps the settings and the view', function (f) {
     var loose = f.add('sw-loose', 'Apple loose', false), pinned = f.add('sw-pin', 'Apple pinned original');
     var other = f.add('sw-other', 'Banana pinned');
     var all = [loose, pinned, other];
     f.storage.setItem(storageKey(pinned.item.id), 'Apple label');
     var shared = {clipboardSearch:true, quickPaste:true, pinnedView:true, pinnedButton:true, itemScale:150, minItems:5, maxItems:3, hidden:['gif']};
-    var nativeSettings = Object.assign({}, config, shared), commandSettings = command(shared);
+    var nativeSettings = Object.assign({}, config, shared), commandSettings = themed(shared);
     var nativeBox, nativeHeight, nativeStyle;
     function viewKept(label) {
       assert(getComputedStyle(loose.row).display === 'none' && getComputedStyle(other.row).display === 'none' &&
@@ -2260,9 +2393,9 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command shows image and no-preview clips as rows of the same height', function (f) {
+  eachTheme('Command shows image and no-preview clips as rows of the same height', function (f) {
     var image = f.add('ic-image', 'Image', false, 'image'), none = f.add('ic-none', 'Unused', false, 'none'), text = f.add('ic-text', 'Text', false);
-    script(command());
+    script(themed());
     return settle().then(function () {
       assert(image.row.getAttribute('data-winv-row') === 'img', 'image clip is not an image row');
       var height = text.row.getBoundingClientRect().height;
@@ -2275,7 +2408,7 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command clip menu pins, unpins and deletes through Windows actions without pasting', function (f) {
+  eachTheme('Command clip menu pins, unpins and deletes through Windows actions without pasting', function (f) {
     var pinned = f.add('mp-pinned', 'Pinned clip'), loose = f.add('mp-loose', 'Loose clip', false), clicks = [];
     [pinned, loose].forEach(function (entry) {
       var li = document.createElement('li');
@@ -2286,7 +2419,7 @@ window.runPreviewTests = function () {
       li.addEventListener('click', function (event) { event.stopPropagation(); clicks.push(entry.item.id); entry.item.isPinned(!entry.item.isPinned()); });
     });
     function menuOf(e) { return e.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view'); }
-    script(command({clipboardSearch:false}));
+    script(themed({clipboardSearch:false}));
     return settle().then(function () {
       return openMenu(loose);
     }).then(function () {
@@ -2312,11 +2445,11 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('opening the panel under Command resets the search, closes the header menu and honors the pinned shortcut', function (f) {
+  eachTheme('opening the panel under Command resets the search, closes the header menu and honors the pinned shortcut', function (f) {
     var loose = f.add('po-loose', 'Loose clip', false), pinned = f.add('po-pin', 'Pinned clip');
     function open(pinnedOnly) { window.eval(scalingAssets.panelOpen + pinnedOnly + ',false)'); return settle(); }
     clearAll(f);
-    script(command());
+    script(themed());
     return settle().then(function () {
       return typeSearch(f, 'loose');
     }).then(function () {
@@ -2338,11 +2471,11 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command label editor opened from a filtered list takes typing and Escape before the search', function (f) {
+  eachTheme('Command label editor opened from a filtered list takes typing and Escape before the search', function (f) {
     var plain = f.add('le-plain', 'Something else', false), labeled = f.add('le-label', 'secret original token');
     f.storage.setItem(storageKey(labeled.item.id), 'Work email');
     var editor;
-    script(command());
+    script(themed());
     return settle().then(function () {
       return typeSearch(f, 'work');
     }).then(function () {
@@ -2370,36 +2503,36 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command follows Windows light and dark mode, also when it changes between opens, and ignores saved theme options', function (f) {
+  eachTheme('Command follows Windows light and dark mode, also when it changes between opens, and ignores saved theme options', function (f) {
     f.add('appearance', 'Text', false);
     function back() { return getComputedStyle(document.body).backgroundColor; }
     function open(light) { window.eval(scalingAssets.panelOpen + 'false,' + light + ')'); return settle(); }
     // An earlier build's saved choices: OLED, translucent, custom accent.
-    script(command({themeOptions:'2.4.2.3.3.3.4.ff0000', lightTheme:true}));
+    script(themed({themeOptions:'2.4.2.3.3.3.4.ff0000', lightTheme:true}));
     return settle().then(function () {
-      assert(back() === 'rgb(244, 245, 251)', 'light mode did not use the light colors: ' + back());
+      assert(back() === look.light, 'light mode did not use the light colors: ' + back());
       return open(false);
     }).then(function () {
-      assert(back() === 'rgb(21, 25, 38)', 'the next open kept the light colors: ' + back());
+      assert(back() === look.dark, 'the next open kept the light colors: ' + back());
       return open(true);
     }).then(function () {
-      assert(back() === 'rgb(244, 245, 251)', 'the next open kept the dark colors: ' + back());
-      script(command({lightTheme:false}));
+      assert(back() === look.light, 'the next open kept the dark colors: ' + back());
+      script(themed({lightTheme:false}));
       return settle();
     }).then(function () {
-      assert(back() === 'rgb(21, 25, 38)', 'dark mode did not use the dark colors: ' + back());
+      assert(back() === look.dark, 'dark mode did not use the dark colors: ' + back());
       var css = document.getElementById('winv-theme-style').textContent;
       assert(css.indexOf('@media (-ms-high-contrast:active)') >= 0, 'high contrast colors are missing');
       assert(css.indexOf('winv-enter') < 0 && css.indexOf('winv-pop 140ms') < 0, 'the theme fades with animations turned off');
-      script(command({animations:true}));
-      assert(document.getElementById('winv-theme-style').textContent.indexOf('winv-enter') >= 0, 'the theme does not fade in');
+      script(themed({animations:true}));
+      assert((document.getElementById('winv-theme-style').textContent.indexOf('winv-enter') >= 0) === (look === LOOKS.Command), 'only Command fades in');
     });
   });
 
-  test('Command label menu shows the original, brings the label back, saves a new label and clears it', function (f) {
+  eachTheme('Command label menu shows the original, brings the label back, saves a new label and clears it', function (f) {
     var entry = f.add('cl-label', 'secret original token');
     f.storage.setItem(storageKey(entry.item.id), 'Saved preview');
-    script(command({clipboardSearch:false}));
+    script(themed({clipboardSearch:false}));
     return settle().then(function () { return openMenu(entry); }).then(function () {
       assert(entry.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view').getAttribute('data-winv-place') === 'pop', 'the label menu is not the Command popup');
       revealCell(entry).click(); return settle();
@@ -2473,7 +2606,7 @@ window.runPreviewTests = function () {
     return scroller;
   }
 
-  test('Command popups stay inside a panel fitted to one clip and scroll to every action', function (f) {
+  eachTheme('Command popups stay inside a panel fitted to one clip and scroll to every action', function (f) {
     var entry = f.add('small-label', 'secret original token');
     f.storage.setItem(storageKey(entry.item.id), 'Work email');
     // Windows' Unpin action, so the menu holds the same five entries as the panel.
@@ -2481,7 +2614,7 @@ window.runPreviewTests = function () {
     // The panel fitted to one labeled clip: 150 px of list under the tabs.
     var scroller = panelScroller(f, 360, 150);
     clearAll(f);
-    script(command({clipboardSearch:false, minItems:1, maxItems:1}));
+    script(themed({clipboardSearch:false, minItems:1, maxItems:1}));
     function menuOf() { return entry.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view'); }
     return settle().then(function () { return openMenu(entry); }).then(function () {
       var menu = menuOf();
@@ -2520,11 +2653,18 @@ window.runPreviewTests = function () {
     });
   });
 
+  // Where a panel fitted to one clip ends: a theme with low rows keeps the
+  // height of more rows (see its own fit test).
+  function oneClip(entry) {
+    var r = entry.row.getBoundingClientRect();
+    return r.bottom + (look.least - 1) * r.height;
+  }
+
   // Every popup over the extremes of the valid settings: the smallest (50%)
   // and default panel width, clip size 50% (minimum), 100, 150 and 200%
   // (maximum), a panel fitted to one clip and the default height, search on
   // and off, and the first and last clip of a scrolled list.
-  test('Command popups keep every control reachable across panel widths, clip sizes, heights, search and list ends', function (f) {
+  eachTheme('Command popups keep every control reachable across panel widths, clip sizes, heights, search and list ends', function (f) {
     var entries = [];
     for (var i = 0; i < 8; i++) entries.push(f.add('sweep-' + i, 'Clip number ' + i + ' with some longer text', i === 0 || i === 7));
     f.storage.setItem(storageKey('sweep-0'), 'First label');
@@ -2536,7 +2676,7 @@ window.runPreviewTests = function () {
       [50, 100, 150, 200].forEach(function (size) {
         ['one', 'default'].forEach(function (height) {
           [false, true].forEach(function (search) {
-            ['first', 'last'].forEach(function (end) { combos.push({ width: width, size: size, height: height, search: search, end: end }); });
+            ['first', 'last'].forEach(function (end) { combos.push({ parity: [width === 360, size / 50, height === 'one', search, end === 'last'].reduce(function (n, v) { return n + Number(v); }, 0), width: width, size: size, height: height, search: search, end: end }); });
           });
         });
       });
@@ -2556,11 +2696,11 @@ window.runPreviewTests = function () {
       if (S().themeMenu) S().themeMenu();
       scroller.style.height = '332px'; scroller.scrollTop = 0;
       f.host.style.width = c.width + 'px'; scroller.style.width = c.width + 'px';
-      script(command({clipboardSearch:c.search, itemScale:c.size}));
+      script(themed({clipboardSearch:c.search, itemScale:c.size}));
       return settle().then(function () {
         var top = scroller.getBoundingClientRect().top;
         // One visible clip: the list ends under the first clip.
-        if (c.height === 'one') scroller.style.height = Math.ceil(entries[0].row.getBoundingClientRect().bottom - top + 2) + 'px';
+        if (c.height === 'one') scroller.style.height = Math.ceil(oneClip(entries[0]) - top + 2) + 'px';
         if (c.end === 'last') scroller.scrollTop = scroller.scrollHeight;
         window.__winvPanelTweaks.runPassSync();
         var s = scroller.getBoundingClientRect(), footer = document.querySelector('.winv-theme-footer');
@@ -2608,9 +2748,10 @@ window.runPreviewTests = function () {
       }));
     }
     var chain = settle();
+    combos = sweep(combos);
     combos.forEach(function (c) { chain = chain.then(function () { return run(c); }); });
     return chain.then(function () {
-      samples.push({ name: 'Command popup sweep', combos: combos.length, notes: notes });
+      samples.push({ name: look.name + ' popup sweep', combos: combos.length, notes: notes });
       assert(!failures.length, failures.length + ' unreachable: ' + failures.join(' | '));
     });
   });
@@ -2637,19 +2778,19 @@ window.runPreviewTests = function () {
       f.add('fit-text', 'Plain clip text that is long enough to fill any row width', false),
       f.add('fit-image', 'Image', false, 'image')];
   }
-  // EdgeHTML reports the unscaled font size here, so the theme's 14 px is scaled by the clip size.
-  function emOf(size) { return 14 * size / 100; }
+  // EdgeHTML reports the unscaled font size here, so the theme's text size is scaled by the clip size.
+  function emOf(size) { return look.font * size / 100; }
   function fitOf(f) { return f.host.querySelector('.clipboard-history-items-list').getAttribute('data-winv-fit'); }
 
   // Readable means at least four times the font size, about eight characters
   // of Segoe UI. At 200% a pinned clip's text gets about three times its
   // font size, some six characters, with its pin mark still shown.
-  test('Command keeps clip text readable in the narrowest panel at every clip size, selected or not', function (f) {
+  eachTheme('Command keeps clip text readable in the narrowest panel at every clip size, selected or not', function (f) {
     var entries = fitEntries(f), widths = {}, failures = [], chain = settle();
     entries.forEach(addPinAction);
     windowsWrappers(f); f.host.style.width = '180px';
     [50, 100, 150, 200].forEach(function (size) {
-      chain = chain.then(function () { script(command({itemScale:size})); return settle(); }).then(function () {
+      chain = chain.then(function () { script(themed({itemScale:size})); return settle(); }).then(function () {
         window.__winvPanelTweaks.runPassSync();
         var em = emOf(size), min = (size === 200 ? 3 : 4) * em;
         widths[size + '% step'] = fitOf(f) || '0';
@@ -2672,55 +2813,55 @@ window.runPreviewTests = function () {
     });
     return chain.then(function () {
       // Width and theme changes recalculate the step.
-      f.host.style.width = '360px'; script(command({itemScale:100})); return settle();
+      f.host.style.width = '360px'; script(themed({itemScale:100})); return settle();
     }).then(function () {
       window.__winvPanelTweaks.runPassSync();
       if (fitOf(f) !== null) failures.push('the default width kept step ' + fitOf(f));
       f.host.style.width = '180px'; window.__winvPanelTweaks.runPassSync();
-      // The image row's caption beside its actions needs the smaller thumbnail.
-      if (fitOf(f) !== '2') failures.push('narrowing to 180 px at 100% gave step ' + fitOf(f));
+      // Command's image caption beside its actions needs the smaller thumbnail.
+      if (fitOf(f) !== look.step180) failures.push('narrowing to 180 px at 100% gave step ' + fitOf(f));
       script(Object.assign({}, config, {itemScale:200})); return settle();
     }).then(function () {
       if (fitOf(f) !== null || f.host.querySelector('[data-winv-fit]')) failures.push('Windows default kept a narrow-row step');
-      samples.push({ name: 'Command narrow row text at 180 px', widths: widths });
+      samples.push({ name: look.name + ' narrow row text at 180 px', widths: widths });
       assert(!failures.length, failures.join(' | '));
     });
   });
 
-  test('Command hides the Alt chips on narrow rows and Alt digits still paste', function (f) {
+  eachTheme('Command hides the Alt chips on narrow rows and Alt digits still paste', function (f) {
     var first = f.add('alt-a', 'First clip text', false), second = f.add('alt-b', 'Second clip text', false);
     windowsWrappers(f); f.host.style.width = '180px';
-    script(command({itemScale:100}));
+    script(themed({itemScale:look.chipSize}));
     return settle().then(function () {
       window.__winvPanelTweaks.runPassSync();
       assert(fitOf(f) === '1', 'narrow rows did not step down to hiding the Alt chip: ' + fitOf(f));
       assert(second.row.getAttribute('data-winv-index') === '2', 'the second clip lost its shortcut number');
       assert(getComputedStyle(second.row, ':after').display === 'none', 'the Alt chip still shows');
-      assert(parseFloat(getComputedStyle(second.row.querySelector('.clipboard-history-items-list-item-content')).paddingRight) < 12,
+      assert(parseFloat(getComputedStyle(second.row.querySelector('.clipboard-history-items-list-item-content')).paddingRight) < 12 * look.chipSize / 100,
         'the chip padding was not given back to the text');
       altDigit(f, 2);
       assert(second.item.selected === 1 && first.item.selected === 0, 'Alt+2 did not paste the second clip with the chips hidden');
     });
   });
 
-  test('Command rows keep their look at the default panel width', function (f) {
+  eachTheme('Command rows keep their look at the default panel width', function (f) {
     var entries = fitEntries(f), failures = [], chain = settle();
     windowsWrappers(f); f.host.style.width = '360px';
     // From 150% a focused image row's actions can leave its caption too
     // little room, depending on Windows' action glyphs.
     [50, 100].forEach(function (size) {
-      chain = chain.then(function () { script(command({itemScale:size})); return settle(); }).then(function () {
+      chain = chain.then(function () { script(themed({itemScale:size})); return settle(); }).then(function () {
         window.__winvPanelTweaks.runPassSync();
         var k = size / 100, plain = entries[1], image = entries[2];
         if (fitOf(f) !== null) failures.push(size + '% stepped to ' + fitOf(f));
         var content = getComputedStyle(plain.row.querySelector('.clipboard-history-items-list-item-content'));
-        if (Math.abs(parseFloat(content.paddingRight) - 58 * k) > 1 || Math.abs(parseFloat(content.paddingLeft) - 10 * k) > 1)
+        if (Math.abs(parseFloat(content.paddingRight) - look.end * k) > 1 || Math.abs(parseFloat(content.paddingLeft) - look.pad * k) > 1)
           failures.push(size + '% padding is ' + content.paddingLeft + ' ' + content.paddingRight);
         if (getComputedStyle(plain.row, ':after').display === 'none') failures.push(size + '% hides the Alt chip');
         var frame = image.row.querySelector('.clipboard-history-items-list-item-imageframe').getBoundingClientRect();
-        if (Math.abs(frame.width - 60 * k) > 1) failures.push(size + '% thumbnail is ' + Math.round(frame.width) + ' px');
+        if (Math.abs(frame.width - look.frame * k) > 1) failures.push(size + '% thumbnail is ' + Math.round(frame.width) + ' px');
         var actions = plain.row.querySelector('.clipboard-history-items-list-item-actions-primary-view').getBoundingClientRect();
-        if (Math.abs(plain.row.getBoundingClientRect().right - actions.right - 54 * k) > 1) failures.push(size + '% actions moved');
+        if (Math.abs(plain.row.getBoundingClientRect().right - actions.right - look.act * k) > 1) failures.push(size + '% actions moved');
       });
     });
     return chain.then(function () { assert(!failures.length, failures.join(' | ')); });
@@ -2742,7 +2883,7 @@ window.runPreviewTests = function () {
   // 150 px and the default height, search on and off, first and last clip.
   // Each case types a draft, tabs through every button and back, scrolls the
   // popup and its buttons to both ends, then saves, cancels or clears.
-  [180, 360].forEach(function (width) { test('Command keeps the label editor and its draft while Tab and scrolling move through its buttons at ' + width + ' px', function (f) {
+  [180, 360].forEach(function (width) { eachTheme('Command keeps the label editor and its draft while Tab and scrolling move through its buttons at ' + width + ' px', function (f) {
     var entries = [], failures = [], combos = [], ids = ['ed-0', 'ed-7'];
     for (var i = 0; i < 8; i++) entries.push(f.add(i === 0 ? 'ed-0' : i === 7 ? 'ed-7' : 'ed-' + i, 'Clip number ' + i + ' with some longer text', i === 0 || i === 7));
     addPinAction(entries[0]); addPinAction(entries[7]);
@@ -2752,7 +2893,7 @@ window.runPreviewTests = function () {
         ['one', 150, 'default'].forEach(function (height) {
           [false, true].forEach(function (search) {
             ['first', 'last'].forEach(function (end) {
-              combos.push({ width: width, size: size, height: height, search: search, end: end, action: ['save', 'cancel', 'clear'][combos.length % 3] });
+              combos.push({ parity: [width === 360, size / 50, height === 'one', search, end === 'last'].reduce(function (n, v) { return n + Number(v); }, 0), width: width, size: size, height: height, search: search, end: end, action: ['save', 'cancel', 'clear'][combos.length % 3] });
             });
           });
         });
@@ -2776,9 +2917,9 @@ window.runPreviewTests = function () {
       ids.forEach(function (key) { f.storage.setItem(storageKey(key), 'Label of ' + key); });
       f.host.style.width = c.width + 'px'; scroller.style.width = c.width + 'px';
       scroller.style.height = '332px'; scroller.scrollTop = 0;
-      script(command({clipboardSearch:c.search, itemScale:c.size}));
+      script(themed({clipboardSearch:c.search, itemScale:c.size}));
       return settle().then(function () {
-        if (c.height === 'one') scroller.style.height = Math.ceil(entries[0].row.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top + 2) + 'px';
+        if (c.height === 'one') scroller.style.height = Math.ceil(oneClip(entries[0]) - scroller.getBoundingClientRect().top + 2) + 'px';
         else if (c.height === 150) scroller.style.height = '150px';
         if (c.end === 'last') scroller.scrollTop = scroller.scrollHeight;
         window.__winvPanelTweaks.runPassSync();
@@ -2840,17 +2981,18 @@ window.runPreviewTests = function () {
       });
     }
     var chain = settle();
+    combos = sweep(combos);
     combos.forEach(function (c, index) { chain = chain.then(function () { return run(c, index); }); });
     return chain.then(function () {
       assert(!failures.length, failures.length + ' of ' + combos.length + ' cases failed: ' + failures.slice(0, 8).join(' | '));
     });
   }); });
 
-  test('Command still closes the label editor for Escape, a deleted clip, a hidden panel and a history without the clip', function (f) {
+  eachTheme('Command still closes the label editor for Escape, a deleted clip, a hidden panel and a history without the clip', function (f) {
     var entry = f.add('close-a', 'First clip text'), other = f.add('close-b', 'Second clip text', false);
     f.storage.setItem(storageKey('close-a'), 'Saved');
     windowsWrappers(f);
-    script(command());
+    script(themed());
     function start() {
       f.native.stats.collapses = 0;
       return openEditor(entry).then(function (input) { return type(input, 'Unsaved'); }).then(afterFrames);
@@ -2880,12 +3022,12 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command keeps a menu where the wheel left it and reveals the item the next arrow key focuses', function (f) {
+  eachTheme('Command keeps a menu where the wheel left it and reveals the item the next arrow key focuses', function (f) {
     var entry = f.add('wheel-label', 'secret original token');
     f.storage.setItem(storageKey(entry.item.id), 'Work email');
     addPinAction(entry);
     var scroller = panelScroller(f, 360, 150);
-    script(command({clipboardSearch:false, minItems:1, maxItems:1}));
+    script(themed({clipboardSearch:false, minItems:1, maxItems:1}));
     return settle().then(function () { return openMenu(entry); }).then(function () {
       var menu = popupOf(entry);
       assert(menu.scrollHeight > menu.clientHeight + 1, 'the menu fits, so it cannot scroll');
@@ -2910,13 +3052,13 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command does not read a clip deleted while the lookup is pending when the filter hides every row', function (f) {
+  eachTheme('Command does not read a clip deleted while the lookup is pending when the filter hides every row', function (f) {
     var image = f.add('pend-image', 'Image', false, 'image'), other = f.add('pend-text', 'Alpha text', false);
     var reads = [], answer;
     window.NativeBridge_8 = { getClipboardItemsAsync: function () {
       return new Promise(function (resolve) { answer = resolve; });
     } };
-    script(command());
+    script(themed());
     return settle().then(function () {
       assert(typeof answer === 'function', 'the history lookup did not start');
       return typeSearch(f, 'zzz');
@@ -2933,7 +3075,7 @@ window.runPreviewTests = function () {
     }, function (error) { delete window.NativeBridge_8; throw error; });
   });
 
-  test('Command reads clip details only for clips without a label and forgets clips that leave the history', function (f) {
+  eachTheme('Command reads clip details only for clips without a label and forgets clips that leave the history', function (f) {
     var image = f.add('meta-image', 'Image', false, 'image'), labeled = f.add('meta-label', 'secret original token');
     f.storage.setItem(storageKey(labeled.item.id), 'Work email');
     var reads = [], lists = 0, pending = [], errorsBefore = errors.length;
@@ -2951,7 +3093,7 @@ window.runPreviewTests = function () {
     } };
     function caption(entry) { return entry.row.querySelector('.clipboard-history-items-list-item-content').getAttribute('data-winv-caption'); }
     function release() { var go = pending; pending = []; go.forEach(function (resolve) { resolve(); }); return settle(); }
-    script(command({clipboardSearch:false}));
+    script(themed({clipboardSearch:false}));
     return settle().then(function () {
       assert(lists === 1, 'the history was not read for the image');
       assert(reads.join() === 'meta-image', 'a labeled clip was read: ' + reads.join());
@@ -3005,7 +3147,7 @@ window.runPreviewTests = function () {
 
   // Saving fails, then works: the editor, its draft and the field stay, and
   // Save can be pressed again in the shortest editors.
-  test('Command keeps the label editor, its draft and a reachable Save when saving fails, and a retry saves', function (f) {
+  eachTheme('Command keeps the label editor, its draft and a reachable Save when saving fails, and a retry saves', function (f) {
     var entries = [], failures = [], combos = [];
     for (var i = 0; i < 8; i++) entries.push(f.add('sf-' + i, 'Clip number ' + i + ' with some longer text', i === 0 || i === 7));
     addPinAction(entries[0]); addPinAction(entries[7]);
@@ -3041,7 +3183,7 @@ window.runPreviewTests = function () {
       ids().forEach(function (key) { f.storage.setItem(storageKey(key), 'Label of ' + key); });
       f.host.style.width = c.width + 'px'; scroller.style.width = c.width + 'px';
       scroller.style.height = '332px'; scroller.scrollTop = 0;
-      script(command({clipboardSearch:false, itemScale:c.size}));
+      script(themed({clipboardSearch:false, itemScale:c.size}));
       return settle().then(function () {
         scroller.style.height = c.height + 'px';
         if (c.end === 'last') scroller.scrollTop = scroller.scrollHeight;
@@ -3092,7 +3234,7 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command does not read a clip the filter hides and reads it once the filter clears', function (f) {
+  eachTheme('Command does not read a clip the filter hides and reads it once the filter clears', function (f) {
     var image = f.add('filt-image', 'Image', false, 'image'), other = f.add('filt-text', 'Alpha text', false);
     var reads = [], answer, pending = [];
     function caption() { return image.row.querySelector('.clipboard-history-items-list-item-content').getAttribute('data-winv-caption'); }
@@ -3107,7 +3249,7 @@ window.runPreviewTests = function () {
     } };
     function release() { var go = pending; pending = []; go.forEach(function (done) { done(); }); return settle(); }
     function clear() { searchInput(f).focus(); f.native.press('Escape'); return settle(); }
-    script(command());
+    script(themed());
     return settle().then(function () {
       assert(typeof answer === 'function', 'the history lookup did not start');
       return typeSearch(f, 'Alpha');
@@ -3144,14 +3286,14 @@ window.runPreviewTests = function () {
     }, function (error) { delete window.NativeBridge_8; throw error; });
   });
 
-  test('themes keep Windows tabs, the hidden tabs and the hidden tab row', function (f) {
+  eachTheme('Command keeps Windows tabs, the hidden tabs and the hidden tab row', function (f) {
     f.add('tabs', 'Text');
     var nav = document.createElement('div'), gif = document.createElement('div'), emoji = document.createElement('div');
     nav.className = 'expanded-view-navigation';
     gif.id = 'navigation-menu-item-container-gif'; emoji.id = 'navigation-menu-item-container-emoji';
     gif.textContent = emoji.textContent = 'tab';
     nav.appendChild(emoji); nav.appendChild(gif); document.body.appendChild(nav);
-    script(command({hidden:['gif']}));
+    script(themed({hidden:['gif']}));
     return settle().then(function () {
       assert(document.body.classList.contains('winv-theme-on'),'theme is off');
       assert(getComputedStyle(nav).display !== 'none' && emoji.offsetWidth > 0,'theme hid the Windows tabs');
@@ -3159,7 +3301,7 @@ window.runPreviewTests = function () {
       assert(getComputedStyle(nav).color !== '' && document.body.classList.contains('winv-theme'),'tabs are not themed');
       // With every tab hidden, the row's own rule still removes it under a theme.
       nav.setAttribute('data-winv-hidden-row', ''); nav.hidden = true;
-      script(command({hidden:['recent','emoji','gif','kaomoji','symbol'], hideTabRow:true}));
+      script(themed({hidden:['recent','emoji','gif','kaomoji','symbol'], hideTabRow:true}));
       return settle();
     }).then(function () {
       assert(getComputedStyle(nav).display === 'none','theme showed the hidden tab row');
@@ -3168,11 +3310,11 @@ window.runPreviewTests = function () {
     }, function (error) { nav.parentNode.removeChild(nav); throw error; });
   });
 
-  test('theme menu holds Clear all outside the Pinned view, by mouse and keyboard', function (f) {
+  eachTheme('Command header menu holds Clear all outside the Pinned view, by mouse and keyboard', function (f) {
     f.add('menu','Original');
     var header = f.host.querySelector('.category-header-container'), cleared = 0;
     var action = clearAll(f, function () { cleared++; });
-    script(command());
+    script(themed());
     return settle().then(function () {
       var more = header.querySelector('.winv-theme-more');
       assert(getComputedStyle(action).display === 'none','native Clear all still shown');
