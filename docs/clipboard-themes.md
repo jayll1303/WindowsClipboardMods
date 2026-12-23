@@ -1,11 +1,11 @@
 # Win+V clipboard themes
 
-Win+V Panel Tweaks 1.7.0 ships the theme engine with one theme, **Command**,
-and one layout, **List**. The [mod's embedded readme](../mods/winv-panel-tweaks.wh.cpp)
+Win+V Panel Tweaks 1.7.0 ships the theme engine with two themes, **Command**
+and **Terminal**, and one layout, **List**. The [mod's embedded readme](../mods/winv-panel-tweaks.wh.cpp)
 describes the shipped behavior and settings. This page records the target
 design and how the release keeps the native panel and its settings intact.
 
-The other eight presets (Paper, Studio, Shelf, OLED, Terminal, Liquid Glass,
+The other seven presets (Paper, Studio, Shelf, OLED, Liquid Glass,
 Neo Brutalism, Compact) and the Grid, Shelf and Split layouts stay on the
 `feat/theme-concept-parity` branch until each passes its own release checks.
 
@@ -55,6 +55,49 @@ panel width. Command overrides both so the list takes the header's margins;
 the EdgeHTML suite checks the edges at 280, 360 and 540 px and at 1x and 1.5x
 scale.
 
+## Terminal
+
+One phosphor green on near-black, a monospace font and square corners. The
+selected row is a solid green block with dark text.
+
+![Terminal concept with a double frame, type codes and an inverted row](theme-concepts/terminal.png)
+
+The [test render](../images/winv-theme-terminal.png) is the page in EdgeHTML
+under the title row as the mod draws it on real XAML elements, with synthetic
+clips; it is not a screenshot of the live panel.
+
+**One frame.** The double line runs around the whole panel. Windows' title row
+is a XAML element above the page, so the mod draws the frame's top there and
+the page draws the sides and the bottom, both at 4 and 8 DIP from the panel's
+edge. Those distances don't follow the panel scale, because the title row
+doesn't either; everything inside the frame does. The lines are whole device
+pixels in the page.
+
+**Title row.** It shows `C:\> clipboard` and `Win+V`. The block cursor stands
+there while search is off and moves into the search field when it is on. On
+Emoji and the other tabs only the prompt stays. Below 240 DIP of width `Win+V`
+is left out. The page sends the texts and colors; the mod accepts only a short
+line of plain characters. Its elements have no event handlers, and Windows'
+own contents come back as they were on a theme change and on unload.
+
+**Colors.** The System appearance is green on black in both Windows modes.
+Only Appearance: Light, chosen by the user, gives dark green on pale green.
+High contrast hides the frame and keeps Windows' colors.
+
+Known differences from the concept:
+
+- Windows' tabs stay above the header, in the theme's green, with the open
+  one in brackets; the title row above them is not in the concept.
+- The "..." menu is at the end of the header, and the selected row shows
+  "..." and Pin before its Alt label.
+- The font is Consolas, which every Windows 11 has.
+- A row is 38 units high at the Normal density, so that five clips fit
+  Windows' default height with search on.
+- An image without a known name shows a small thumbnail, tinted green until
+  its row is selected, and its size. A copied file has the code FIL; an email
+  address counts as TXT.
+- The background is flat.
+
 ## Popups in a short panel
 
 Every control of the four popups (clip menu, label editor, header menu, Theme
@@ -94,7 +137,7 @@ scroll keeps the position the user scrolled to.
   settings, including the hidden tab row, work as in 1.6.0. Windows' Emoji,
   GIF, Kaomoji and Symbols tabs stay, in the theme's colors.
 - While a theme is active the native "Emoji and more" title row keeps its
-  32 DIP but shows nothing and takes the theme's background color, which the
+  32 DIP but hides its contents (Terminal draws its own) and takes the theme's background color, which the
   page sends; Escape closes the panel. Windows sizes the WebView to the panel
   minus that row whether it shows or not, so taking the row out left an
   unthemed strip above and below the page. Windows default, disabling or
@@ -102,10 +145,10 @@ scroll keeps the position the user scrolled to.
 
 ### Sizing with one-line rows
 
-Command shows one line per clip, so "Minimum text lines" and "Maximum text
+A theme shows one line per clip, so "Minimum text lines" and "Maximum text
 lines" apply only to Windows' native cards. "Maximum visible items" fits the
-first visible Command rows, and "Minimum visible items" reserves missing rows
-at Command's row height. The fitted height includes the key hints at the
+first visible rows, and "Minimum visible items" reserves missing rows
+at the theme's row height. The fitted height includes the key hints at the
 bottom. When the panel is not fitted, the key hints start where the last whole
 row ends instead of cutting a row in half; item fitting still counts only the
 hints' own height, so the two do not feed each other. The page counts the
@@ -159,10 +202,12 @@ its rows to the `data-layout` selectors in `paint`, and give it its own tests.
 The automated checks are listed in [tests/README.md](../tests/README.md#clipboard-themes).
 Before each release, check in the live panel:
 
-1. Command with search on and off, keyboard navigation, pinned labels and
+1. Each theme with search on and off, keyboard navigation, pinned labels and
    quick-paste, at 100% and a larger display scale.
-2. Maximum and minimum visible items with Command, with and without the
+2. Maximum and minimum visible items with each theme, with and without the
    hidden tab row.
-3. Switching back to Windows default restores the native panel and its title
+3. Terminal: the frame meets without a gap or step between the title row and
+   the page, at each display scale in use, also on Emoji and in high contrast.
+4. Switching back to Windows default restores the native panel and its title
    row without restarting, and Win+. still opens Emoji.
-4. Disabling the mod restores the native panel.
+5. Disabling the mod restores the native panel.

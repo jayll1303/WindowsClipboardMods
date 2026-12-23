@@ -11,8 +11,8 @@ Windows' legacy EdgeHTML WebView, the same rendering engine as the Win+V panel.
 It reads the clipboard panel's installed `app.appx` for its real CSS, Knockout
 and `ViewDimensionsProvider`. These Microsoft assets are not copied into git.
 If the package layout changes, extraction fails rather than using fallback CSS.
-The runner also builds and runs `preview-storage.test.cpp` and
-`preview-bridge.test.cpp`.
+The runner also builds and runs `preview-storage.test.cpp`,
+`preview-bridge.test.cpp` and `title-row.test.cpp`.
 
 `-Compiler`, `-Package` and `-Source` can override the detected paths. Set
 `WINV_TEST_ONLY` to a pattern to run only the preview scenarios whose names
@@ -317,7 +317,7 @@ history. Those behaviors still require live Windhawk testing.
 
 ## Clipboard themes
 
-1.7.0 ships the theme engine with one theme, Command, and one layout, List.
+1.7.0 ships the theme engine with two themes, Command and Terminal, and one layout, List.
 The thirty-three EdgeHTML theme cases use synthetic items and Windows' installed CSS:
 
 - Command draws one-line rows of the same height under the search bar and
@@ -435,7 +435,14 @@ The thirty-three EdgeHTML theme cases use synthetic items and Windows' installed
   Cancel, a failed save, Retry and Apply are checked with the Appearance
   control.
 
-The native storage suite checks that Command's options are stored per Windows
+`title-row.test.cpp` builds the panel's title row from real XAML elements in a
+hidden window and runs the production title code on them: the frame, texts and
+colors for Terminal, the plain band for Command, reopening, elements XAML
+created again, and an exact restore on a theme change, Windows default and
+unload. It never shows a window or takes focus. With a file name as its first
+argument it draws the row into that file instead.
+
+The native storage suite checks that each theme's options are stored per Windows
 account, survive clearing labels, and that other preset names and unsafe
 option strings are rejected.
 
@@ -461,11 +468,15 @@ host resizes the WebView the way the panel does: the requested height minus
 the 32 DIP title row. It opens the panel twice, with the clipboard view out
 of the DOM between opens, prints each open's requested heights, the fit and
 the layout, and frames the WebView with the title row in the color the page
-sent, next to `docs/theme-concepts/command.png`. `-Owner old -Source <file>`
+sent, next to the theme's concept. For Terminal the title row is drawn by the
+production code on real XAML elements. `-OwnerTheme terminal` picks the theme;
+`-OwnerSetup default` or `search` replays the default settings, without and
+with search; `-OwnerWidth`, `-OwnerItemScale`, `-OwnerLight` and
+`-OwnerLongClips` change one thing each. `-Owner old -Source <file>`
 replays an earlier release, which took the title row out of the request and
 whose WebView kept its height, centered with a strip above and below. The
-frame is a model of Windows' XAML, built from the owner's measurements; the
-XAML itself does not run here.
+frame is a model of Windows' XAML, built from the owner's measurements;
+Windows' own XAML does not run here.
 
 These tests do not run in the live panel: the title row's paint, the XAML
 sizes the layout log reports, the theme's colors over the real host and

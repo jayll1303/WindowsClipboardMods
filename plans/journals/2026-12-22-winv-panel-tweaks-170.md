@@ -1,7 +1,7 @@
 ---
 title: Win+V Panel Tweaks 1.7.0
 date: 2026-12-22
-summary: "Added the theme engine with the Command theme and the List layout on top of 1.6.0; the native panel is unchanged with Windows default. Both known issues were fixed before shipping; the owner checked the final build on their own panel."
+summary: "Added the theme engine with the Command and Terminal themes and the List layout on top of 1.6.0; the native panel is unchanged with Windows default. The owner checked Command on their own panel; Terminal awaits that check."
 ---
 
 # Win+V Panel Tweaks 1.7.0
@@ -62,10 +62,11 @@ still shows the row on Emoji.
 <!-- changelog:start -->
 
 * New "Clipboard theme" setting with a Command theme: a search bar with a "..." menu, All and Pinned tabs, one line per clip with a type icon or color swatch, outlined Alt 1-9 chips and key hints. Windows default keeps the native panel.
-* On a narrow panel or at a large clip size, Command rows keep room for the text: the Alt chips are hidden first (Alt+1-9 still paste), then the padding, type icons and thumbnails shrink, then the icons and thumbnails are hidden.
+* New Terminal theme: green on black in a monospace font, one double frame around the whole panel, a prompt in the title row, three-letter type codes and an inverted selected row.
+* On a narrow panel or at a large clip size, theme rows keep room for the text: the Alt labels are hidden first (Alt+1-9 still paste), then the padding, type icons and thumbnails shrink, then the icons and thumbnails are hidden.
 * Theme settings in the "..." menu change the appearance, material, accent, density, corners and animation, saved per Windows account. Layout lists List for now.
 * With a theme, a clip's "..." or a right-click opens its menu as a popup without moving the clips; popups stay inside the panel at any width and clip size. Clear all moves into the header menu.
-* Panel width and position, item fitting, clip size, hidden tabs and the hidden tab row, pinned labels, search and quick-paste work with the theme. Command rows always show one line, so the text line limits apply only to Windows' cards.
+* Panel width and position, item fitting, clip size, hidden tabs and the hidden tab row, pinned labels, search and quick-paste work with the themes. Theme rows always show one line, so the text line limits apply only to Windows' cards.
 
 <!-- changelog:end -->
 
@@ -285,3 +286,30 @@ byte-identical image before and after these changes.
   live.
 - Known limits: the theme-colored band above Windows' tab row (the kept title
   row), and the older, separate IME Enter issue in search.
+
+## Terminal joins 1.7.0 (2026-12-23)
+
+1.7.0 had not been released, and the owner chose to ship Terminal beside
+Command in it, after dropping a trial of the Compact preset. Work is on
+`jayll1303/winv-terminal-theme`, from the merge of the Command branch
+(`fe9fb9a`).
+
+- Row sizes, margins, key hints and type marks moved from the shared code into
+  each preset. Command's pictures stay identical.
+- Terminal's frame has to include the title row, which is XAML above the page.
+  The page's `paint` message, which carried only a color, now also carries the
+  frame's color and two short texts. The mod adds its own grid of borders and
+  text blocks to the title row, without event handlers, so nothing of the mod
+  stays in the panel after unload.
+- Bug found by running the title code on real XAML elements in a hidden
+  window: the saved state of the title row held weak references, which XAML
+  elements lost while still on screen, so parts of the native row stayed
+  hidden after switching back to Windows default. The state now holds the
+  elements themselves until it restores them. This affected Command too.
+- EdgeHTML blurs borders thinner than one CSS pixel at 1.25 scale, so the
+  frame's lines are backgrounds of whole device pixels.
+
+The first build was checked with the quick tests only. The long matrix (every
+popup, width, clip size and failure case that Command goes through) waits for
+the owner's opinion of the look. The live panel has not been seen with
+Terminal.

@@ -179,12 +179,12 @@ int main(int argc, char** argv) {
     if (argc != 2) return 2;
     try {
         int checks = 0;
-        // This release offers only Command; other saved values keep the native panel.
-        Check(std::size(kThemes) == 1 && kThemes[0] == L"command", "Unexpected theme list");
+        // This release offers Command and Terminal; other saved values keep the native panel.
+        Check(std::size(kThemes) == 2 && kThemes[0] == L"command" && kThemes[1] == L"terminal", "Unexpected theme list");
         themeSetting = L"";
         LoadSettings();
         std::wstring nativeConfig = g_pageConfig;
-        for (auto value : {L"native", L"", L"paper", L"studio", L"shelf", L"oled", L"terminal",
+        for (auto value : {L"native", L"", L"paper", L"studio", L"shelf", L"oled", L"Terminal",
                            L"glass", L"neo", L"compact", L"Command", L"oops'bad"}) {
             themeSetting = value;
             LoadSettings();
@@ -192,18 +192,20 @@ int main(int argc, char** argv) {
                   "A native or unknown theme changed the page configuration");
             checks++;
         }
-        // Command adds only its name; sizing, position and the tab row stay as set.
+        // A theme adds only its name; sizing, position and the tab row stay as set.
         settings = {150, 6, 120, false, 2, 4, 5, true, L"center"};
         themeSetting = L"";
         LoadSettings();
         nativeConfig = g_pageConfig;
-        themeSetting = L"command";
-        LoadSettings();
-        Check(g_theme == L"command" && g_pageConfig == nativeConfig.substr(0, nativeConfig.find(L",pinnedView:")) +
-                  L",theme:'command'" + nativeConfig.substr(nativeConfig.find(L",pinnedView:")),
-              "Command changed other settings in the page configuration");
-        Check(g_panelWidthPercent == 150 && g_centerPanel, "Command changed the panel size or position");
-        checks++;
+        for (std::wstring name : {L"command", L"terminal"}) {
+            themeSetting = name.c_str();
+            LoadSettings();
+            Check(g_theme == name && g_pageConfig == nativeConfig.substr(0, nativeConfig.find(L",pinnedView:")) +
+                      L",theme:'" + name + L"'" + nativeConfig.substr(nativeConfig.find(L",pinnedView:")),
+                  "A theme changed other settings in the page configuration");
+            Check(g_panelWidthPercent == 150 && g_centerPanel, "A theme changed the panel size or position");
+            checks++;
+        }
         themeSetting = L"";
         settings = {};
         // A fitted height counts the title row, which keeps its place with a
@@ -355,30 +357,31 @@ int main(int argc, char** argv) {
             }
         }
 
-        // Command with a wider, centered panel and fitted items: the width and
+        // A theme with a wider, centered panel and fitted items: the width and
         // position stay as set and the fitted height keeps the title row,
         // whether the shell places the panel at once or later.
-        for (bool placeNow : {true, false}) {
+        for (auto [theme, placeNow] : {std::pair{L"command", true}, {L"command", false},
+                                       {L"terminal", true}, {L"terminal", false}}) {
             AvailableSizes sizes = withCenter;
             settings = {};
             settings.width = 200;
             settings.maxItems = 4;
             settings.hideAllTabs = true;
             settings.position = L"center";
-            themeSetting = L"command";
+            themeSetting = theme;
             LoadSettings();
-            Check(g_theme == L"command" && g_centerPanel && g_panelWidthPercent == 200,
-                  "Command changed the width or position settings");
+            Check(g_theme == theme && g_centerPanel && g_panelWidthPercent == 200,
+                  "A theme changed the width or position settings");
             g_placeNow = placeNow;
             g_fittedHeight = 300;
             g_hiddenTitle.push_back({});
             OpenPanel(sizes);
             float fitted = std::min(300.0f, workArea.Height);
-            Check(g_placement.shown && IsShownInWorkArea(workArea), "Command's panel was not placed");
-            Check(g_placement.type == kCenterScreenPositionType, "Command's panel was not centered");
-            Check(g_placement.width == wider, "Command's panel lost its width");
+            Check(g_placement.shown && IsShownInWorkArea(workArea), "A theme's panel was not placed");
+            Check(g_placement.type == kCenterScreenPositionType, "A theme's panel was not centered");
+            Check(g_placement.width == wider, "A theme's panel lost its width");
             Check(g_requestedHeight == fitted && g_placement.height == fitted,
-                  "Command's fitted height lost the title row");
+                  "A theme's fitted height lost the title row");
             g_hiddenTitle.clear();
             g_fittedHeight = 0;
             themeSetting = L"";

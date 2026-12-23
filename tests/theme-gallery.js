@@ -22,7 +22,8 @@
     if (s && s.previewStoreResult) s.previewStoreResult({ request: request.request, session: request.session, ok: true, labels: galleryLabels });
   };
   // The store answers with the labels the page started with.
-  var galleryLabels = gallery.owner ? {} : { 'g-label': 'Work email' };
+  // The Command replay stays as first recorded, without a label.
+  var galleryLabels = gallery.owner && gallery.theme === 'command' ? {} : { 'g-label': 'Work email' };
   function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
   function lastMessage(op) {
     for (var i = messages.length - 1; i >= 0; i--) if (messages[i].op === op) return messages[i];

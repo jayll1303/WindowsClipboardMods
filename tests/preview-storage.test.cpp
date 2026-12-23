@@ -488,6 +488,12 @@ void MessageTests() {
         Reply(request, true);
         Check(ThemeOptions(L"command") == L"0.2.0.3.1.0.0.abcdef", "Theme save failed");
         Check(ClearPreviewLabels() && !ThemeOptions(L"command").empty(), "Labels erased theme");
+        // Each theme keeps its own options.
+        Check(ThemeOptions(L"terminal").empty(), "Terminal read Command's options");
+        WithLabel(request, L"terminal", L"0.3.0.0.2.0.0");
+        Reply(request, true);
+        Check(ThemeOptions(L"terminal") == L"0.3.0.0.2.0.0" &&
+                  ThemeOptions(L"command") == L"0.2.0.3.1.0.0.abcdef", "Themes share options");
         // Presets this release does not offer are neither written nor read.
         WithLabel(request, L"studio", L"4.2.0.0.0.0.0");
         Ignored(Message(request));
