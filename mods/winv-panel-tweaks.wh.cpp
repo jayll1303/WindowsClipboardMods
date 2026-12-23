@@ -2453,7 +2453,13 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       }
       // Keyboard focus inside a scrolling popup is kept in view.
       function revealFocus(e) {
-        if (rows.indexOf(e.target) >= 0) { revealRow(e.target); return; }
+        if (rows.indexOf(e.target) >= 0) {
+          var row = e.target;
+          revealRow(row);
+          // Page Up and Page Down scroll right after they focus the row.
+          Promise.resolve().then(function () { if (!disposed && document.activeElement === row) revealRow(row); });
+          return;
+        }
         var t = e.target, box = t && t.closest && t.closest('.winv-preview-editor-buttons,' + kMenu + '[data-winv-place],.winv-theme-menu');
         if (!box || box === t) return;
         // The label editor's popup keeps its field in place (see placeMenus).
@@ -2828,7 +2834,9 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             ';width:' + u(30) + ';height:' + u(30) + ';margin:0 ' + u(4) + ' ' + u(13) + ' ' + u(4) + '}',
           '.winv-theme-header:not(.winv-theme-search)>*{grid-row:1!important}',
           // Windows leaves room above and below its header; the tabs sit close to the rows.
-          '.winv-theme-header-host{flex-shrink:0!important;position:-webkit-sticky;position:sticky;top:0;z-index:30;background:' + c.bg + ';margin:0 ' + u(16) + ' ' + u(4) + '!important;padding-top:' + u(14) + '}',
+          // The list can start between two device pixels; the shadow hides the
+          // line of a row that would show above the header there.
+          '.winv-theme-header-host{flex-shrink:0!important;position:-webkit-sticky;position:sticky;top:0;z-index:30;background:' + c.bg + ';margin:0 ' + u(16) + ' ' + u(4) + '!important;padding-top:' + u(14) + ';box-shadow:0 -2px 0 ' + c.bg + '}',
           '.winv-theme-header:not(.winv-theme-search) .winv-theme-more{margin:0 0 0 ' + u(4) + '}',
           // Without search, All and Pinned are a tab bar on a rule, with the
           // menu button at its end.
@@ -2986,6 +2994,10 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             'body.winv-theme .expanded-view-navigation{padding-left:' + u(8) + '!important}',
             '.winv-theme-header-host{padding-top:' + u(8) + ';border-bottom:1px solid ' + c.line + ';margin-bottom:0!important}',
             '.winv-theme-header-host.winv-theme-header-plain{padding-top:0;margin-bottom:0!important}',
+            // Rows start 8 units further out than the header. It covers them
+            // there too as they scroll behind it, its rule's height included.
+            '.winv-theme-header-host:before,.winv-theme-header-host:after{content:"";position:absolute;top:-2px;bottom:-1px;left:' + u(-16) + ';width:' + u(16) + ';background:inherit}',
+            '.winv-theme-header-host:after{left:auto;right:' + u(-16) + '}',
             '.winv-theme-header .winv-search-wrap{height:' + u(30) + ';margin-bottom:' + u(4) + ';border-color:' + translucent(c.muted, .45) + '!important}',
             '.winv-theme-header .winv-search-wrap:after{display:none}',
             '.winv-theme-header .winv-search-input{font-size:' + u(preset.font) + '}',
