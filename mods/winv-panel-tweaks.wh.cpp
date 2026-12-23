@@ -1190,6 +1190,11 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       return !!expandedView && ko.isObservable(expandedView.viewLists) &&
         !(expandedView.viewLists.peek() || []).length && !(S.otherTab && S.otherTab());
     }
+    // Whether Windows shows the panel. The page stays loaded while it is closed.
+    function panelShown() {
+      var shown = expandedView && expandedView.parentViewModel && expandedView.parentViewModel.isLastShowHideEventShow;
+      return !shown || !!ko.unwrap(shown);
+    }
     function armFocusRetry() {
       if (focusTimer) return;
       focusTimer = setTimeout(function () {
@@ -2277,7 +2282,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       var header, listNode, rows = [];
       var style = document.createElement('style'), more = document.createElement('button');
       var all = document.createElement('button'), footer = document.createElement('div'), footerBase = 0;
-      var menu, disposed = false, active = false, painted = '', surface = null;
+      var menu, disposed = false, active = false, painted = '', surface = null, waiting = 0, overdue = false;
       style.id = 'winv-theme-style';
       document.head.appendChild(style);
       [more, all].forEach(function (b) {
@@ -3209,7 +3214,19 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       function update(h, items) {
         // Between two lists the panel keeps its colors, key hints and what is
         // known about the clips, so nothing flickers when the rows come back.
-        if (!h && !disposed && reloading()) { closeMenu(); rows = []; return; }
+        // A list that does not come, as when reading the history fails, leaves
+        // the panel to Windows after a while. A closed panel can wait.
+        if (!h && !disposed && !overdue && reloading()) {
+          closeMenu(); rows = [];
+          if (!waiting) waiting = setTimeout(function () {
+            waiting = 0;
+            if (!reloading() || !panelShown()) return;
+            overdue = true; schedule();
+          }, 3000);
+          return;
+        }
+        if (waiting) { clearTimeout(waiting); waiting = 0; }
+        if (h) overdue = false;
         if (header !== h) {
           if (header) {
             ['winv-theme-header','winv-theme-tabs','winv-theme-search','winv-theme-more-on'].forEach(function (n) { header.classList.remove(n); });
