@@ -42,8 +42,8 @@ colored type icons and plain "Alt 1" labels, without key hints. It is always
 light, also when Windows is in dark mode; Emoji, GIF and the other tabs turn
 light with it. A color clip shows an eyedropper in its color, darkened where it
 would not show, and an image shows a picture icon beside its file name, or a small
-thumbnail when Windows knows no name. With "Maximum visible items" at 1, a
-Compact panel keeps one more row of empty space so the label editor fits.
+thumbnail when Windows knows no name. When the label editor needs more height
+than a panel fitted to a few items has, the panel grows while it is open.
 
 **Terminal** draws the same list as an old green-on-black screen: a monospace
 font, one double frame around the whole panel, a three-letter code for each
@@ -56,11 +56,16 @@ A theme changes how the panel looks, not what it can do. Windows' tabs
 you hide stay hidden, including the hidden tab row. The "Emoji and more" title
 row takes the theme's color and shows its own title with the shortcut:
 "Clipboard" and Win+V, or "Emoji and more" and Win+. on the other tabs;
-Terminal writes a prompt there. Escape closes the panel. Panel width,
-position, clip size, pinned labels, the pinned view and its shortcut, search
-and quick-paste work the same. "Maximum visible items" and "Minimum visible
-items" fit and reserve the theme's one-line rows. The text line limits apply
-only to Windows' cards, because a theme's row always shows one line.
+Terminal writes a prompt there. Escape closes the panel.
+
+Every other setting keeps its meaning with a theme: panel width and position,
+item limits, text lines, clip size, tabs, pinned labels, the pinned view and
+its shortcut, search and quick-paste. "Maximum visible items" counts whole
+theme rows. The default text line limits, 3 and 3, describe Windows' own card,
+so with them a theme shows its one-line rows. Any other limits work as they do
+without a theme: a row reserves the minimum and wraps up to the maximum, and a
+label stays on one line. Rows of exactly three lines are the only combination
+a theme can't show.
 
 Themes also show what Windows keeps but its rows hide: the name of a copied
 file and the file name of an image copied from a browser. These are read
@@ -81,7 +86,7 @@ Pinned view has no menu there, because Clear all never removes pinned clips.
 
 When a narrow panel or a large clip size leaves a clip's text too little
 room, a theme gives the text space back in steps, only as far as needed: it
-hides the Alt labels (Alt+1 to Alt+9 still paste), then tightens the padding
+shortens the "Alt 1" labels to their number, then tightens the padding
 and shrinks the type marks and thumbnails, then hides them. At the default
 width and clip size the rows look as described above.
 
@@ -312,10 +317,10 @@ Source and research notes: https://github.com/jayll1303/WindowsClipboardMods
   $description: Fit up to this many items before scrolling (1 to 100), subject to screen space. Values below the minimum use the minimum. 0 keeps the Windows panel height.
 - minimumTextLines: 3
   $name: Minimum text lines
-  $description: Reserve at least this many lines per text preview (1 to 100). The default 3 matches Windows' normal card. Themes always show one line.
+  $description: Reserve at least this many lines per text preview (1 to 100). The default 3 matches Windows' normal card. With both text line settings at 3, a theme shows its own one-line rows; any other values hold with a theme too.
 - maximumTextLines: 3
   $name: Maximum text lines
-  $description: Limit wrapped text to this many lines (1 to 100). Values below the minimum use the minimum. Themes always show one line.
+  $description: Limit wrapped text to this many lines (1 to 100). Values below the minimum use the minimum. With both text line settings at 3, a theme shows its own one-line rows.
 - scaleContent: false
   $name: Scale content with the panel
   $description: >-
@@ -2158,13 +2163,12 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     var lastHeight = -1, ruler;
     function missingHeight(count, hasRows) {
       // Measure native spacing and scaled minimum text height outside the bound list.
-      // A theme's one-line rows ignore the text line limits, so their row is measured.
       if (!ruler) {
         ruler = document.createElement('div');
         ruler.className = 'suggestion-ui-floating';
         ruler.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;left:0;top:0;width:1px;height:0;overflow:hidden';
         ruler.setAttribute('aria-hidden', 'true');
-        var card = '<div class="clipboard-history-items-list-item' + (theme ? '' : ' winv-text-card') + '">' +
+        var card = '<div class="clipboard-history-items-list-item' + (theme && !customLines ? '' : ' winv-text-card') + '">' +
           '<div class="clipboard-history-items-list-item-content"><span class="clipboard-history-items-list-item-text"></span></div></div>';
         ruler.innerHTML = theme ? theme.rulerMarkup(card) :
           '<div class="clipboard-history-items-list" style="display:flex;flex-direction:column">' + card + card + '</div>';
@@ -2186,9 +2190,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         var count = Math.min(rows.length, config.maxItems);
         var anchor = count ? rows[count - 1] : header;
         var bottom = anchor.getBoundingClientRect().bottom, last = bottom, missing = 0, hints = 0, scrolled = 0, below = 0;
-        // A theme with low rows keeps room for its label editor.
-        var least = theme ? Math.max(config.minItems, theme.leastRows) : config.minItems;
-        if (count < least) bottom += missing = missingHeight(least - count, count > 0);
+        if (count < config.minItems) bottom += missing = missingHeight(config.minItems - count, count > 0);
         // A theme's key hints cover the bottom of the list.
         if (theme) bottom += hints = theme.reserved();
         // Account for scrolling, space below the viewport and the title row,
@@ -2199,9 +2201,14 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         }
         if (viewport && viewport !== document.body) {
           scrolled = viewport.scrollTop;
-          below = Math.max(0, window.innerHeight - viewport.getBoundingClientRect().bottom);
+          // Less than a pixel is only Windows rounding the page's height. Adding
+          // it would ask for one pixel more and one less in turn, without end.
+          below = window.innerHeight - viewport.getBoundingClientRect().bottom;
+          if (below < 1) below = 0;
           bottom += scrolled + below;
         }
+        // An open label editor of a theme can need a higher panel than one clip.
+        if (theme) bottom = Math.max(bottom, theme.editorRoom());
         height = Math.min(2147483647, Math.ceil(32 + bottom));
         var n = function (v) { return String(Math.round(v * 10) / 10); };
         // Only sizes, for the native log.
@@ -2237,14 +2244,13 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       var name = config.theme;
       // Each theme's look. light and dark hold its colors; sel is the selected
       // row and onAccent the text on the accent. A theme without light colors
-      // stays dark. row is the row height and font the text size; mark, gap and
+      // stays dark. row is the height of a one-line row and font the text size; mark, gap and
       // margin the width of the type mark, the space after it and the list's
       // side margin; end the row end kept for the Alt label and act where the
       // hover actions end; radius the corners. thumbs shows images as thumbnails
       // as tall as the row. hints holds the key hints under the list; without
-      // them a blank band ends it. A fitted panel is never lower than leastRows
-      // rows, so the label editor fits. kinds replaces some type icons. fade fades the list and
-      // popups in. codes replaces the icons with a three-letter code per kind of
+      // them a blank band ends it. kinds replaces some type icons. fade fades the
+      // list and popups in. codes replaces the icons with a three-letter code per kind of
       // clip. frame draws a square double line around the whole panel, title row
       // included, and is the space it takes, in pixels at any panel scale,
       // because the title row does not scale. title is what that row shows: its
@@ -2256,14 +2262,14 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         command: {
           light: {bg:'#f4f5fb',card:'#ffffff',ink:'#1b1e2b',muted:'#5d6380',line:'#dfe2ee',sel:'#e5e8f8',accent:'#4f5bd5',onAccent:'#ffffff'},
           dark: {bg:'#151926',card:'#1d2233',ink:'#eceef8',muted:'#9aa1bd',line:'#262b3b',sel:'#2a3047',accent:'#a5b4fc',onAccent:'#111111'},
-          row: 48, font: 14, mark: 24, gap: 10, margin: 16, inset: 26, end: 58, act: 54, radius: 6, menuRow: 34, leastRows: 1, thumbs: true, fade: true,
+          row: 48, font: 14, mark: 24, gap: 10, margin: 16, inset: 26, end: 58, act: 54, radius: 6, menuRow: 34, thumbs: true, fade: true,
           title: { style:'caps', text:'Clipboard', other:'Emoji and more' },
           hints: '<span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span><span><kbd>Enter</kbd> Paste</span><span><kbd>Esc</kbd> Close</span>'
         },
         // The concept is a light panel, so Compact is light in Windows' dark mode too.
         compact: {
           light: {bg:'#e6effc',card:'#f1f6fe',ink:'#0c0f14',muted:'#4f5969',line:'#cad4e5',sel:'#c4dcfb',accent:'#0060e8',onAccent:'#ffffff'},
-          row: 26, font: 13, mark: 24, gap: 12, margin: 8, inset: 22, end: 52, act: 48, radius: 6, menuRow: 28, leastRows: 2,
+          row: 26, font: 13, mark: 24, gap: 12, margin: 8, inset: 22, end: 52, act: 48, radius: 6, menuRow: 28,
           kinds: { cmd:'>_', hex:0xEF3C, note:0xE90A, txt:0xF000, file:0xF000 },
           placeholder: 'Search clipboard',
           title: { style:'plain', text:'Clipboard', other:'Emoji and more' }
@@ -2271,7 +2277,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         // One phosphor green on near-black, also in Windows' light mode.
         terminal: {
           dark: {bg:'#010f0b',card:'#010f0b',ink:'#58f985',muted:'#37b863',line:'#58f985',sel:'#58f985',accent:'#58f985',onAccent:'#010f0b'},
-          row: 38, font: 14, mark: 26, gap: 16, margin: 3, inset: 13, end: 58, act: 54, radius: 0, menuRow: 34, leastRows: 1, frame: 9,
+          row: 38, font: 14, mark: 26, gap: 16, margin: 3, inset: 13, end: 58, act: 54, radius: 0, menuRow: 34, frame: 9,
           codes: { img:'IMG', url:'URL', pin:'PIN', cmd:'CMD', hex:'HEX', mail:'TXT', file:'FIL', note:'TXT', txt:'TXT' },
           hints: '<span>Enter Paste</span><span>Esc Close</span>',
           placeholder: 'Search clipboard\u2588',
@@ -2435,7 +2441,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       function unplace(menu) {
         ['left','top','width','height','max-height','min-width','max-width'].forEach(function (n) { menu.style.removeProperty(n); });
         attr(menu, 'data-winv-place', null);
-        flag(menu, 'winv-theme-tight', false); menu.__winvTightFor = null; menu.__winvSizedFor = null;
+        flag(menu, 'winv-theme-tight', false); menu.__winvTightFor = null; menu.__winvSizedFor = null; menu.__winvRoom = 0;
         each('.winv-theme-pin-cell', menu, function (c) { remove(c); });
         // The save message goes back under the editor's buttons.
         each('.winv-preview-editor-buttons>.winv-preview-save-error', menu, function (e) { e.parentNode.parentNode.appendChild(e); });
@@ -2469,9 +2475,10 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       function scrollerOf() { return listNode && listNode.closest && listNode.closest('.expanded-view-content'); }
       // The visible part of the list, above the key hints. Popups stay inside
       // it and scroll when they are taller, as in a panel fitted to one clip.
-      // They may cover a blank band; rows may not end under it.
+      // They may cover a blank band; rows may not end under it. The room a label
+      // editor asked for is its own, although the hints' area starts above it.
       function viewBounds(forRow) {
-        var covered = footer.parentNode && (preset.hints || forRow) ? footer.offsetHeight : 0;
+        var covered = !footer.parentNode || !(preset.hints || forRow) ? 0 : roomOf() ? footerBase : footer.offsetHeight;
         var top = 0, bottom = window.innerHeight - covered, scroller = scrollerOf();
         if (scroller) {
           var v = scroller.getBoundingClientRect();
@@ -2548,7 +2555,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           // so the field does not move while the editor is open.
           var space = Math.floor(bottom0 - top0 - 2 * gap);
           if (!row.classList.contains('winv-preview-editing')) {
-            if (menu.__winvTightFor != null) { menu.__winvTightFor = null; flag(menu, 'winv-theme-tight', false); s.removeProperty('height'); }
+            if (menu.__winvTightFor != null) { menu.__winvTightFor = null; menu.__winvRoom = 0; flag(menu, 'winv-theme-tight', false); s.removeProperty('height'); }
           } else {
             menu.scrollTop = 0;
             // A failed save's message scrolls with the buttons, and the popup
@@ -2558,14 +2565,19 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             if (region && error && error.parentNode !== region) region.appendChild(error);
             if (menu.__winvTightFor !== space || !s.height) {
               menu.__winvTightFor = space;
-              flag(menu, 'winv-theme-tight', false);
+              // Once it asked for room the editor keeps its short form, so its
+              // field stays in place when the panel grows.
+              flag(menu, 'winv-theme-tight', !!menu.__winvRoom);
               s.removeProperty('height');
               // Measured as laid out: the buttons' area must hold one whole button.
               var first = region && region.querySelector('button');
               if (first) {
                 var m = getComputedStyle(first);
                 var need = first.offsetHeight + (parseFloat(m.marginTop) || 0) + (parseFloat(m.marginBottom) || 0);
-                if (region.clientHeight < need || menu.scrollHeight > menu.clientHeight + 1) flag(menu, 'winv-theme-tight', true);
+                var lack = function () { return Math.ceil(Math.max(0, need - region.clientHeight) + Math.max(0, menu.scrollHeight - menu.clientHeight - 1)); };
+                if (lack()) flag(menu, 'winv-theme-tight', true);
+                // A panel fitted to fewer clips than the editor needs grows while it is open.
+                if (config.maxItems && !menu.__winvRoom && lack()) menu.__winvRoom = window.innerHeight + lack();
               }
               s.setProperty('height', menu.offsetHeight + 'px', 'important');
             }
@@ -2576,7 +2588,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           left = Math.max(box.left + gap, Math.min(left, box.right - w - gap));
           var top = a.bottom + gap;
           if (top + h > bottom0 - gap) top = a.top - h - gap;
-          if (top < top0 + gap) top = Math.max(top0 + gap, bottom0 - h - gap);
+          if (top < top0 + gap) top = menu.__winvRoom ? top0 + gap : Math.max(top0 + gap, bottom0 - h - gap);
+          if (menu.__winvRoom) top = Math.min(top, top0 + gap);
           s.left = left + 'px'; s.top = top + 'px';
           // A menu that just opened shows its focused item. Later passes (a
           // scroll, a wheel) keep the position the user scrolled to.
@@ -2760,6 +2773,11 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         attr(content, 'data-winv-glyph', typeof glyph === 'string' ? glyph : String.fromCharCode(glyph));
         attr(content, 'data-winv-caption', info.caption || null);
       }
+      // One clip unit in pixels: the panel scale times the clip size.
+      function unitOf(row) {
+        return row.classList.contains('winv-text-card') ? (parseFloat(getComputedStyle(row).minHeight) || 0) / (preset.row + 20 * (minLines - 1)) :
+          row.getBoundingClientRect().height / preset.row;
+      }
       // The text of a clip keeps at least four times its font size, about
       // eight characters, and a hovered or focused clip keeps twice its font
       // size beside its ... and Pin. Rows narrower than that step down (see
@@ -2770,7 +2788,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         var rh = preset.row, shown = null;
         for (var i = 0; i < rows.length && !shown; i++) if (rows[i].offsetHeight) shown = rows[i];
         if (!shown) return undefined;
-        var box = shown.getBoundingClientRect(), k = box.height / rh, w = box.width / k;
+        var k = unitOf(shown) || 1, w = shown.getBoundingClientRect().width / k;
         // The actions' own content, without the padding each step draws.
         var bar = shown.querySelector('.clipboard-history-items-list-item-actions-primary-view');
         var n = bar ? bar.querySelectorAll('.clipboard-history-items-list-item-action').length : 0;
@@ -2780,7 +2798,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           var fits = true;
           rows.forEach(function (row) {
             var img = !!row.querySelector('.clipboard-history-items-list-item-imageframe');
-            var index = level === 0 && row.hasAttribute('data-winv-index');
+            var index = row.hasAttribute('data-winv-index');
             // Codes keep their letters at every step but the last; a picture
             // beside one shows at the first step only.
             var lead = preset.codes ? (level >= 2 ? 28 : 10 + preset.mark + preset.gap) +
@@ -2789,8 +2807,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             if (level >= 3) lead = 4;
             // Image and file rows show their caption where the pin mark goes.
             var caption = img || row.getAttribute('data-winv-row') === 'file';
-            var end = (level >= 2 ? 4 : index ? preset.end : 10) + (!caption && !preset.codes && row.hasAttribute('data-winv-pinned') ? (level >= 2 ? 22 : 30) : 0);
-            var actions = (level >= 2 ? 2 : index ? preset.act : 6) + glyphs + n * (level >= 2 ? 8 : 14);
+            var end = (index ? [preset.end, 22, 14][level] : level >= 2 ? 4 : 10) + (!caption && !preset.codes && row.hasAttribute('data-winv-pinned') ? (level >= 2 ? 22 : 30) : 0);
+            var actions = (index ? [preset.act, 20, 13][level] : level >= 2 ? 2 : 6) + glyphs + n * (level >= 2 ? 8 : 14);
             if (w - lead - end < 4 * preset.font || w - lead - actions < 2 * preset.font) fits = false;
           });
           if (fits) break;
@@ -2818,12 +2836,13 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             return list + '[data-winv-fit="' + l + '"] .clipboard-history-items-list-item' + suffix;
           }).join(',');
         };
+        var rtlFitAt = function (from, suffix) { return fitAt(from, suffix).split(',').map(function (s) { return 'body[dir=rtl] ' + s; }).join(','); };
         var lit = rowSel(':focus') + ',' + rowSel(':hover');
         var content = normal + ' .clipboard-history-items-list-item-content';
         var text = normal + ' .clipboard-history-items-list-item-text,' + normal + ' .winv-preview-label';
         var actions = normal + ' .clipboard-history-items-list-item-actions-primary-view';
         var action = normal + ' .clipboard-history-items-list-item-action';
-        var chip = normal + '[data-winv-index]:after';
+        var chip = normal + '[data-winv-index]:after', tall = normal + '.winv-text-card';
         var scale = ' * var(--expanded-view-scale-ratio,1) * var(--debug-text-scale-factor,1))';
         var u = function (n) { return 'calc(' + n + 'px' + scale; };
         var r = u(preset.radius);
@@ -2894,8 +2913,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             ';right:' + u(8) + ';bottom:0;height:' + u(3) + ';border-radius:' + u(2) + ';background:' + c.accent + '}',
           '.winv-theme-header .winv-pinned-action .category-header-action-content:before{content:"\\E718";display:inline-block;font:' + u(14) + '/1 ' + iconFont + ';margin-right:' + u(7) + ';vertical-align:' + u(-2) + '}',
           '.winv-theme-header .winv-pinned-empty{grid-row:3!important;grid-column:1 / 5;color:' + c.muted + '}',
-          // Rows: icon, one line of text, hover actions and the Alt chip. Text
-          // line limits do not apply to one-line rows.
+          // Rows: icon, text, hover actions and the Alt chip.
           // Windows centers the list in two wrappers and sizes it from the
           // panel width; rows take the header's margins instead, so their
           // edges line up with the search field at any width and scale.
@@ -2911,6 +2929,15 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           normal + '[data-winv-row="img"] .clipboard-history-items-list-item-content:before{display:none}',
           text + '{display:block!important;flex:0 1 auto;order:1;min-width:0;height:auto!important;min-height:0!important;max-height:none!important;margin:0!important;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;word-break:normal!important;color:inherit!important;' +
             'font-size:' + u(preset.font) + ';line-height:' + u(20) + ';-webkit-line-clamp:none;align-self:center!important}',
+          // Windows' own limits of 3 and 3 lines describe its card, so a theme then
+          // keeps its one-line row. Any other limits hold as they do there: a row
+          // reserves the minimum and its text wraps up to the maximum, with the
+          // same space around it. The marks stay centered on the row. A label is
+          // one line in the same row.
+          customLines ? tall + '{height:auto!important;min-height:' + u(rowHeight + 20 * (minLines - 1)) + '!important}' +
+            tall + ' .clipboard-history-items-list-item-content{height:auto!important}' +
+            tall + ':not(.winv-has-preview-label) .clipboard-history-items-list-item-text{display:-webkit-box!important;-webkit-box-orient:vertical;-webkit-line-clamp:' + maxLines +
+            '!important;max-height:' + u(20 * maxLines) + '!important;margin:' + u((rowHeight - 20) / 2) + ' 0!important;white-space:pre-wrap!important;word-wrap:break-word;overflow-wrap:break-word}' : '',
           normal + ' .winv-preview-label:before{display:none}',
           // A label masks the original text.
           list + ' .winv-has-preview-label .clipboard-history-items-list-item-text{display:none!important}',
@@ -2937,18 +2964,28 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             '!important;font-size:' + u(13) + '!important;font-weight:400!important;background:transparent!important;color:' + c.muted + '!important;border:0!important;border-radius:' + u(5) + '!important;z-index:21}',
           'body[dir=rtl] ' + chip + '{right:auto!important;left:' + u(10) + '!important}',
           // Narrow rows (see fitLevel) give their decoration back to the text:
-          // 1 hides the Alt chip, 2 tightens padding, the type icon and the
-          // thumbnail, 3 drops the icon and thumbnail. Alt+1-9 still paste.
-          fitAt(1, '[data-winv-index]:after') + '{display:none!important}',
-          fitAt(1, '[data-winv-index] .clipboard-history-items-list-item-content') + '{padding-right:' + u(10) + '!important}',
-          fitAt(1, '[data-winv-index] .clipboard-history-items-list-item-actions-primary-view') + '{right:' + u(6) + '}',
-          fitAt(2, ' .clipboard-history-items-list-item-content') + ',' + fitAt(2, '[data-winv-index] .clipboard-history-items-list-item-content') + '{padding:0 ' + u(4) + '!important}',
+          // 1 shortens the Alt chip to its digit, 2 tightens padding, the type
+          // icon and the thumbnail, 3 drops the icon and thumbnail.
+          fitAt(1, '[data-winv-index]:after') + '{content:attr(data-winv-index)!important;right:' + u(8) + '!important;padding:0!important;border:0!important}',
+          rtlFitAt(1, '[data-winv-index]:after') + '{right:auto!important;left:' + u(8) + '!important}',
+          fitAt(1, '[data-winv-index] .clipboard-history-items-list-item-content') + '{padding-right:' + u(22) + '!important}',
+          fitAt(1, '[data-winv-index] .clipboard-history-items-list-item-actions-primary-view') + '{right:' + u(20) + '}',
+          fitAt(2, '[data-winv-index]:after') + '{right:' + u(4) + '!important}',
+          rtlFitAt(2, '[data-winv-index]:after') + '{left:' + u(4) + '!important}',
+          fitAt(2, ' .clipboard-history-items-list-item-content') + '{padding:0 ' + u(4) + '!important}',
+          fitAt(2, '[data-winv-index] .clipboard-history-items-list-item-content') + '{padding:0 ' + u(14) + ' 0 ' + u(4) + '!important}',
           fitAt(2, ' .clipboard-history-items-list-item-content:before') + '{width:' + u(16) + ';margin-right:' + u(4) + ';font-size:' + u(12) + '}',
           fitAt(2, '[data-winv-row="hex"] .clipboard-history-items-list-item-content:before') + '{width:' + u(14) + ';height:' + u(14) + ';margin-left:0;margin-right:' + u(4) + '}',
           fitAt(2, ' .clipboard-history-items-list-item-imageframe') + '{width:' + u(rowHeight - 10) + ';margin:0 ' + u(6) + ' 0 0}',
           fitAt(2, '[data-winv-pinned] .clipboard-history-items-list-item-content:after') + '{margin:0 ' + u(4) + '}',
           fitAt(2, ' .clipboard-history-items-list-item-action') + '{padding:' + u(4) + ' ' + u(3) + '!important}',
-          fitAt(2, ' .clipboard-history-items-list-item-actions-primary-view') + ',' + fitAt(2, '[data-winv-index] .clipboard-history-items-list-item-actions-primary-view') + '{right:' + u(2) + '}',
+          fitAt(2, ' .clipboard-history-items-list-item-actions-primary-view') + '{right:' + u(2) + '}',
+          fitAt(2, '[data-winv-index] .clipboard-history-items-list-item-actions-primary-view') + '{right:' + u(13) + '}',
+          fitAt(3, '[data-winv-index]:after') + '{right:' + u(2) + '!important}',
+          rtlFitAt(3, '[data-winv-index]:after') + '{left:' + u(2) + '!important}',
+          fitAt(3, '[data-winv-index] .clipboard-history-items-list-item-content') + '{padding-right:' + u(12) + '!important}',
+          fitAt(3, '[data-winv-index] .clipboard-history-items-list-item-actions-primary-view') + '{right:' + u(11) + '}',
+          fitAt(3, '[data-winv-index][data-winv-pinned] .clipboard-history-items-list-item-content:after') + '{margin:0 ' + u(1) + '}',
           fitAt(3, ' .clipboard-history-items-list-item-content:before') + ',' + fitAt(3, ' .clipboard-history-items-list-item-imageframe') + '{display:none!important}',
           lit + '{background:' + c.sel + '!important}',
           rowSel(':hover[data-winv-index]:after') + ',' + rowSel(':focus[data-winv-index]:after') + '{background:transparent!important;color:inherit!important}',
@@ -3025,6 +3062,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         var themed = {
           command: [
             rowSel(':not(:last-child)') + '{border-bottom:1px solid ' + c.line + '!important;border-radius:0!important}',
+            // The rule is part of the row's height, also when lines set it.
+            tall + ':not(:last-child):not(.winv-has-preview-label) .clipboard-history-items-list-item-text{margin-bottom:calc(' + u((rowHeight - 20) / 2) + ' - 1px)!important}',
             lit + '{border-radius:' + r + '!important}',
             rowSel(':focus:before') + ',' + rowSel(':hover:before') + '{content:""!important;display:block!important;position:absolute!important;left:0!important;top:' + u(8) + '!important;bottom:' + u(8) +
               '!important;right:auto!important;width:' + u(3) + '!important;height:auto!important;margin:0!important;border:0!important;border-radius:' + u(2) + '!important;background:' + c.accent + '!important;opacity:1!important;z-index:23}',
@@ -3353,23 +3392,30 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         fitFooter(footed);
         placeMenus();
       }
-      // The key hints start where the last whole row ends, so they never cut a
-      // row in half when the panel opens. Item fitting still counts only the
-      // hints' own height (see reserved), so the two do not feed each other.
+      // The key hints start where the last whole row ends, so they do not cut a
+      // row in half when the panel opens. A long clip that would leave more than
+      // a one-line row empty stays in view instead, cut as Windows cuts it. Item
+      // fitting still counts only the hints' own height (see reserved), so the
+      // two do not feed each other.
       function fitFooter(footed) {
         var height = '';
         if (footed) footer.style.height = '';
         footerBase = footed ? footer.offsetHeight : 0;
         if (footed && rows.length > 1) {
-          var first = rows[0].getBoundingClientRect(), step = rows[1].getBoundingClientRect().top - first.top;
-          var top = first.top;
-          for (var n = rows[0].parentNode; n && n !== document.body && n.nodeType === 1; n = n.parentNode) top += n.scrollTop || 0;
-          var whole = step > 0 ? Math.floor((window.innerHeight - footerBase - top + 1) / step) : rows.length;
-          // Room kept only for the label editor (leastRows) shows no more clips.
-          if (config.maxItems && config.maxItems < preset.leastRows) whole = Math.min(whole, config.maxItems);
+          var scrolled = 0;
+          for (var n = rows[0].parentNode; n && n !== document.body && n.nodeType === 1; n = n.parentNode) scrolled += n.scrollTop || 0;
+          // The room only an open label editor asked for shows no more clips.
+          var most = config.maxItems && roomOf() ? Math.min(config.maxItems, rows.length) : rows.length;
+          // The page's own bottom, because innerHeight is rounded.
+          var bottom = footer.getBoundingClientRect().bottom, limit = bottom - footerBase + 1, whole = 0, end = 0;
+          while (whole < most) {
+            var next = whole + 1 < rows.length ? rows[whole + 1].getBoundingClientRect().top : rows[whole].getBoundingClientRect().bottom;
+            if (next + scrolled > limit) break;
+            end = next + scrolled; whole++;
+          }
           if (whole >= 1 && whole < rows.length) {
-            var grown = Math.ceil(window.innerHeight - (top + whole * step));
-            if (grown > footerBase) height = grown + 'px';
+            var grown = Math.ceil(bottom - end);
+            if (grown > footerBase && (whole === most || grown - footerBase <= Math.ceil(preset.row * unitOf(rows[0])))) height = grown + 'px';
           }
         }
         var host = header && header.parentNode;
@@ -3386,6 +3432,11 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       function navigate(e, k) {
         k = k || {ArrowRight:39,ArrowLeft:37,ArrowDown:40,ArrowUp:38,Right:39,Left:37,Down:40,Up:38}[e.key];
         return !!(active && menuKeys(e, k));
+      }
+      // The page height an open label editor asked for, or 0 (see placeMenus).
+      function roomOf() {
+        var row = S.previewEditor && S.previewEditor.row, menu = row && row.querySelector && row.querySelector(kMenu);
+        return menu && menu.__winvRoom || 0;
       }
       // The space the key hints cover at the bottom, which item fitting adds.
       function reserved() {
@@ -3439,7 +3490,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         document.body.style.removeProperty('--winv-theme-top');
         document.body.style.removeProperty('--winv-theme-bottom');
       }});
-      return {leastRows:preset.leastRows,update:update,navigate:navigate,place:placeMenus,reserved:reserved,rulerMarkup:rulerMarkup,undrawn:undrawn};
+      return {update:update,navigate:navigate,place:placeMenus,reserved:reserved,editorRoom:roomOf,rulerMarkup:rulerMarkup,undrawn:undrawn};
     }
 
     var theme = config.theme ? installTheme() : null;
@@ -3473,9 +3524,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       each(kItemSelector, null, function (li) {
         var item = ko.dataFor(li);
         if (!item || !ko.isObservable(item.isPinned)) return;
-        // Text line limits shape Windows' cards; theme rows hold one line.
         if (customLines || li.classList.contains('winv-text-card')) {
-          li.classList.toggle('winv-text-card', customLines && !theme && !!li.querySelector('.clipboard-history-items-list-item-text'));
+          li.classList.toggle('winv-text-card', customLines && !!li.querySelector('.clipboard-history-items-list-item-text'));
         }
         var hideByPin = S.pinnedOnly && !item.isPinned.peek();
         var hideBySearch = queryLower.length > 0 && getItemText(li).toLowerCase().indexOf(queryLower) < 0;
