@@ -241,9 +241,10 @@ in the page, which marks the chosen tabs as hidden in the page's own view
 model, re-applying it whenever the page resets them. The same script adds the
 Pinned button, custom preview labels, the clipboard search box, Alt+1-9
 quick-paste badges and the theme's styles. Tweaks therefore show up the next
-time the panel opens after the mod is enabled. While a theme is active the mod
-also collapses the panel's native "Emoji and more" title row and lets the web
-page use its space; Windows default and disabling the mod bring it back.
+time the panel opens after the mod is enabled. While a theme is active the
+panel's native "Emoji and more" title row keeps its place and height, shows
+nothing and takes the theme's background color, which the page sends; Windows
+default and disabling the mod bring back its contents.
 
 The pinned view shortcut is registered as a global hotkey from a small
 windhawk.exe process the mod starts for it, because TextInputHost.exe isn't
@@ -1720,7 +1721,13 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       setPreviewLabel(id, label, true).then(function (ok) {
         saving = false; save.disabled = false; if (clear) clear.disabled = false;
         if (S.previewEditor !== session) return;
-        if (!ok) { error.textContent = 'Could not save the label. Try again.'; return; }
+        if (!ok) {
+          error.textContent = 'Could not save the label. Try again.';
+          // Inside a scrolling buttons area (a theme's popup), show the message.
+          var area = error.parentNode;
+          if (area && area !== editor && area.scrollHeight > area.clientHeight) area.scrollTop = area.scrollHeight;
+          return;
+        }
         showPreviewDisplay(li, id);
         closePreviewEditor(li);
         refreshPreviewMenu(li, id, label || null);
@@ -2156,7 +2163,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         // Only sizes, for the native log.
         parts = 'title 32 rows ' + count + ' end ' + n(last) + ' missing ' + n(missing) + ' hints ' + n(hints) +
           ' scroll ' + n(scrolled) + ' below ' + n(below) + ' page ' + n(window.innerHeight);
-      } else if (!otherViewShown()) {
+      } else if (config.maxItems && !otherViewShown()) {
         // Keep the clipboard's height, so the panel opens at it again.
         return;
       }
@@ -2348,6 +2355,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         attr(menu, 'data-winv-place', null);
         flag(menu, 'winv-theme-tight', false); menu.__winvTightFor = null; menu.__winvSizedFor = null;
         each('.winv-theme-pin-cell', menu, function (c) { remove(c); });
+        // The save message goes back under the editor's buttons.
+        each('.winv-preview-editor-buttons>.winv-preview-save-error', menu, function (e) { e.parentNode.parentNode.appendChild(e); });
         each('.clipboard-history-items-list-item-action', menu, function (a) { attr(a, 'data-winv-label', null); attr(a, 'data-winv-danger', null); });
       }
       function pinCell(row, menu) {
@@ -2449,19 +2458,26 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           // so the field does not move while the editor is open.
           var space = Math.floor(bottom0 - top0 - 2 * gap);
           if (!row.classList.contains('winv-preview-editing')) {
-            if (menu.__winvTightFor != null) { menu.__winvTightFor = null; flag(menu, 'winv-theme-tight', false); }
+            if (menu.__winvTightFor != null) { menu.__winvTightFor = null; flag(menu, 'winv-theme-tight', false); s.removeProperty('height'); }
           } else {
             menu.scrollTop = 0;
-            if (menu.__winvTightFor !== space) {
+            // A failed save's message scrolls with the buttons, and the popup
+            // keeps the height it opened with, so the message neither moves the
+            // field nor takes the buttons' room.
+            var region = menu.querySelector('.winv-preview-editor-buttons'), error = menu.querySelector('.winv-preview-save-error');
+            if (region && error && error.parentNode !== region) region.appendChild(error);
+            if (menu.__winvTightFor !== space || !s.height) {
               menu.__winvTightFor = space;
               flag(menu, 'winv-theme-tight', false);
+              s.removeProperty('height');
               // Measured as laid out: the buttons' area must hold one whole button.
-              var region = menu.querySelector('.winv-preview-editor-buttons'), first = region && region.querySelector('button');
+              var first = region && region.querySelector('button');
               if (first) {
                 var m = getComputedStyle(first);
                 var need = first.offsetHeight + (parseFloat(m.marginTop) || 0) + (parseFloat(m.marginBottom) || 0);
                 if (region.clientHeight < need || menu.scrollHeight > menu.clientHeight + 1) flag(menu, 'winv-theme-tight', true);
               }
+              s.setProperty('height', menu.offsetHeight + 'px', 'important');
             }
           }
           var w = menu.offsetWidth, h = menu.offsetHeight;
@@ -2523,14 +2539,16 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       // Windows keeps more about each clip than its rows show: the files that
       // were copied and the file name of an image copied from a page. The
       // page's own bridge reads them, only for the image and no-preview rows
-      // shown in the history. Protected and labeled clips are never read: the
-      // check runs again before each read and when each result arrives.
+      // shown in the history. Protected and labeled clips, and clips search or
+      // Pinned hide, are never read: the check runs again before each read and
+      // when each result arrives, and a clip is read once it shows again.
       var meta = {}, metaAsked = {}, metaWanted = {}, metaLoading = false, historyNode = null;
       function masked(id) { return !!getPreviewLabel(id); }
+      function filtered(row) { return row.hasAttribute('data-winv-hidden') || row.hasAttribute('data-winv-unpinned'); }
       // The clip must still be in the history, as the same clip, with no label.
       function metaAllowed(key) {
         var row = metaWanted[key];
-        if (disposed || !row || !document.documentElement.contains(row)) return false;
+        if (disposed || !row || !document.documentElement.contains(row) || filtered(row)) return false;
         var data = ko.dataFor(row), id = data ? itemId(data) : '';
         return itemKey(id) === key && !masked(id);
       }
@@ -2554,11 +2572,13 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       }
       function readMeta(item) {
         var key = itemKey(item && item.id);
-        if (!key || meta[key] || item.isDataProtected || !metaAllowed(key)) return;
+        if (!key || meta[key] || item.isDataProtected) return;
+        if (!metaAllowed(key)) { forgetMeta(key); return; }
         var m = meta[key] = {}, data = item.data, formats = [];
         try { var f = data.availableFormats; for (var i = 0; i < count(f); i++) formats.push(f[i]); } catch (e) { return; }
         function read(format, call, use) {
-          if (formats.indexOf(format) < 0 || meta[key] !== m || !metaAllowed(key)) return;
+          if (formats.indexOf(format) < 0 || meta[key] !== m) return;
+          if (!metaAllowed(key)) { forgetMeta(key); return; }
           try {
             call().then(function (value) {
               if (meta[key] !== m) return;
@@ -2599,6 +2619,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           forgetMeta(key);
           return {};
         }
+        if (filtered(row)) return meta[key] || {};
         metaWanted[key] = row;
         if (!meta[key] && !metaAsked[key]) { metaAsked[key] = true; loadMeta(); }
         return meta[key] || {};
@@ -2883,7 +2904,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           on + ' ' + list + ' .winv-preview-editing ' + kMenu + '>.winv-preview-edit-cell{display:flex!important;flex-direction:column!important;flex:1 1 auto!important;min-height:0!important}',
           on + ' ' + list + ' .winv-preview-editing ' + kMenu + ' .winv-preview-editor{flex:1 1 auto;min-height:0}',
           on + ' ' + list + ' .winv-preview-editing ' + kMenu + ' .winv-preview-editor-buttons{flex:0 1 auto;min-height:0;overflow-x:hidden;overflow-y:auto;-ms-scroll-chaining:none;overscroll-behavior:contain;padding:' + u(4) + ';margin:calc(var(--winv-preview-space) - ' + u(4) + ') ' + u(-4) + ' ' + u(-4) + '}',
-          on + ' ' + list + ' .winv-preview-editing ' + kMenu + ' .winv-preview-save-error{flex:none}',
+          on + ' ' + list + ' .winv-preview-editing ' + kMenu + ' .winv-preview-save-error{flex:0 0 100%}',
           on + ' ' + list + ' .winv-preview-editing ' + kMenu + '.winv-theme-tight>.winv-preview-edit-cell:before,' + on + ' ' + list + ' .winv-preview-editing ' + kMenu + '.winv-theme-tight .winv-preview-editor:before{display:none}',
           // and its buttons take only their text's height, so a whole button
           // fits beside the field at a large clip size.
