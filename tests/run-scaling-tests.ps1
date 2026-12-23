@@ -180,6 +180,14 @@ $nativeGetDiff = 'function' + $windowsJs.Substring($diffStart + 'getDiff'.Length
 $nativeApplyDiff = 'function' + $windowsJs.Substring($applyDiffStart + 'applyDiff'.Length, $applyDiffEnd - $applyDiffStart - 'applyDiff'.Length)
 $nativeHistoryItemDiffMethods = $windowsJs.Substring($itemDiffStart, $itemDiffEnd - $itemDiffStart)
 
+# A clip's name for screen readers. Windows binds it to the row's aria-label.
+$itemNameStart = $windowsJs.IndexOf('getAriaLabel(){', [Math]::Max(0, $historyItemStart))
+$itemNameEnd = $windowsJs.IndexOf('onImageLoaded(){', [Math]::Max(0, $itemNameStart))
+if ($itemNameStart -lt 0 -or $itemNameEnd -lt 0 -or $itemNameEnd -gt $itemDiffStart) {
+    throw 'Windows clipboard item name extraction needs updating for this package.'
+}
+$nativeHistoryItemName = $windowsJs.Substring($itemNameStart, $itemNameEnd - $itemNameStart)
+
 $sourceText = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $Source))
 $scriptMatch = [regex]::Match($sourceText, '(?s)kScriptTemplate\[\]\s*=\s*LR"JS\((.*?)\)JS";')
 $restoreMatch = [regex]::Match($sourceText, '(?s)kRestorePageConfig\[\]\s*=\s*(.*?);')
@@ -192,7 +200,7 @@ $assets = @{ script = $scriptMatch.Groups[1].Value; panelOpen = $openMatch.Group
     nativeDelegationModel = $nativeDelegationModel; nativeKeyboardHandler = $nativeKeyboardHandler;
     nativeClickableAttribute = $clickableAttribute.Groups[1].Value; nativeFocusPredicate = $nativeFocusPredicate;
     nativeNotifyReplacement = $nativeNotifyReplacement; nativeGetDiff = $nativeGetDiff; nativeApplyDiff = $nativeApplyDiff;
-    nativeHistoryItemDiffMethods = $nativeHistoryItemDiffMethods }
+    nativeHistoryItemDiffMethods = $nativeHistoryItemDiffMethods; nativeHistoryItemName = $nativeHistoryItemName }
 # The C++ config is a JS object literal, so quote its property names for JSON.
 $restoreJson = [regex]::Replace($restore, '([,{])(\w+):', '$1"$2":')
 $assets.restore = $restoreJson | ConvertFrom-Json
@@ -447,13 +455,14 @@ $exe = Join-Path $artifacts 'scaling-webview-host.exe'
 & $Compiler @compilerFlags -municode `
     (Join-Path $PSScriptRoot 'scaling-webview-host.cpp') -o $exe -lole32 -loleaut32 -lruntimeobject -luser32
 if ($LASTEXITCODE -ne 0) { throw "Test host compilation failed ($LASTEXITCODE)" }
-# The scenarios mostly wait for timers and frames, so four hosts share them:
-# the label editor sweep at each panel width, the settings contract, and
-# everything else.
+# The scenarios mostly wait for timers and frames, so five hosts share them:
+# the label editor sweep at each panel width, the settings contract, the other
+# cases of Compact and Terminal, and everything else.
 $sweep = 'keeps the label editor and its draft while Tab'
 $contract = '^Setting contract, '
+$themes = '^(Compact|Terminal) '
 $shards = @(if ($env:WINV_TEST_ONLY) { , @([string]$env:WINV_TEST_ONLY, '') } else {
-    @('', "$sweep|$contract"), @($contract, ''), @("$sweep.* 180 px", ''), @("$sweep.* 360 px", '')
+    @('', "$sweep|$contract|$themes"), @($themes, $sweep), @($contract, ''), @("$sweep.* 180 px", ''), @("$sweep.* 360 px", '')
 })
 $hosts = for ($i = 0; $i -lt $shards.Count; $i++) {
     $fixture = Join-Path $artifacts "fixture-$i.html"

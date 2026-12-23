@@ -17,7 +17,7 @@ The runner also builds and runs `preview-storage.test.cpp`,
 `-Compiler`, `-Package` and `-Source` can override the detected paths. Set
 `WINV_TEST_ONLY` to a pattern to run only the preview scenarios whose names
 match it, while iterating; the full run leaves it unset and shares the
-scenarios among four hidden hosts, because one would pass the host's 10-minute
+scenarios among five hidden hosts, because one would pass the host's 10-minute
 limit. The merged results (`results.json`), the generated HTML fixtures and a
 screenshot are saved in a unique directory
 under `%LOCALAPPDATA%\Temp\opencode`. The runner closes its own WebView process.
@@ -266,8 +266,8 @@ the native operation on the original history item.
   repeat the scale rules (default, wider, fitted and tall panels with and
   without content scaling, including a live change) and the gapless tab row
   removal under it.
-- 326 defined asynchronous preview scenarios. 36 hold the settings contract
-  and about 150 are theme cases
+- 360 defined asynchronous preview scenarios. 64 hold the settings contract
+  and about 155 are theme cases
   (see [Clipboard themes](#clipboard-themes)), one checks that Windows default
   gives the panel back to Windows' height once item fitting is off; the others
   retain the original 19 label,
@@ -323,7 +323,7 @@ history. Those behaviors still require live Windhawk testing.
 
 ## Clipboard themes
 
-**The settings contract.** A theme changes only the look, so nine scenarios run
+**The settings contract.** A theme changes only the look, so sixteen scenarios run
 once for Windows default and once for every entry the script has in `presets`;
 a new theme is covered without being listed. Expected values come from what a
 setting promises. They check:
@@ -341,8 +341,22 @@ setting promises. They check:
 - the Pinned button, the pinned shortcut, the search box and its keys;
 - each hidden tab alone and all five;
 - settings changed while the panel is open against a fresh start;
-- a panel of one clip that grows only while the label editor is open.
+- a panel of one clip that grows only while the label editor is open;
+- the name of a masked clip. The fixture binds rows as Windows does and runs
+  Windows' own `getAriaLabel`, taken from the installed package. The clip's text
+  may be in no name, description, title, tooltip or shown text, nor in anything
+  announced on focus: after a refresh, a new list, removal, a new label and a
+  settings change. "Show original", removing the label, unpinning and unloading
+  give back exactly the name Windows builds;
+- an open label editor while Windows refreshes its row;
+- the draft of a label over changes of settings and theme, also while a save is
+  under way (lost, stored, stored late), for its own clip only, until Save,
+  Cancel, Escape, a click elsewhere, or the clip is gone.
 
+Not part of the contract, because Windows default leaves scrolling to Windows:
+for each theme, a clip taller than the list shows its top right under the header
+when Up, Down, Page Up, Page Down, Home or End focuses it, with search on and
+off, one and three items, and 100% and 150% clip size.
 
 1.7.0 ships three themes, Command, Compact and Terminal, on one engine. The
 EdgeHTML theme cases use synthetic items and Windows' installed CSS.

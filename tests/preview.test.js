@@ -80,8 +80,11 @@ window.runPreviewTests = function () {
     var Telemetry = { YT: { traceInfo: function () {} }, iK: Error };
     var SuggestionUi = { ol: { 7: 'ClipboardHistory' }, Gk: { ItemsDeleted: 0, ItemChanged: 1, ItemDeletedAndChanged: 2, DiffNotSupported: 3 } };
     var KnockoutExtension = { KnockoutExtension: { notifyReplacementInArrayToSubscribers: eval('(' + scalingAssets.nativeNotifyReplacement + ')') } };
+    var Velocity = { u: { instance: { isEnabled: function () { return true; } } } }, FeatureGroup = { m: {} };
+    var Automation = { buildAriaLabelForMultipleAnnouncements: function (a, b) { return [a, b].filter(Boolean).join(', '); } };
+    var Resources = { Q: function () { return { ClipboardHistory_ItemPinned: function () { return 'Pinned'; } }; } };
     return {
-      Item: eval('(function(){class ClipboardHistoryItem{' + scalingAssets.nativeHistoryItemDiffMethods + '};return ClipboardHistoryItem;})()'),
+      Item: eval('(function(){class ClipboardHistoryItem{' + scalingAssets.nativeHistoryItemDiffMethods + scalingAssets.nativeHistoryItemName + '};return ClipboardHistoryItem;})()'),
       getDiff: eval('(' + scalingAssets.nativeGetDiff + ')'), applyDiff: eval('(' + scalingAssets.nativeApplyDiff + ')')
     };
   })();
@@ -273,7 +276,9 @@ window.runPreviewTests = function () {
     function add(id, original, pinned, kind) {
       var item = Object.assign(new nativeDiff.Item(), {
         id: id, datasource: 7, isPinned: ko.observable(pinned !== false), label: ko.observable(original || 'Synthetic original'),
-        isPinUnpinInProgress: ko.observable(false),
+        isPinUnpinInProgress: ko.observable(false), lastAriaLabel: '', setSize: ko.observable(1),
+        cssClassNames: ko.observable('expanded-view-list-item clipboard-history-items-list-item'),
+        isItemBeingRemovedFromList: ko.observable(false), isItemSubsequentToItemBeingRemovedFromList: ko.observable(false),
         previewType: ko.observable(kind === 'image' ? 3 : kind === 'none' ? 1 : 2),
         secondaryShown: ko.observable(false), nativeCount: ko.observable(2), nativeTextLabels: ko.observable(true), selected: 0,
         nativeActions: ko.observableArray(['Paste as Text', 'Delete']), nativeActionsClicked: 0,
@@ -284,7 +289,9 @@ window.runPreviewTests = function () {
       li.className = 'expanded-view-list-item clipboard-history-items-list-item';
       li.setAttribute('ux-test-class', 'expanded-view-list-item');
       li.setAttribute('tabindex', '0');
-      li.setAttribute('data-bind', "style: {'--secondary-view-item-count': nativeCount}");
+      // One binding, as in Windows: a change of any of these sets them all again.
+      li.setAttribute('data-bind', "attr: {'aria-label': getAriaLabel(), 'aria-setsize': setSize(), 'aria-live': 'polite', 'class': cssClassNames}, " +
+        "style: {'--secondary-view-item-count': nativeCount}");
       var preview = kind === 'image' ? '<div class="clipboard-history-items-list-item-imageframe"><img class="synthetic-image" alt="Synthetic image"></div>' :
         kind === 'none' ? '<div class="clipboard-history-items-list-item-no-preview">No preview</div>' :
         '<span class="clipboard-history-items-list-item-text" data-bind="text:label"></span>';
@@ -4463,6 +4470,306 @@ window.runPreviewTests = function () {
           entries[0].item.hideSecondaryViewAsync();
           return page.fit();
         }).then(function () { check(lastHeight(f) === asked, 'the panel kept ' + lastHeight(f) + ' instead of going back to ' + asked); });
+      });
+    });
+  });
+
+  // Everything assistive technology can read of a row and its controls: names,
+  // descriptions, titles, tooltips, and text that is shown.
+  function readable(root) {
+    var found = [], names = ['aria-label', 'aria-describedby', 'aria-labelledby', 'aria-description', 'aria-roledescription', 'aria-valuetext', 'title', 'alt', 'data-tooltip'];
+    [root].concat(Array.prototype.slice.call(root.querySelectorAll('*'))).forEach(function (node) {
+      Array.prototype.forEach.call(node.attributes, function (a) { if (a.name !== 'data-bind') found.push(a.name + '=' + a.value); });
+      names.forEach(function (name) {
+        if (/by$/.test(name) && node.getAttribute(name)) node.getAttribute(name).split(' ').forEach(function (id) {
+          var other = document.getElementById(id); if (other) found.push(name + '>' + other.textContent);
+        });
+      });
+      if (node.offsetWidth) Array.prototype.forEach.call(node.childNodes, function (n) { if (n.nodeType === 3) found.push(n.nodeValue); });
+    });
+    return found.join('\n');
+  }
+  contract('a masked clip gives its text to no screen reader, tooltip or announcement', function (f, set) {
+    var secret = 'PRIVATE-EXAMPLE', entry = f.add('name-a', secret), plain = f.add('name-b', 'Ordinary clip', false), other = f.add('name-c', secret + ' two');
+    var prototype = Object.getPrototypeOf(entry.item), before = prototype.getAriaLabel, heard = [];
+    windowsWrappers(f); addPinAction(entry);
+    f.storage.setItem(storageKey('name-a'), 'Safe'); f.storage.setItem(storageKey('name-c'), 'Second');
+    function name(e) { return e.row.getAttribute('aria-label'); }
+    // Windows announces the name of what takes focus (its onFocusIn).
+    function announce(e) { heard.push(e.target.getAttribute && e.target.getAttribute('aria-label')); }
+    // What a screen reader is told of a row, change by change.
+    var seen = new MutationObserver(function (records) { records.forEach(function (r) { heard.push(r.target.getAttribute('aria-label')); }); });
+    function hidden(e, label, where) {
+      assert(name(e) === label + ', Pinned', where + ': the name is "' + name(e) + '"');
+      assert(readable(e.row).indexOf(secret) < 0, where + ': the row still gives ' + readable(e.row).split('\n').filter(function (t) { return t.indexOf(secret) >= 0; }).join(' | '));
+      assert(!nativeTextShown(e), where + ': the text shows');
+    }
+    assert(name(entry) === secret + ', Pinned' && name(plain) === 'Ordinary clip', 'the fixture does not name rows as Windows does');
+    script(set());
+    return settle().then(function () {
+      hidden(entry, 'Safe', 'after opening'); hidden(other, 'Second', 'after opening');
+      assert(name(plain) === 'Ordinary clip' && entry.item.label() === secret, 'a clip without a label lost its name, or the clip was changed');
+      document.addEventListener('focusin', announce, true);
+      seen.observe(f.host, { attributes: true, attributeFilter: ['aria-label'], subtree: true });
+      // Windows sets the row's attributes again: other clips came or went, or this one is being removed.
+      entry.item.setSize(7);
+      assert(name(entry) === 'Safe, Pinned', 'a refresh named the row "' + name(entry) + '"');
+      return Promise.resolve();
+    }).then(function () {
+      // Before anything is painted or timed.
+      hidden(entry, 'Safe', 'right after a refresh');
+      entry.item.isItemBeingRemovedFromList(true);
+      assert(name(entry).indexOf(secret) < 0, 'removing named the row "' + name(entry) + '"');
+      entry.item.isItemBeingRemovedFromList(false);
+      // Set by something else than Windows' own method.
+      entry.row.setAttribute('aria-label', secret + ' again');
+      return Promise.resolve();
+    }).then(function () {
+      assert(name(entry) === 'Safe, Pinned', 'a name set from outside stayed: ' + name(entry));
+      heard = [];
+      entry.row.focus(); entry.item.setSize(8);
+      return openMenu(entry);
+    }).then(function () {
+      hidden(entry, 'Safe', 'with its menu open');
+      revealCell(entry).click(); return settle();
+    }).then(function () {
+      assert(heard.length && heard.join().indexOf(secret + ', Pinned') >= 0, 'the original was not announced when it was asked for');
+      assert(heard.slice(0, heard.indexOf(secret + ', Pinned')).join().indexOf(secret) < 0, 'announced while masked: ' + heard.join(' | '));
+      assert(name(entry) === secret + ', Pinned' && nativeTextShown(entry), 'Show original left the name "' + name(entry) + '"');
+      entry.item.setSize(9);
+      assert(name(entry) === secret + ', Pinned', 'a refresh masked the shown original');
+      return openMenu(entry);
+    }).then(function () { revealCell(entry).click(); return settle(); }).then(function () {
+      hidden(entry, 'Safe', 'after hiding the original again');
+      return save(entry, 'Renamed');
+    }).then(function () {
+      hidden(entry, 'Renamed', 'after a new label');
+      script(set({ maxLines: 5 })); return settle();
+    }).then(function () {
+      hidden(entry, 'Renamed', 'after a settings change');
+      return openEditor(entry);
+    }).then(function () {
+      hidden(entry, 'Renamed', 'with its editor open');
+      entry.row.querySelector('.winv-preview-clear').click(); return settle();
+    }).then(function () {
+      assert(name(entry) === secret + ', Pinned', 'removing the label left the name "' + name(entry) + '"');
+      hidden(other, 'Second', 'beside a clip without a label');
+      other.item.isPinned(false); return settle();
+    }).then(function () {
+      assert(name(other) === secret + ' two', 'unpinning left the name "' + name(other) + '"');
+      return save(entry, 'Safe');
+    }).then(function () {
+      hidden(entry, 'Safe', 'before unloading');
+      script(scalingAssets.restore);
+      assert(name(entry) === secret + ', Pinned' && !entry.row.__winvRowName, 'unloading left the name "' + name(entry) + '"');
+      assert(prototype.getAriaLabel === before, 'unloading left Windows\' method wrapped');
+      entry.item.setSize(10);
+      assert(name(entry) === secret + ', Pinned', 'Windows no longer names the row');
+    }).then(done, function (error) { done(); throw error; });
+    function done() { seen.disconnect(); document.removeEventListener('focusin', announce, true); }
+  });
+  contract('a history Windows draws again names a masked clip by its label at once', function (f, set) {
+    var secret = 'PRIVATE-EXAMPLE', entry = f.add('again-a', secret), heard = [];
+    f.enableNativeTemplate(entry);
+    // Labels may look like a format string, a tag or a part of the text.
+    var labels = ['Safe', 'PRIVATE', '{0} $1 <b>', 'Pinned'];
+    f.storage.setItem(storageKey('again-a'), labels[0]);
+    script(set());
+    return settle().then(function () {
+      return eachCase(labels, function (text, check) {
+        f.storage.setItem(storageKey('again-a'), text); script(set());
+        return settle().then(function () {
+          f.list.items([refreshedItem(entry, true)]);
+          return Promise.resolve();
+        }).then(function () {
+          heard.push(entry.row.getAttribute('aria-label'));
+          check(entry.row.getAttribute('aria-label') === text + ', Pinned', 'the new row is named "' + entry.row.getAttribute('aria-label') + '"');
+          check(!nativeTextShown(entry), 'the new row shows the text');
+          return settle();
+        }).then(function () { check(entry.row.getAttribute('aria-label') === text + ', Pinned', 'later the row is named "' + entry.row.getAttribute('aria-label') + '"'); });
+      });
+    }).then(function () { assert(heard.length === labels.length, 'cases were skipped'); });
+  });
+  contract('a clip Windows names in a way the mod does not know is named by the label alone', function (f, set) {
+    var secret = 'PRIVATE-EXAMPLE', entry = f.add('odd-a', secret);
+    var own = [function () { return 'Clip: ' + secret; }, function () { throw new Error('changed'); }, undefined];
+    f.storage.setItem(storageKey('odd-a'), 'Safe');
+    return eachCase([0, 1, 2], function (n, check) {
+      entry.item.getAriaLabel = own[n]; entry.row.setAttribute('aria-label', secret + n);
+      script(set());
+      return settle().then(function () {
+        check(entry.row.getAttribute('aria-label') === 'Safe', 'is "' + entry.row.getAttribute('aria-label') + '"');
+        if (n !== 1) script(scalingAssets.restore);
+        if (n === 0) check(entry.row.getAttribute('aria-label') === 'Clip: ' + secret && entry.item.getAriaLabel === own[0], 'does not come back');
+        if (n === 2) check(entry.row.getAttribute('aria-label') === secret + n, 'does not come back');
+      });
+    });
+  });
+
+  // A label being typed survives a change of settings or theme, for its clip.
+  contract('a label being typed survives a settings or theme change and belongs to its clip only', function (f, set, theme) {
+    var a = f.add('draft-a', 'First'), b = f.add('draft-b', 'Second'), next = theme === 'Command' ? 'Compact' : 'Command';
+    windowsWrappers(f);
+    f.storage.setItem(storageKey('draft-a'), 'Prior');
+    function change(settings) { script(set(settings)); return settle(); }
+    function opened(entry, text, where) {
+      return openEditor(entry).then(function (input) {
+        assert(input.value === text, where + ': the editor opened with "' + input.value + '" instead of "' + text + '"');
+        return input;
+      });
+    }
+    function leave(entry, how) { entry.row.querySelector('.winv-preview-' + how).click(); return settle(); }
+    return change({ itemScale: 85 }).then(function () { return opened(a, 'Prior', 'at first'); }).then(function (input) {
+      return type(input, 'New draft');
+    }).then(function () { return change({ itemScale: 90 }); }).then(function () {
+      assert(label(a) === 'Prior' && f.storage.getItem(storageKey('draft-a')) === 'Prior', 'the draft became the label');
+      return opened(b, '', 'another clip');
+    }).then(function (input) { return type(input, 'For b'); }).then(function () { return change({ theme: next }); }).then(function () {
+      return opened(a, 'New draft', 'after a theme change');
+    }).then(function () { return change({ theme: next, itemScale: 110 }); }).then(function () {
+      return opened(a, 'New draft', 'after a second change without typing');
+    }).then(function () { return leave(a, 'cancel'); }).then(function () { return opened(a, 'Prior', 'after Cancel'); }).then(function () {
+      f.native.press('Escape'); return settle();
+    }).then(function () { return opened(b, 'For b', 'the other clip'); }).then(function () { return leave(b, 'save'); }).then(function () {
+      assert(label(b) === 'For b', 'the kept draft was not saved');
+      return opened(b, 'For b', 'after Save');
+    }).then(function (input) { return type(input, 'Escaped'); }).then(function () { return change({}); }).then(function () {
+      return opened(b, 'Escaped', 'before Escape');
+    }).then(function () { f.native.press('Escape'); return settle(); }).then(function () { return opened(b, 'For b', 'after Escape'); }).then(function (input) {
+      return type(input, 'Clicked away');
+    }).then(function () { return change({}); }).then(function () { return opened(b, 'Clicked away', 'before a click elsewhere'); }).then(function () {
+      f.host.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); return settle();
+    }).then(function () { return opened(b, 'For b', 'after a click elsewhere'); }).then(function () {
+      // Untouched text is no draft: the label may change before the next time.
+      return change({ itemScale: 120 });
+    }).then(function () { f.storage.setItem(storageKey('draft-b'), 'Changed'); return change({}); }).then(function () { return opened(b, 'Changed', 'an untouched editor'); })
+      .then(function () { return leave(b, 'cancel'); });
+  });
+  contract('a settings change while a label is being saved keeps what was typed unless it was stored', function (f, set) {
+    var entry = f.add('saving-a', 'First');
+    windowsWrappers(f);
+    function change(settings) { script(set(settings)); return settle(); }
+    return eachCase(['lost', 'stored', 'stored late', 'clear lost', 'clear stored'], function (how, check) {
+      var clear = how.indexOf('clear') === 0;
+      f.dropStore = false; f.holdStoreOp = null; f.heldStore = [];
+      f.storage.setItem(storageKey('saving-a'), 'Prior');
+      return change({ itemScale: 85 }).then(function () { return openEditor(entry); }).then(function (input) { return type(input, 'Typed ' + how); }).then(function () {
+        f.holdStoreOp = 'set';
+        entry.row.querySelector(clear ? '.winv-preview-clear' : '.winv-preview-save').click();
+        return settle();
+      }).then(function () {
+        check(f.heldStore.length === 1, 'the save was not under way');
+        function store() { if (clear) f.storage.removeItem(storageKey('saving-a')); else f.storage.setItem(storageKey('saving-a'), 'Typed ' + how); }
+        f.holdStoreOp = null;
+        if (/stored$/.test(how)) store();
+        script(set({ itemScale: 90 }));
+        // The write reaches the store after the script was built, before it asks.
+        if (how === 'stored late') store();
+        return settle();
+      }).then(settle).then(function () { return openEditor(entry); }).then(function (input) {
+        var want = clear && how === 'clear stored' ? '' : 'Typed ' + how, now = how.indexOf('stored') < 0 ? 'Prior' : clear ? null : want;
+        check(input.value === want, 'opened with "' + input.value + '"');
+        check(label(entry) === now, 'the label is "' + label(entry) + '"');
+        check(!Object.keys(window.__winvPanelTweaks.previewDrafts || {}).length === (how.indexOf('stored') >= 0), 'the draft is ' + JSON.stringify(window.__winvPanelTweaks.previewDrafts));
+        entry.row.querySelector('.winv-preview-cancel').click(); return settle();
+      });
+    });
+  });
+  contract('Windows refreshing a row leaves its open label editor alone', function (f, set) {
+    var entry = f.add('fresh-a', 'First'), input, place;
+    windowsWrappers(f); addPinAction(entry);
+    f.storage.setItem(storageKey('fresh-a'), 'Saved');
+    script(set());
+    return settle().then(function () { return openEditor(entry); }).then(function (opened) { input = opened; return type(input, 'Typing'); }).then(function () {
+      place = JSON.stringify(input.getBoundingClientRect());
+      entry.item.setSize(5); return afterFrames();
+    }).then(function () { entry.item.setSize(6); return settle(); }).then(function () {
+      assert(entry.row.querySelector('.winv-preview-editor input') === input && input.value === 'Typing', 'the editor closed');
+      assert(document.activeElement === input && JSON.stringify(input.getBoundingClientRect()) === place, 'the field lost focus or moved');
+    });
+  });
+  contract('a kept draft goes with its clip', function (f, set) {
+    var entry = f.add('gone-a', 'First'), other = f.add('gone-b', 'Second');
+    windowsWrappers(f);
+    function drafts() { return Object.keys(window.__winvPanelTweaks.previewDrafts || {}).join(); }
+    function draft() {
+      script(set({ itemScale: 85 }));
+      return settle().then(function () { return openEditor(entry); }).then(function (input) { return type(input, 'Going'); }).then(function () {
+        script(set({ itemScale: 90 })); return settle();
+      }).then(function () { assert(drafts() === 'id:gone-a', 'no draft was kept: ' + drafts()); });
+    }
+    return draft().then(function () { entry.item.isPinned(false); return settle(); }).then(function () {
+      assert(!drafts(), 'unpinning kept ' + drafts());
+      entry.item.isPinned(true); return settle();
+    }).then(draft).then(function () { script(scalingAssets.restore); script(set()); return settle(); }).then(function () {
+      assert(!drafts(), 'unloading kept ' + drafts());
+    }).then(draft).then(function () { f.list.items.remove(entry.item); return settle(); }).then(function () {
+      assert(!drafts(), 'deleting the clip kept ' + drafts());
+      return openEditor(other);
+    }).then(function (input) { assert(!input.value, 'another clip got the draft'); });
+  });
+
+  // A focused row taller than the list shows its top right under the header.
+  eachTheme('Command shows the top of a clip taller than the list when a key focuses it', function (f) {
+    var lines = [1, 14, 1, 14, 1, 1, 14], entries = lines.map(function (n, i) { return f.add('high-' + i, n > 1 ? manyLines(n) : 'Clip ' + i, false); });
+    var rows = entries.map(function (e) { return e.row; }), cases = [], tall = 0;
+    // Windows scrolls a row that is not wholly shown before it focuses it, or
+    // after it for Page Up and Page Down (scrollElementInToScrollView, onPagingKey).
+    function native(row, scroller) {
+      var view = scroller.getBoundingClientRect(), r = row.getBoundingClientRect(), off = r.top < view.top ? r.top - view.top : Math.max(0, r.bottom - view.bottom);
+      if (off) scroller.scrollTop += off + (off > 0 ? r.height / 2 : 0);
+      row.focus();
+    }
+    function paged(row, scroller, down) {
+      var from = scroller.scrollTop; row.focus();
+      scroller.scrollTop = from + (down ? 1 : -1) * (scroller.clientHeight - 32);
+    }
+    function focused(row) { row.focus(); }
+    [false, true].forEach(function (search) { [100, 150].forEach(function (size) { [1, 3].forEach(function (items) {
+      cases.push({ search: search, size: size, items: items });
+    }); }); });
+    return withPage(f, function (page) {
+      return eachCase(cases, function (one, check) {
+        script(themed({ minItems: 1, maxItems: one.items, minLines: 1, maxLines: 10, itemScale: one.size, clipboardSearch: one.search }));
+        page.scroller.scrollTop = 0;
+        return page.fit().then(function () {
+          var moves = [];
+          // Down, Up, Page Down, Page Up, End, Home, from clip to clip.
+          for (var i = 1; i < rows.length; i++) moves.push(['Down', i - 1, i]);
+          for (i = rows.length - 2; i >= 0; i--) moves.push(['Up', i + 1, i]);
+          moves.push(['PageDown', 0, 1], ['PageDown', 1, 6], ['PageUp', 6, 3], ['PageUp', 3, 1], ['End', 0, 6], ['Home', 6, 0]);
+          return moves.reduce(function (chain, move) {
+            return chain.then(function () {
+              return [focused, native].concat(/Page/.test(move[0]) ? [paged] : []).reduce(function (inner, how) {
+                return inner.then(function () {
+                  native(rows[move[1]], page.scroller);
+                  how(rows[move[2]], page.scroller, move[0] === 'PageDown'); return turn();
+                }).then(function () {
+                  var top = document.querySelector('.winv-theme-header-host').getBoundingClientRect().bottom, footer = document.querySelector('.winv-theme-footer');
+                  var bottom = Math.min(page.real, footer ? footer.getBoundingClientRect().top : page.real), r = rows[move[2]].getBoundingClientRect(), high = r.height > bottom - top;
+                  if (high) tall++;
+                  check(document.activeElement === rows[move[2]] && (high ? r.top >= top - .5 && r.top <= top + 1.5 : r.top >= top - 1 && r.bottom <= bottom + 1),
+                    move.join(' ') + ' leaves the row at ' + Math.round(r.top) + '-' + Math.round(r.bottom) + ' in ' + Math.round(top) + '-' + Math.round(bottom));
+                });
+              }, Promise.resolve());
+            });
+          }, Promise.resolve());
+        });
+      });
+    }).then(function () { assert(tall > 50, 'only ' + tall + ' rows were taller than the list'); });
+  });
+  eachTheme('Command does not move a clip taller than the list away from a mouse button', function (f) {
+    var short = f.add('press-a', 'Short', false), long = f.add('press-b', manyLines(14), false);
+    return withPage(f, function (page) {
+      script(themed({ minItems: 1, maxItems: 0, minLines: 1, maxLines: 10, clipboardSearch: false }));
+      return page.size(200).then(function () {
+        short.row.focus();
+        var top = long.row.getBoundingClientRect().top;
+        function mouse(name) { long.row.dispatchEvent(new MouseEvent(name, { bubbles: true, cancelable: true })); }
+        mouse('mousedown'); long.row.focus();
+        assert(long.row.getBoundingClientRect().top === top, 'the row moved under the mouse button');
+        mouse('mouseup'); short.row.focus(); long.row.focus();
+        assert(long.row.getBoundingClientRect().top < top, 'the case was not reproduced');
       });
     });
   });
