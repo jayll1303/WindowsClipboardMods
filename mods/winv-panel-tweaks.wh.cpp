@@ -3902,11 +3902,14 @@ wuxc::WebView FindWebView(wux::DependencyObject const& element) {
 // the title text and close button, looking at the WebView's ancestors and
 // their other children, so an unknown layout leaves the panel alone. Escape
 // still closes the panel.
+// The elements are kept, not only weakly referenced: XAML recreates the
+// objects of elements nobody holds, and a weak reference to one that is still
+// in the tree then finds nothing to restore.
 struct HiddenTitlePart {
-    winrt::weak_ref<wux::FrameworkElement> element;
+    wux::FrameworkElement element{nullptr};
     double height;
     wuxm::Brush background{nullptr};
-    std::vector<std::pair<winrt::weak_ref<wux::UIElement>, wux::Visibility>> children;
+    std::vector<std::pair<wux::UIElement, wux::Visibility>> children;
 };
 std::vector<HiddenTitlePart> g_hiddenTitle;
 // The grid that holds the title row and the WebView, for the layout log.
@@ -3953,7 +3956,7 @@ void SetPartBackground(wux::FrameworkElement const& element, wuxm::Brush const& 
 void PaintPanelTitle() {
     if (!g_titleColor) return;
     for (auto& part : g_hiddenTitle) {
-        if (auto element = part.element.get()) {
+        if (auto element = part.element) {
             SetPartBackground(element, wuxm::SolidColorBrush(*g_titleColor));
         }
     }
@@ -3961,12 +3964,10 @@ void PaintPanelTitle() {
 
 void RestorePanelTitle() {
     for (auto& part : g_hiddenTitle) {
-        for (auto& [weak, visibility] : part.children) {
-            if (auto child = weak.get()) child.Visibility(visibility);
-        }
-        if (auto element = part.element.get()) {
-            element.Height(part.height);
-            SetPartBackground(element, part.background);
+        for (auto& [child, visibility] : part.children) child.Visibility(visibility);
+        if (part.element) {
+            part.element.Height(part.height);
+            SetPartBackground(part.element, part.background);
         }
     }
     g_hiddenTitle.clear();
@@ -4014,7 +4015,7 @@ void UpdatePanelTitle(wuxc::WebView const& webView) {
                 if (sibling == child || !element || !ContainsTitle(sibling)) {
                     continue;
                 }
-                g_hiddenTitle.push_back({winrt::make_weak(element), element.Height(),
+                g_hiddenTitle.push_back({element, element.Height(),
                                          PartBackground(element)});
                 if (auto grid = parent.try_as<wux::FrameworkElement>()) {
                     g_titleGrid = winrt::make_weak(grid);
@@ -4031,7 +4032,7 @@ void UpdatePanelTitle(wuxc::WebView const& webView) {
     }
     // The panel may show the title again when it reopens.
     for (auto& part : g_hiddenTitle) {
-        auto element = part.element.get();
+        auto element = part.element;
         if (!element) continue;
         // Collapsed contents must not shrink the row.
         if (std::isnan(element.Height())) {
@@ -4044,8 +4045,8 @@ void UpdatePanelTitle(wuxc::WebView const& webView) {
             if (!child || child.Visibility() == wux::Visibility::Collapsed) continue;
             // Windows may show a child again; its first state is what is restored.
             if (std::none_of(part.children.begin(), part.children.end(),
-                             [&](auto const& known) { return known.first.get() == child; })) {
-                part.children.emplace_back(winrt::make_weak(child), child.Visibility());
+                             [&](auto const& known) { return known.first == child; })) {
+                part.children.emplace_back(child, child.Visibility());
             }
             child.Visibility(wux::Visibility::Collapsed);
         }
@@ -4467,7 +4468,7 @@ void LogPanelLayout(wuxc::WebView const& webView) {
                  g_requestedWidth.load(), g_requestedHeight.load());
     std::wstring titles = head;
     for (auto& part : g_hiddenTitle) {
-        if (auto element = part.element.get()) titles += L" " + describe(element);
+        if (auto element = part.element) titles += L" " + describe(element);
     }
     if (grid) {
         if (auto rows = grid.try_as<wuxc::Grid>()) {

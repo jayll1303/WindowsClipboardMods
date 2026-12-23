@@ -65,6 +65,15 @@
     { id: 'g-long', label: '// ==WindhawkMod==\n// @id              winv-panel-tweaks\n// @name Win+V Panel Tweaks' }
   ];
 
+  if (gallery.longClips) items = [
+    { id: 'g-shot', kind: 'image', label: 'Image' },
+    { id: 'g-path', label: '/srv/projects/sample-app/releases/2026-12/reports/summary-final.json' },
+    { id: 'g-code', label: 'function total(items) {\n  return items.reduce(function (sum, item) { return sum + item.price * item.count; }, 0);\n}' },
+    { id: 'g-label', label: 'Deploy checklist', pinned: true },
+    { id: 'g-cmd', label: 'git log --oneline --graph --decorate --all --max-count=40' },
+    { id: 'g-url', label: 'https://docs.example.com/guides/getting-started/installation#windows' }
+  ];
+
   window.runPreviewTests = function () {
     var root = document.getElementById('navigation-menu-container');
     var panel = document.getElementById(gallery.owner ? 'content-root' : 'gallery-panel');
@@ -311,7 +320,7 @@
         return { passed: 1, failed: errors.length, tests: [], errors: errors,
           rect: { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight },
           contrast: contrastIssues(panel),
-          owner: { opens: opens, view: window.innerHeight, paint: paint ? paint.label : '', parts: sent ? sent.label : '',
+          owner: { opens: opens, view: window.innerHeight, paint: paint ? paint.label : '', title: paint ? paint.id : '', parts: sent ? sent.label : '',
             whole: rows.filter(function (row) { var b = row.getBoundingClientRect(); return b.top >= 0 && b.bottom <= hintsTop + 1; }).length,
             tabs: Math.round(tabs.bottom), header: Math.round(host.top) + '-' + Math.round(host.bottom),
             firstRow: first ? Math.round(first.top) : -1, step: rows[1] ? Math.round(rows[1].getBoundingClientRect().top - first.top) : 0,

@@ -18,7 +18,9 @@ param(
     [ValidateSet('owner', 'default', 'search')][string]$OwnerSetup = 'owner',
     [ValidateRange(50, 300)][int]$OwnerWidth = 100,
     [ValidateRange(50, 200)][int]$OwnerItemScale = 100,
-    [switch]$OwnerLight
+    [switch]$OwnerLight,
+    # Long paths, long code and an image without a file name instead of the samples.
+    [switch]$OwnerLongClips
 )
 
 $ErrorActionPreference = 'Stop'
@@ -33,14 +35,30 @@ $compilerFlags = @('-std=c++23', '-target', 'x86_64-w64-mingw32', '-static',
     '-DUNICODE', '-D_UNICODE', '-DWINVER=0x0A00', '-D_WIN32_WINNT=0x0A00',
     '-D_WIN32_IE=0x0A00', '-DNTDDI_VERSION=0x0A000008', '-D__USE_MINGW_ANSI_STDIO=0')
 
+$resolvedSource = (Resolve-Path -LiteralPath $Source).Path.Replace('\', '/')
+[IO.File]::WriteAllText((Join-Path $artifacts 'mod-under-test.h'), "#include `"$resolvedSource`"", $utf8)
+# The title row code on real XAML, which needs the Windows version it was tested with.
+function Build-TitleRowTest {
+    $titleExe = Join-Path $artifacts 'title-row.exe'
+    & $Compiler @compilerFlags -municode -I $artifacts (Join-Path $PSScriptRoot 'title-row.test.cpp') -o $titleExe `
+        -lole32 -loleaut32 -lruntimeobject -lshcore -lshell32 -ladvapi32 -luser32
+    if ($LASTEXITCODE -ne 0) { throw "Title row test compilation failed ($LASTEXITCODE)" }
+    [IO.File]::WriteAllText("$titleExe.manifest", @'
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+<compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1"><application>
+<maxversiontested Id="10.0.22621.0"/><supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+</application></compatibility></assembly>
+'@, $utf8)
+    return $titleExe
+}
+
 # The owner panel needs only the page script, so it skips the native tests,
 # which also lets it replay an earlier release's source.
 if ($Owner) {
     $native = [pscustomobject]@{ configs = @() }
 } else {
     # Exercise LoadSettings itself, then reuse its outputs in the render matrix.
-    $resolvedSource = (Resolve-Path -LiteralPath $Source).Path.Replace('\', '/')
-    [IO.File]::WriteAllText((Join-Path $artifacts 'mod-under-test.h'), "#include `"$resolvedSource`"", $utf8)
     $settingsExe = Join-Path $artifacts 'scaling-settings.exe'
     $settingsResults = Join-Path $artifacts 'settings-results.json'
     & $Compiler @compilerFlags `
@@ -69,6 +87,10 @@ if ($Owner) {
     if ($LASTEXITCODE -ne 0) { throw "Preview bridge test compilation failed ($LASTEXITCODE)" }
     $bridge = & $bridgeExe (Join-Path $artifacts 'preview-bridge-results.json') | Select-Object -Last 1 | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0) { throw "Preview bridge tests failed ($LASTEXITCODE): $($bridge.error). Artifacts: $artifacts" }
+    if (-not $Gallery) {
+        & (Build-TitleRowTest)
+        if ($LASTEXITCODE -ne 0) { throw "Title row tests failed ($LASTEXITCODE). Artifacts: $artifacts" }
+    }
     Write-Output "Preview bridge: $($bridge.passed) passed, $($bridge.failed) failed"
 }
 
@@ -201,7 +223,7 @@ if ($Owner) {
     } else {
         '--foreground-primary-rest-color:#ffffff;--foreground-secondary-rest-color:#c5c5c5;--history-card-item-background:#2b2b2b;--history-card-item-content-floating-background:#2d2d2d;--history-card-item-border-color:rgba(255,255,255,.08);--search-box-background:#2d2d2d;--system-accent-color:#4cc2ff;--text-on-accent-color:#000000'
     }
-    $settings = @{ theme = $OwnerTheme; owner = $Owner; config = $ownerConfig; tokens = $tokens; light = [bool]$OwnerLight; panelWidth = $panelWidth } | ConvertTo-Json -Compress -Depth 5
+    $settings = @{ theme = $OwnerTheme; owner = $Owner; config = $ownerConfig; tokens = $tokens; light = [bool]$OwnerLight; longClips = [bool]$OwnerLongClips; panelWidth = $panelWidth } | ConvertTo-Json -Compress -Depth 5
     $icon = "style=`"font-family:'Segoe Fluent Icons','Segoe MDL2 Assets'`""
     $page = @"
 <!doctype html><html><head><meta charset="utf-8">
@@ -261,6 +283,21 @@ if ($Owner) {
         $g.FillRectangle($brush, 1, 1, [int]($panelWidth * $scale), $panelHeight)
         $top = if ($Owner -eq 'old') { [int](16 * $scale) } else { [int](32 * $scale) }
         $g.DrawImage($view, 1, 1 + $top, $view.Width, [int][Math]::Round($o.view * $scale))
+        # A framed theme: the row as the mod draws it, on real XAML elements.
+        if ($o.title) {
+            $titleExe = Build-TitleRowTest
+            $raw = Join-Path $artifacts 'title-row.raw'
+            & $titleExe $raw $panelWidth $o.paint $o.title
+            if ($LASTEXITCODE -ne 0) { throw "Title row render failed ($LASTEXITCODE). Artifacts: $artifacts" }
+            $bytes = [IO.File]::ReadAllBytes($raw)
+            $rowWidth = [BitConverter]::ToInt32($bytes, 0); $rowHeight = [BitConverter]::ToInt32($bytes, 4)
+            $row = New-Object Drawing.Bitmap $rowWidth, $rowHeight, ([Drawing.Imaging.PixelFormat]::Format32bppPArgb)
+            $lock = $row.LockBits((New-Object Drawing.Rectangle 0, 0, $rowWidth, $rowHeight), 'WriteOnly', $row.PixelFormat)
+            [Runtime.InteropServices.Marshal]::Copy($bytes, 8, $lock.Scan0, $bytes.Length - 8)
+            $row.UnlockBits($lock)
+            $g.DrawImage($row, 1, 1, [int]($panelWidth * $scale), $top)
+            $row.Dispose()
+        }
         $g.Dispose()
         # The owner's Command panel keeps its short name.
         $name = "winv-owner-$Owner"
@@ -269,6 +306,7 @@ if ($Owner) {
         if ($OwnerWidth -ne 100) { $name += "-w$OwnerWidth" }
         if ($OwnerItemScale -ne 100) { $name += "-s$OwnerItemScale" }
         if ($OwnerLight) { $name += '-light' }
+        if ($OwnerLongClips) { $name += '-long' }
         $out = Join-Path $GalleryOut "$name.png"
         $frame.Save($out, [Drawing.Imaging.ImageFormat]::Png)
         # Next to the concept, at the same height.
