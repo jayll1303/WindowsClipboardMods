@@ -238,25 +238,50 @@ Changes:
 - The native log reports the panel's layout once per change and the fitted
   height with its parts, sizes only.
 
+## Review fix round 1 on 2be572a6
+
+The independent review of blob `2be572a6` asked for four changes. Each was
+reproduced by a new test that fails on `2be572a6`:
+
+1. Windows default, Maximum visible items 1, history emptied, then Maximum 0:
+   the page kept the last fitted height (heights sent: only the fit) because
+   the branch that keeps the clipboard's height while no rows show ran with
+   item fitting off. It now runs only while item fitting is on, so 0 is sent.
+2. A failed label save in Command: the message was a line under the buttons
+   in a popup of fixed height. At 360x150 the popup grew and moved the field,
+   which closed the editor and lost the draft; at 180x198 and 360x368 (200%)
+   the buttons' area shrank to 16-27 px and the field covered Save. A first
+   try that reserved the message's line from the start broke the tightest
+   editors (a panel fitted to one clip), so instead the message scrolls with
+   the buttons and the popup keeps the height it opened with.
+3. A clip search hid before the history lookup returned was still read. Clips
+   that search or Pinned hide are now checked before each read and each
+   result, and are read once they show again.
+4. The embedded readme still said the title row was collapsed and its space
+   reused; it now describes the painted row that keeps its place.
+   `docs/clipboard-themes.md` already did.
+
+The owner replay (`-Owner new`) prints the same sizes and renders a
+byte-identical image before and after these changes.
+
 ## Final state
 
-- Commits on `jayll1303/winv-command-theme` after `6f86f7e`: the fix for the
-  live title row and sizing, its tests, and this journal update. Not pushed;
-  the draft PR stays at `6f86f7e` until the owner checks this build live.
-- Mod Git blob `2be572a6fdc7bc1589be86b0f49b242704362b9c`.
+- Commits on `jayll1303/winv-command-theme` after `237c4f7`: the review fixes,
+  their tests, and this journal update.
+- Mod Git blob `f7e1f4aa19d12275264b7529a3cd73997a3c9969`.
 - `node --test tests\winv-panel-script.test.mjs`: 23 passed.
 - `tests\run-scaling-tests.ps1`: 166 native settings, 89 storage, 19 bridge,
-  136 scaling and 167 EdgeHTML preview checks passed (303 browser checks).
+  136 scaling and 170 EdgeHTML preview checks passed (306 browser checks).
 - `tests\run-scaling-tests.ps1 -Owner old` replays `6f86f7e` at 1.25 scale with
   the owner's settings: 400 > 403 on each open, strips, four rows.
   `-Owner new` gives 408 on each open, five whole rows and the band in the
-  theme's color.
+  theme's color, identical before and after the review fixes.
 - Upstream `compile_mod.py` built x86, x64 and ARM64; `pr_validation.py`
   reported no errors; symbol extraction succeeded.
 - Live panel: on 2026-12-23 the owner ran `4af8411` (blob `2be572a6`) in the
   real Win+V panel with their own setup (about 1.25 display scale, search
-  off, GIF, Kaomoji and Symbols hidden, five items) and found it good. Other
-  scales, search on, Translucent and the other settings were not rechecked
-  live on this build.
+  off, GIF, Kaomoji and Symbols hidden, five items) and found it good. The
+  review fixes change nothing in that setup's replay; they were not checked
+  live.
 - Known limits: the theme-colored band above Windows' tab row (the kept title
   row), and the older, separate IME Enter issue in search.

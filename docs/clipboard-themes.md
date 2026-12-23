@@ -67,7 +67,10 @@ that box behind. So the editor's popup itself never scrolls: the field stays
 put and only the buttons under it scroll, Tab scrolls them to the focused
 button, and a wheel over the popup never reaches the list. When the buttons'
 area, as laid out, cannot hold one whole button, the "Edit label" heading and
-the hint are hidden and the buttons take only their text's height. Scrolling the list itself, outside the popup, still moves the clip
+the hint are hidden and the buttons take only their text's height. The line
+for a failed save's message is kept from the start, so the message neither
+moves the field nor takes room from the buttons, and Save can be pressed
+again. Scrolling the list itself, outside the popup, still moves the clip
 and closes the editor, as in the native panel.
 
 A menu shows its focused item when it opens and when the focus moves; a wheel
@@ -109,8 +112,9 @@ hints' own height, so the two do not feed each other. The page counts the
 native 32-DIP title row and the mod requests that height as is. A fitted page
 fills the WebView instead of the height Windows last reported to it, which can
 lag a resize. While the panel closes or switches views no clipboard rows
-show, and the last fitted height is kept, so the panel opens at it once
-instead of at Windows' size first.
+show, and with item fitting on the last fitted height is kept, so the panel
+opens at it once instead of at Windows' size first. With item fitting off
+the page always gives the panel back to Windows' own height.
 
 Windows' Up and Down move focus to the next row that shows anywhere in the
 list, also under the key hints or the header; such a row is scrolled clear of
