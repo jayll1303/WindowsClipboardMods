@@ -196,7 +196,9 @@ to the native actions, type the label and press Enter. The same icon edits a
 label (typing continues after the current one); Clear in the editor,
 or saving an empty field, removes it. Once a row has a label, an eye icon in the
 menu shows the original text instead, and clicking it again brings the label
-back. Escape, Cancel or a click elsewhere discards the draft. While editing, the form
+back. Escape, Cancel or a click elsewhere discards the draft. Changing the mod's
+settings closes the editor but keeps the draft for that item, until you open its
+editor again and save or discard it. While editing, the form
 fills the card and the native actions come back when it closes. A labeled row
 shows a small tag before the label, and long labels end with an ellipsis. The
 label is kept for that specific Windows history item while it remains pinned.
@@ -210,9 +212,10 @@ Unpinning or deleting an item clears its label while the mod runs; if you do
 that while it is disabled, stale labels are cleaned up after it is enabled and
 loads the complete history again. Save and Clear close the editor only after
 the stored change is confirmed; a failed write keeps the editor open to retry.
-The label only masks the row's visual
+The label only masks the row's
 preview: selecting or pasting the row still uses the original clipboard item
-and its full content. This is visual masking only, not encryption or protection
+and its full content. Screen readers get the label too, not the original text,
+until you show the original. This is masking only, not encryption or protection
 from Windows or other applications that can access clipboard history.
 
 ## Clipboard search
@@ -642,7 +645,13 @@ void LoadSettings() {
 // tracks the items' pinned state.
 constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
   var S = window.__winvPanelTweaks || (window.__winvPanelTweaks = { subs: [], changed: {} });
-  if (S.previewEditor) S.previewEditor.close();
+  // Applying settings runs this script again, which closes the label editor.
+  // What was typed is kept for that clip until its editor opens again.
+  S.previewDrafts = S.previewDrafts || Object.create(null);
+  if (S.previewEditor) {
+    if (S.previewEditor.keepDraft) S.previewEditor.keepDraft();
+    S.previewEditor.close();
+  }
   S.subs.forEach(function (s) { s.dispose(); });
   S.subs = [];
   if (S.timer) { clearInterval(S.timer); S.timer = 0; }
@@ -1016,8 +1025,25 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       e.removeAttribute('data-winv-tabindex');
     });
   }
+  // Windows' own method for a row's name, also while the mod has wrapped it.
+  function nameMethod(item) {
+    var method = item && item.getAriaLabel;
+    return typeof method === 'function' ? method.winvNative || method : null;
+  }
+  // Gives a row that was masked the name Windows has for it.
+  function restoreRowName(li) {
+    var kept = li.__winvRowName;
+    if (!kept) return;
+    delete li.__winvRowName;
+    // Any other name is one Windows has set since.
+    if (li.getAttribute('aria-label') !== kept.masked) return;
+    var item = ko.dataFor(li), method = nameMethod(item), name = method && kept.native !== null ? method.call(item) : kept.native;
+    if (typeof name === 'string') li.setAttribute('aria-label', name); else li.removeAttribute('aria-label');
+  }
   function clearPinned() {
     if (S.previewEditor) S.previewEditor.close();
+    S.previewDrafts = Object.create(null);
+    each(kItemSelector, null, restoreRowName);
     each(kItemSelector, null, restorePreviewActionCount);
     each('.winv-pinned-action,.winv-pinned-empty,.winv-search-wrap', null, function (e) {
       if (e.parentNode) e.parentNode.removeChild(e);
@@ -1191,6 +1217,15 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     // pass that fails, from holding up the page.
     function observed() {
       schedule();
+      maskLabeledRows();
+      // Windows sets a row's classes again together with its name. The label
+      // editor closes when its field moves, so its row is restored right away.
+      var edited = S.previewEditor && S.previewEditor.row;
+      if (edited && document.documentElement.contains(edited) && !edited.classList.contains('winv-preview-editing')) {
+        edited.classList.add('winv-preview-editing');
+        pass();
+        return;
+      }
       if (!theme || earlyPasses >= 4 || !theme.undrawn()) return;
       earlyPasses++;
       pass();
@@ -1258,7 +1293,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
                     !document.documentElement.contains(S.previewEditor.element)) S.previewEditor.reattach();
                 return;
               }
-              if (id && !emptied) setPreviewLabel(id, '');
+              if (id && !emptied) { dropDraft(id); setPreviewLabel(id, ''); }
               if (S.previewEditor && S.previewEditor.id === id) S.previewEditor.close();
             });
             schedule();
@@ -1357,6 +1392,14 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
   function getPreviewLabel(id) {
     return S.previewLabels[previewCacheKey(id)] || null;
   }
+  // Drafts belong to one clip. A label that was being saved when the script ran
+  // again may still have been stored, and then its draft is done.
+  function dropDraft(id) { delete S.previewDrafts[previewCacheKey(id)]; }
+  function dropSavedDrafts() {
+    Object.keys(S.previewDrafts).forEach(function (key) {
+      if (S.previewDrafts[key].saving === (S.previewLabels[key] || '')) delete S.previewDrafts[key];
+    });
+  }
   function setPreviewLabel(id, label, retry) {
     var cacheKey = previewCacheKey(id), desired = label || null;
     if (!labelsEnabled) return Promise.resolve(false);
@@ -1388,9 +1431,11 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
   function clearAllPreviewLabels() {
     clearRequested = true;
     S.previewLabels = Object.create(null);
+    S.previewDrafts = Object.create(null);
     notifyPreviewStore('clear').then(function (reply) { if (reply.ok) acknowledgedLabels = Object.create(null); });
     each(kItemSelector, null, function (li) { clearPreviewDisplay(li); closePreviewEditor(li); });
   }
+  dropSavedDrafts();
   notifyPreviewStore('hello').then(function (reply) {
     if (!reply.ok || S.previewStoreResult !== receiveStoreResult) return;
     acknowledgedLabels = Object.create(null);
@@ -1401,6 +1446,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       acknowledgedLabels[previewCacheKey(id)] = reply.labels[id];
       if (!clearRequested && !storeEdits[previewCacheKey(id)]) S.previewLabels[previewCacheKey(id)] = reply.labels[id];
     });
+    dropSavedDrafts();
     schedule();
   });
   function reconcilePreviewLabels(views) {
@@ -1427,6 +1473,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       if (!ids[key]) removed[key.substring(3)] = true;
     });
     Object.keys(removed).forEach(function (id) { setPreviewLabel(id, ''); });
+    Object.keys(S.previewDrafts).forEach(function (key) { if (!ids[key]) delete S.previewDrafts[key]; });
     if (S.previewEditor && !ids[previewCacheKey(S.previewEditor.id)]) S.previewEditor.close();
   }
   function showPreviewDisplay(li, id) {
@@ -1440,6 +1487,61 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     li.classList.remove('winv-has-preview-label');
     each('.winv-preview-label', li,
       function (e) { if (e.parentNode) e.parentNode.removeChild(e); });
+    restoreRowName(li);
+  }
+
+  // Windows names a row for screen readers with the clip's text, adds that it
+  // is pinned, and sets the name again whenever it refreshes the row. A masked
+  // row gets the name Windows builds when the clip's text is the label.
+  // Windows' method is wrapped, so a refresh does not bring the text back.
+  function maskOf(item) {
+    if (!labelsEnabled || !item || !ko.isObservable(item.isPinned)) return null;
+    var id = itemId(item);
+    return id && isPinned(item) && isTextHistoryItem(item) && !isPreviewRevealed(id) ? getPreviewLabel(id) : null;
+  }
+  var kNameToken = '\uE000winv\uE000';
+  function maskedName(item, label, method) {
+    try {
+      // The stand-in reads the item but keeps what Windows writes to itself.
+      var name = method.call(Object.create(item, {
+        label: { value: kNameToken }, lastAriaLabel: { value: kNameToken, writable: true }
+      }));
+      if (typeof name === 'string' && name.indexOf(kNameToken) >= 0) return name.split(kNameToken).join(label);
+    } catch (e) { /* A changed Windows method: the label alone is the name. */ }
+    return label;
+  }
+  function wrapNameMethod(item) {
+    var method = item && item.getAriaLabel, owner = item;
+    if (typeof method !== 'function' || method.winvNative) return;
+    while (owner && !Object.prototype.hasOwnProperty.call(owner, 'getAriaLabel')) owner = Object.getPrototypeOf(owner);
+    var saved = owner && Object.getOwnPropertyDescriptor(owner, 'getAriaLabel');
+    if (!saved || !saved.configurable || !saved.value) return;
+    var wrapper = function () {
+      // Always called, so Windows' binding follows what it followed before.
+      var name = method.apply(this, arguments), label = maskOf(this);
+      return label ? maskedName(this, label, method) : name;
+    };
+    wrapper.winvNative = method;
+    Object.defineProperty(owner, 'getAriaLabel', { value: wrapper, configurable: true, enumerable: saved.enumerable, writable: true });
+    S.subs.push({ dispose: function () {
+      if (owner.getAriaLabel === wrapper) Object.defineProperty(owner, 'getAriaLabel', saved);
+    } });
+  }
+  function maskRowName(li, label) {
+    var item = ko.dataFor(li), current = li.getAttribute('aria-label'), kept = li.__winvRowName;
+    wrapNameMethod(item);
+    var method = nameMethod(item), name = method ? maskedName(item, label, method) : label;
+    if (!kept || current !== kept.masked) kept = li.__winvRowName = { native: current };
+    kept.masked = name;
+    if (current !== name) li.setAttribute('aria-label', name);
+  }
+  // Rows Windows has just drawn or refreshed are masked before they are shown.
+  function maskLabeledRows() {
+    if (!Object.keys(S.previewLabels).length) return;
+    each(kItemSelector, null, function (li) {
+      var label = maskOf(ko.dataFor(li));
+      if (label) updatePreviewDisplay(li, label);
+    });
   }
 
   function updatePreviewDisplay(li, label) {
@@ -1455,6 +1557,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     }
     if (preview.textContent !== label) preview.textContent = label;
     li.classList.add('winv-has-preview-label');
+    maskRowName(li, label);
   }
 
   function stopPreviewEvent(e) { e.stopPropagation(); }
@@ -1597,7 +1700,9 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     }
     document.addEventListener('focusin', focus, true);
     function outsidePointer(event) {
-      if (!closed && !editor.contains(event.target) && S.previewEditor && S.previewEditor.element === editor) S.previewEditor.close();
+      if (closed || editor.contains(event.target) || !S.previewEditor || S.previewEditor.element !== editor) return;
+      dropDraft(S.previewEditor.id);
+      S.previewEditor.close();
     }
     document.addEventListener('pointerdown', outsidePointer, true);
     document.addEventListener('mousedown', outsidePointer, true);
@@ -1730,6 +1835,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     S.pasteChord = null;
     stopSearchDelegation();
     S.focusSearch = false;
+    var draftKey = previewCacheKey(id), saving = false, sent = null;
     var editor = document.createElement('div');
     editor.className = 'winv-preview-editor';
     editor.setAttribute('role', 'group');
@@ -1738,7 +1844,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     input.className = 'winv-preview-menu-input';
     input.type = 'text';
     input.maxLength = 160;
-    input.value = currentLabel || '';
+    input.value = S.previewDrafts[draftKey] ? S.previewDrafts[draftKey].text : currentLabel || '';
     input.placeholder = 'Preview label';
     input.setAttribute('aria-label', 'Custom preview label');
     registerPreviewControl(input);
@@ -1757,12 +1863,11 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       });
       return b;
     }
-    var saving = false;
     var error = document.createElement('div');
     error.className = 'winv-preview-save-error'; error.setAttribute('role', 'alert');
     function commit(label) {
       if (saving) return;
-      saving = true; save.disabled = true; if (clear) clear.disabled = true;
+      saving = true; sent = label; save.disabled = true; if (clear) clear.disabled = true;
       error.textContent = '';
       setPreviewLabel(id, label, true).then(function (ok) {
         saving = false; save.disabled = false; if (clear) clear.disabled = false;
@@ -1774,6 +1879,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           if (area && area !== editor && area.scrollHeight > area.clientHeight) area.scrollTop = area.scrollHeight;
           return;
         }
+        dropDraft(id);
         showPreviewDisplay(li, id);
         closePreviewEditor(li);
         refreshPreviewMenu(li, id, label || null);
@@ -1781,7 +1887,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     }
     var save = button('Save', function () { commit(input.value.replace(/^\s+|\s+$/g, '')); }, 'winv-preview-save');
     var clear = currentLabel ? button('Clear', function () { commit(''); }, 'winv-preview-clear') : null;
-    var cancel = button('Cancel', function () { closePreviewEditor(li); }, 'winv-preview-cancel');
+    function discard() { dropDraft(id); closePreviewEditor(li); }
+    var cancel = button('Cancel', discard, 'winv-preview-cancel');
     if (clear) buttons.appendChild(clear);
     buttons.appendChild(save);
     buttons.appendChild(cancel);
@@ -1798,7 +1905,10 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     li.classList.add('winv-preview-editing');
     group.appendChild(editor);
     var releaseDelegation = delegatePreviewInput(editor, input);
-    var session = { row: li, id: id, element: editor, group: group, checkPosition: releaseDelegation.checkPosition, reattach: function () {
+    var session = { row: li, id: id, element: editor, group: group, checkPosition: releaseDelegation.checkPosition, keepDraft: function () {
+      if (input.value === (currentLabel || '') && !saving) dropDraft(id);
+      else S.previewDrafts[draftKey] = { text: input.value, saving: saving ? sent : null };
+    }, reattach: function () {
       if (!list || !(ko.unwrap(list.items) || []).some(function (item) { return itemId(item) === id; })) return false;
       var replacement = null;
       each(kItemSelector, null, function (row) {
@@ -1819,6 +1929,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       releaseDelegation.restoreFocus();
       return true;
     }, close: function () {
+      // An editor that opened with a kept draft keeps it until Save or Cancel.
+      if (S.previewDrafts[draftKey]) session.keepDraft();
       releaseDelegation();
       if (editor.parentNode) editor.parentNode.removeChild(editor);
       li.classList.remove('winv-preview-editing');
@@ -1842,7 +1954,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         e.preventDefault(); consumeKeyRelease(e.key);
         (e.target === input ? save : e.target).click();
       } else if (e.key === 'Escape') {
-        e.preventDefault(); consumeKeyRelease(e.key); closePreviewEditor(li);
+        e.preventDefault(); consumeKeyRelease(e.key); discard();
       }
     });
     editor.addEventListener('keyup', stopPreviewEvent);
@@ -1881,7 +1993,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     var secondary = li.querySelector('.clipboard-history-items-list-item-actions-secondary-view');
     var existing = secondary && secondary.querySelector('.winv-preview-menu-actions');
     var currentLabel = label || '';
-    var menuKey = currentLabel + (label && isPreviewRevealed(id) ? '|revealed' : '');
+    // Cells of an earlier run of this script save to its store, which is closed.
+    var menuKey = storeSession + '|' + currentLabel + (label && isPreviewRevealed(id) ? '|revealed' : '');
     if (!secondary) {
       restorePreviewActionCount(li);
       return;
@@ -1957,7 +2070,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     (items || []).forEach(function (item) {
       var id = itemId(item);
       if (!id || !ko.isObservable(item.isPinned)) return;
-      if (!isPinned(item) || isReadyNonTextHistoryItem(item)) setPreviewLabel(id, '');
+      if (!isPinned(item) || isReadyNonTextHistoryItem(item)) { dropDraft(id); setPreviewLabel(id, ''); }
     });
 
     each(kItemSelector, null, function (li) {
@@ -2432,7 +2545,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       }
       function closeItemMenu(row, refocus) {
         var item = ko.dataFor(row);
-        if (S.previewEditor && S.previewEditor.row === row) S.previewEditor.close();
+        if (S.previewEditor && S.previewEditor.row === row) { dropDraft(S.previewEditor.id); S.previewEditor.close(); }
         if (item && typeof item.hideSecondaryViewAsync === 'function') {
           try { Promise.resolve(item.hideSecondaryViewAsync()).catch(function () {}); } catch (e) {}
         }
@@ -2494,11 +2607,15 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         // A row with its menu or label editor open keeps its place (see placeMenus).
         if (!scroller || row.querySelector(kMenu)) return;
         if (host && host.classList.contains('winv-theme-header-host')) view.top = Math.max(view.top, host.getBoundingClientRect().bottom);
-        var r = row.getBoundingClientRect();
-        // A row taller than the list shows its top.
-        if (r.bottom > view.bottom + 0.5 && r.height <= view.bottom - view.top) scroller.scrollTop += Math.ceil(r.bottom - view.bottom);
+        var r = row.getBoundingClientRect(), below = Math.floor(r.top - view.top);
+        // A row taller than the list shows its top. Not while a mouse button is
+        // down on it, or the click would end on something else.
+        if (r.height > view.bottom - view.top) { if (below < 0 || !pressed) scroller.scrollTop += below; }
+        else if (r.bottom > view.bottom + 0.5) scroller.scrollTop += Math.ceil(r.bottom - view.bottom);
         else if (r.top < view.top - 0.5) scroller.scrollTop -= Math.ceil(view.top - r.top);
       }
+      var pressed = false;
+      function press(e) { pressed = e.type === 'mousedown'; }
       // Keyboard focus inside a scrolling popup is kept in view.
       function revealFocus(e) {
         if (rows.indexOf(e.target) >= 0) {
@@ -3471,6 +3588,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       document.addEventListener('load',loaded,true);
       document.addEventListener('contextmenu',contextMenu,true);
       document.addEventListener('mousedown',outsideClick,true);
+      ['mousedown','mouseup','keydown'].forEach(function (n) { document.addEventListener(n,press,true); });
       document.addEventListener('focusin',revealFocus,true);
       document.addEventListener('wheel',wheel,{capture:true,passive:false});
       window.addEventListener('resize',schedule);
@@ -3482,6 +3600,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         document.removeEventListener('load',loaded,true);
         document.removeEventListener('contextmenu',contextMenu,true);
         document.removeEventListener('mousedown',outsideClick,true);
+        ['mousedown','mouseup','keydown'].forEach(function (n) { document.removeEventListener(n,press,true); });
         document.removeEventListener('focusin',revealFocus,true);
         document.removeEventListener('wheel',wheel,{capture:true,passive:false});
         window.removeEventListener('resize',schedule);
@@ -3633,7 +3752,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     document.addEventListener('mousedown', onMouseDown, true);
     var observer = new MutationObserver(observed);
     observer.observe(document.body, { childList: true, subtree: true, characterData: !!config.clipboardSearch || customLines,
-      attributes: true, attributeFilter: ['tabindex'] });
+      attributes: true, attributeFilter: ['tabindex', 'aria-label'] });
     S.pinnedPass = schedule;
     S.runPassSync = pass;
     S.subs.push({ dispose: function () {
