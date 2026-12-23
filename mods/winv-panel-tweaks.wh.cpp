@@ -38,9 +38,10 @@ shows a pin after its name. Pin and the "..." menu appear on hover or keyboard
 focus.
 
 **Compact** fits more clips: rows about half as high as Command's, small
-colored type icons and plain "Alt 1" labels, without key hints. A color clip
-shows an eyedropper in its color, darkened or lightened where it would not
-show, and an image shows a picture icon beside its file name, or a small
+colored type icons and plain "Alt 1" labels, without key hints. It is always
+light, also when Windows is in dark mode; Emoji, GIF and the other tabs turn
+light with it. A color clip shows an eyedropper in its color, darkened where it
+would not show, and an image shows a picture icon beside its file name, or a small
 thumbnail when Windows knows no name. With "Maximum visible items" at 1, a
 Compact panel keeps one more row of empty space so the label editor fits.
 
@@ -84,9 +85,10 @@ hides the Alt labels (Alt+1 to Alt+9 still paste), then tightens the padding
 and shrinks the type marks and thumbnails, then hides them. At the default
 width and clip size the rows look as described above.
 
-Each theme has one fixed look. Command and Compact follow Windows' light or
-dark mode, high contrast uses Windows' own colors, and nothing moves or fades
-when animations are turned off in Windows.
+Each theme has one fixed look. Command follows Windows' light or dark mode,
+Compact is always light and Terminal always green on black. High contrast uses
+Windows' own colors, and nothing moves or fades when animations are turned off
+in Windows.
 
 These pictures are test renders in EdgeHTML with Windows' clipboard styles and
 sample clips, not screenshots of the live panel.
@@ -282,7 +284,9 @@ Source and research notes: https://github.com/jayll1303/WindowsClipboardMods
 - clipboardTheme: native
   $name: Clipboard theme
   $description: >-
-    Choose a look for Win+V. Windows default keeps the native panel.
+    Choose a look for Win+V. Windows default keeps the native panel. Command
+    follows Windows' light or dark mode, Compact is always light and Terminal
+    is always green on black.
   $options:
   - native: Windows default
   - command: Command
@@ -2256,9 +2260,9 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           title: { style:'caps', text:'Clipboard', other:'Emoji and more' },
           hints: '<span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span><span><kbd>Enter</kbd> Paste</span><span><kbd>Esc</kbd> Close</span>'
         },
+        // The concept is a light panel, so Compact is light in Windows' dark mode too.
         compact: {
           light: {bg:'#e6effc',card:'#f1f6fe',ink:'#0c0f14',muted:'#4f5969',line:'#cad4e5',sel:'#c4dcfb',accent:'#0060e8',onAccent:'#ffffff'},
-          dark: {bg:'#1c212b',card:'#262c38',ink:'#f1f4f9',muted:'#a8b2c2',line:'#323a48',sel:'#28446c',accent:'#6cabff',onAccent:'#111111'},
           row: 26, font: 13, mark: 24, gap: 12, margin: 8, inset: 22, end: 52, act: 48, radius: 6, menuRow: 28, leastRows: 2,
           kinds: { cmd:'>_', hex:0xEF3C, note:0xE90A, txt:0xF000, file:0xF000 },
           placeholder: 'Search clipboard',
@@ -2283,7 +2287,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       var header, listNode, rows = [];
       var style = document.createElement('style'), more = document.createElement('button');
       var all = document.createElement('button'), footer = document.createElement('div'), footerBase = 0;
-      var menu, disposed = false, active = false, painted = '', surface = null, waiting = 0, overdue = false;
+      var menu, disposed = false, active = false, contrast = false, painted = '', surface = null, waiting = 0, overdue = false;
       style.id = 'winv-theme-style';
       document.head.appendChild(style);
       [more, all].forEach(function (b) {
@@ -2333,7 +2337,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         }).reduce(function (sum, v, i) { return sum + v * [.2126, .7152, .0722][i]; }, 0);
       }
       // A clip's color for an icon on the panel: moved toward the text color
-      // until it reaches 3:1, so a pale eyedropper still shows on a pale panel.
+      // until it reaches 3:1, also on the selected row, so a pale eyedropper
+      // still shows on a pale panel and keeps as much of its color as it can.
       function iconColor(hex, c) {
         function mix(t) {
           return '#' + [1, 3, 5].map(function (i) {
@@ -2341,11 +2346,13 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             return ('0' + Math.round(v + (w - v) * t).toString(16)).slice(-2);
           }).join('');
         }
-        var back = luminance(c.bg) + .05, color = hex;
-        for (var t = 0; t <= 10; t++) {
-          color = mix(t / 10);
-          var l = luminance(color) + .05;
-          if (Math.max(l, back) / Math.min(l, back) >= 3.2) break;
+        var color = hex, shows = function (back) {
+          var l = luminance(color) + .05, b = luminance(back) + .05;
+          return Math.max(l, b) / Math.min(l, b) >= 3.05;
+        };
+        for (var t = 0; t <= 50; t++) {
+          color = mix(t / 50);
+          if (shows(c.bg) && shows(c.sel)) break;
         }
         return color;
       }
@@ -2354,7 +2361,41 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         return m ? 'rgba(' + parseInt(m[1],16) + ',' + parseInt(m[2],16) + ',' + parseInt(m[3],16) + ',' + amount + ')' : color;
       }
       function colors() {
-        return preset.light && config.lightTheme ? preset.light : preset.dark;
+        return preset.light && (config.lightTheme || !preset.dark) ? preset.light : preset.dark;
+      }
+      function highContrast() {
+        return !!(window.matchMedia && window.matchMedia('(-ms-high-contrast:active)').matches);
+      }
+      // Windows' own content, as on Emoji, GIF and Symbols, takes every color
+      // from variables on the page's root that follow Windows' mode. A theme
+      // with one light look sets them all, so nothing dark is left on it.
+      function windowsColors(c) {
+        var edge = translucent(c.muted, .45), hover = translucent(c.accent, .1), pressed = translucent(c.accent, .18), none = 'transparent';
+        var values = {
+          'foreground-primary-rest-color': c.ink, 'foreground-primary-pressed-color': c.muted,
+          'foreground-secondary-rest-color': c.muted, 'foreground-secondary-hover-color': c.ink,
+          'foreground-secondary-pressed-color': c.muted, 'foreground-secondary-disabled-color': translucent(c.ink, .4),
+          'caption-foreground-color': c.muted, 'collapsed-view-foreground-rest-color': c.ink,
+          'system-accent-color': c.accent, 'system-accent-secondary-color': '#004bb5', 'text-on-accent-color': c.onAccent,
+          'fill-accent-hover': '#0056d0', 'fill-accent-pressed': '#004bb5',
+          'default-button-rest': c.card, 'default-button-hover': '#ffffff', 'default-button-pressed': c.sel,
+          'transparent-button-hover': hover, 'transparent-button-pressed': pressed,
+          'input-button-hover': hover, 'input-button-pressed': pressed,
+          'input-button-fill-color-default': c.card, 'input-button-fill-color-hover': '#ffffff', 'input-button-fill-color-pressed': c.sel,
+          'input-stroke-color-default': c.line, 'input-stroke-color-secondary': edge, 'input-acrylic-background-modifier-color': none,
+          'inner-border-hover-color': edge, 'inner-border-selected-hover-color': c.card,
+          'history-card-item-background': c.card, 'history-card-item-content-floating-background': c.card,
+          'history-card-item-action-background': c.card, 'history-card-item-action-floating-background': c.card,
+          'history-card-item-action-separator': c.line, 'history-card-item-border-color': c.line,
+          'inline-message-card-background': c.card, 'inline-message-card-border-color': c.line,
+          'sticky-footer-background': c.card, 'flyout-action-menu-border-color': c.line,
+          'tooltip-background-color': '#ffffff', 'tooltip-border-color': c.line,
+          'scrollbar-background-color': c.card, 'scrollbar-foreground-color-rest': c.muted,
+          'scrollbar-foreground-color-hover': c.ink, 'scrollbar-foreground-color-pressed': c.ink,
+          'search-box-background': c.card, 'search-box-border': edge, 'search-box-border-underline-rest': c.muted,
+          'search-box-placeholder': c.muted, 'skintonepicker-color-swatch-border-color': edge
+        };
+        return Object.keys(values).map(function (name) { return '--' + name + ':' + values[name]; }).join(';');
       }
 
       function pinAction(row) {
@@ -2766,7 +2807,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       }
 
       function paint() {
-        var c = colors(), light = c === preset.light, fade = preset.fade && config.animations;
+        contrast = highContrast();
+        var c = colors(), light = c === preset.light, only = light && !preset.dark, fade = preset.fade && config.animations;
         var on = 'body.winv-theme-on';
         var list = '.winv-theme-list';
         var normal = list + ' .clipboard-history-items-list-item';
@@ -2803,9 +2845,9 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           // theme restyles the panel, not what it offers: Windows' own tabs
           // (Emoji, GIF, Symbols, ...) stay, in the theme's colors, and the
           // "Hide tabs" settings still apply to them.
-          'body.winv-theme{background:' + c.bg + '!important;color:' + c.ink + ';--foreground-primary-rest-color:' + c.ink +
+          only && contrast ? '' : 'body.winv-theme{background:' + c.bg + '!important;color:' + c.ink + ';' + (only ? windowsColors(c) : '--foreground-primary-rest-color:' + c.ink +
             ';--foreground-secondary-rest-color:' + c.muted +
-            ';--system-accent-color:' + c.accent + ';--text-on-accent-color:' + c.onAccent + '}',
+            ';--system-accent-color:' + c.accent + ';--text-on-accent-color:' + c.onAccent) + '}',
           'body.winv-theme .expanded-view-top-container{background:transparent!important;padding-bottom:' + u(22) + '!important}',
           // Windows' tabs sit in 12 units of padding with 14 under them; the
           // theme keeps them as close to its header as to the title row. On the
@@ -3019,7 +3061,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             // A command's icon is a small terminal; an eyedropper takes its color.
             normal + '[data-winv-row="cmd"] .clipboard-history-items-list-item-text{font-family:inherit}',
             normal + '[data-winv-row="cmd"]' + mark + '{box-sizing:border-box;width:' + u(20) + ';height:' + u(15) + ';margin-left:' + u(2) + ';margin-right:' + u(preset.gap + 2) + ';padding-left:' + u(3) +
-              ';text-align:left;font:700 ' + u(9) + '/' + u(13) + ' ' + mono + ';letter-spacing:0;border-radius:' + u(2) + ';background:' + (light ? '#404040' : '#4d586b') + ';color:#ffffff}',
+              ';text-align:left;font:700 ' + u(9) + '/' + u(13) + ' ' + mono + ';letter-spacing:0;border-radius:' + u(2) + ';background:#404040;color:#ffffff}',
             fitAt(2, '[data-winv-row="cmd"]' + mark) + '{width:' + u(16) + ';height:' + u(13) + ';margin-left:0;margin-right:' + u(4) + ';padding-left:' + u(2) + ';font-size:' + u(8) + ';line-height:' + u(11) + '}',
             normal + '[data-winv-row="hex"]' + mark + '{content:attr(data-winv-glyph);width:' + u(24) + ';height:auto;margin-left:0;margin-right:' + u(preset.gap) + ';border-radius:0;background:transparent;color:var(--winv-swatch)}',
             fitAt(2, '[data-winv-row="hex"]' + mark) + '{width:' + u(16) + ';height:auto;margin-right:' + u(4) + '}',
@@ -3116,8 +3158,9 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         style.textContent = css.join('\n');
         // Windows keeps its title row above the page; it takes the panel's
         // color, except in high contrast, where Windows' colors stay.
-        var contrast = window.matchMedia && window.matchMedia('(-ms-high-contrast:active)').matches;
         surface = contrast ? null : c;
+        // High contrast was turned on: the row gets Windows' colors back.
+        if (contrast && painted) { painted = ''; notifyPreviewStore('paint', '', ''); }
         paintTitle();
       }
 
@@ -3367,8 +3410,10 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       }
       paint();
       S.themeLight = function (on) {
-        if (!!config.lightTheme === on || !preset.light) return;
-        config.lightTheme = on; paint(); schedule();
+        var before = colors();
+        config.lightTheme = on;
+        if (colors() === before && highContrast() === contrast) return;
+        paint(); schedule();
       };
       document.body.classList.add('winv-theme');
       document.addEventListener('scroll',moved,true);
@@ -3829,6 +3874,8 @@ struct PanelReport {
     std::wstring parts;
     std::optional<winrt::Windows::UI::Color> color;
     TitleLook title;
+    // High contrast: the title row keeps Windows' colors.
+    bool unpainted = false;
 };
 
 // A theme color from the page: #rrggbb or rgba(r,g,b,a).
@@ -3918,10 +3965,13 @@ std::wstring HandlePreviewStoreMessage(std::wstring_view message, PanelReport* p
                 ok = true;
             }
         } else if (op == L"paint" && panel) {
-            auto color = ParseThemeColor(std::wstring(request.GetNamedString(L"label")));
-            auto title = ParseTitleLook(std::wstring(request.GetNamedString(L"id")));
-            ok = color && title;
-            if (ok) {
+            auto label = request.GetNamedString(L"label"), id = request.GetNamedString(L"id");
+            auto color = ParseThemeColor(std::wstring(label));
+            auto title = ParseTitleLook(std::wstring(id));
+            if (label.empty() && id.empty()) {
+                panel->unpainted = ok = true;
+            } else if (color && title) {
+                ok = true;
                 panel->color = color;
                 panel->title = *title;
             }
@@ -4089,6 +4139,8 @@ std::optional<winrt::Windows::UI::Color> g_titleColor;
 // What the theme shows in the title row, and the mod's element there.
 TitleLook g_titleLook;
 wuxc::Grid g_titleFrame{nullptr};
+// The WebView's own background while a light theme replaces it.
+std::optional<winrt::Windows::UI::Color> g_nativePageColor;
 
 bool ContainsTitle(wux::DependencyObject const& element) {
     if (auto named = element.try_as<wux::FrameworkElement>()) {
@@ -4233,6 +4285,46 @@ void PaintPanelTitle() {
     }
 }
 
+void UnpaintPanelTitle() {
+    RemoveTitleFrame();
+    g_titleLook = {};
+    g_titleColor.reset();
+    for (auto& part : g_hiddenTitle) {
+        if (part.element) SetPartBackground(part.element, part.background);
+    }
+}
+
+// The WebView shows its own background where the page has not painted yet, as
+// when the panel grows. A light theme gives it the panel's color, or Windows'
+// dark panel would show through there for a moment.
+template <typename View>
+void PaintPageBackground(View const& webView) {
+    if (!webView) {
+        g_nativePageColor.reset();
+        return;
+    }
+    bool light;
+    {
+        std::lock_guard lock(g_settingsMutex);
+        light = g_theme == L"compact";
+    }
+    if (light && g_titleColor && !g_unloading) {
+        if (!g_nativePageColor) g_nativePageColor = webView.DefaultBackgroundColor();
+        webView.DefaultBackgroundColor(*g_titleColor);
+    } else if (g_nativePageColor) {
+        webView.DefaultBackgroundColor(*g_nativePageColor);
+        g_nativePageColor.reset();
+    }
+}
+
+void PaintPageBackgroundSafely() {
+    try {
+        PaintPageBackground(g_webView.get());
+    } catch (...) {
+        Wh_Log(L"PaintPageBackground error %08X", winrt::to_hresult());
+    }
+}
+
 void RestorePanelTitle() {
     RemoveTitleFrame();
     g_titleLook = {};
@@ -4253,6 +4345,8 @@ void RestorePanelTitle() {
 // that found them; on another thread the state is just dropped, so the new
 // WebView's title row is looked up again.
 void ForgetPanelTitle() {
+    if (g_panelThreadId == GetCurrentThreadId()) PaintPageBackgroundSafely();
+    else g_nativePageColor.reset();
     if (g_hiddenTitle.empty()) return;
     if (g_panelThreadId == GetCurrentThreadId()) {
         try {
@@ -4338,6 +4432,7 @@ void UpdatePanelTitleSafely(wuxc::WebView const& webView) {
     } catch (...) {
         Wh_Log(L"UpdatePanelTitle error %08X", winrt::to_hresult());
     }
+    PaintPageBackgroundSafely();
 }
 
 // pageAbi is the ExpressiveSuggestionUIPage the hook was called for.
@@ -4394,6 +4489,10 @@ void TrackPanelWebView(void* pageAbi) {
                     g_titleColor = report.color;
                     g_titleLook = report.title;
                     PaintPanelTitle();
+                    PaintPageBackgroundSafely();
+                } else if (report.unpainted) {
+                    UnpaintPanelTitle();
+                    PaintPageBackgroundSafely();
                 }
                 if (report.height >= 0) {
                     g_fittedParts = report.parts;
