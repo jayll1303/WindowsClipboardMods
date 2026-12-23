@@ -61,8 +61,8 @@ struct TestWindow {
 };
 
 int wmain(int argc, wchar_t** argv) {
-    if (argc != 3 && argc != 4) {
-        std::cerr << "Usage: scaling-webview-host fixture.html results.json [preview.bmp]\n";
+    if (argc != 3 && argc != 4 && argc != 6 && argc != 7) {
+        std::cerr << "Usage: scaling-webview-host fixture.html results.json [preview.bmp [width height [scale]]]\n";
         return 2;
     }
     try {
@@ -75,8 +75,13 @@ int wmain(int argc, wchar_t** argv) {
                                       nullptr);
         if (!host.window) winrt::throw_last_error();
         host.process = interop::WebViewControlProcess();
+        // Sizes are in DIPs; scale is the display scale the page renders at.
+        const float scale = argc == 7 ? std::stof(argv[6]) : 1.0f;
         host.view = Await(host.process.CreateWebViewControlAsync(
-            reinterpret_cast<int64_t>(host.window), {0, 0, 1080, 850}));
+            reinterpret_cast<int64_t>(host.window),
+            {0, 0, (argc >= 6 ? std::stof(argv[4]) : 1080.0f) * scale,
+             (argc >= 6 ? std::stof(argv[5]) : 850.0f) * scale}));
+        if (scale != 1.0f) host.view.Scale(scale);
 
         auto storageBridge = host.view.FrameNavigationStarting(winrt::auto_revoke,
             [&](auto const& sender, auto const& args) {
@@ -120,17 +125,29 @@ int wmain(int argc, wchar_t** argv) {
             } catch (error) { fail(error); }
             return 'started';
         })())JS"}));
+        // A page may ask for another WebView size by setting
+        // window.__winvHostResize to "width,height", as the panel resizes it.
         winrt::hstring result;
         PumpUntil([&] {
+            auto resize = Await(host.view.InvokeScriptAsync(
+                L"eval", {L"(function(){var r=window.__winvHostResize||'';window.__winvHostResize='';return r;})()"}));
+            if (!resize.empty()) {
+                std::wstring size(resize);
+                auto comma = size.find(L',');
+                if (comma != size.npos) {
+                    host.view.Bounds({0, 0, std::stof(size.substr(0, comma)) * scale,
+                                      std::stof(size.substr(comma + 1)) * scale});
+                }
+            }
             result = Await(host.view.InvokeScriptAsync(
                 L"eval", {L"window.__winvTestResult ? JSON.stringify(window.__winvTestResult) : ''"}));
             return !result.empty();
-        }, 90000);
+        }, 600000);
         std::ofstream output(std::filesystem::path(argv[2]), std::ios::binary);
         output << winrt::to_string(result);
         if (!output) throw std::runtime_error("Cannot write test results");
 
-        if (argc == 4) {
+        if (argc >= 4) {
             auto stream = streams::InMemoryRandomAccessStream();
             Await(host.view.CapturePreviewToStreamAsync(stream));
             auto reader = streams::DataReader(stream.GetInputStreamAt(0));

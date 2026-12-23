@@ -1,7 +1,17 @@
 param(
     [string]$Compiler = "$env:ProgramFiles\Windhawk\Compiler\bin\clang++.exe",
     [string]$Package = "$env:WINDIR\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\WindowsInternal.ComposableShell.Experiences.SuggestionUIUndocked\app.appx",
-    [string]$Source = (Join-Path $PSScriptRoot '..\mods\winv-panel-tweaks.wh.cpp')
+    [string]$Source = (Join-Path $PSScriptRoot '..\mods\winv-panel-tweaks.wh.cpp'),
+    # Render themes instead of testing, e.g. -Gallery command,command@150,command@50*200,command:light
+    # :light or :dark picks Windows' mode, =light or =dark the theme's Appearance.
+    # Add +menu to show the labeled clip's menu, or +edit for its label editor.
+    [string[]]$Gallery,
+    [string]$GalleryOut,
+    # Replay the owner's panel: Windows' page structure, the owner's settings
+    # and the panel's sizing, framed with Windows' 32 DIP title row. 'new' is
+    # this mod; 'old' frames -Source as the earlier release did (the WebView
+    # centered where the title row was taken out, and the fit minus 32).
+    [ValidateSet('new', 'old')][string]$Owner
 )
 
 $ErrorActionPreference = 'Stop'
@@ -16,38 +26,44 @@ $compilerFlags = @('-std=c++23', '-target', 'x86_64-w64-mingw32', '-static',
     '-DUNICODE', '-D_UNICODE', '-DWINVER=0x0A00', '-D_WIN32_WINNT=0x0A00',
     '-D_WIN32_IE=0x0A00', '-DNTDDI_VERSION=0x0A000008', '-D__USE_MINGW_ANSI_STDIO=0')
 
-# Exercise LoadSettings itself, then reuse its outputs in the render matrix.
-$resolvedSource = (Resolve-Path -LiteralPath $Source).Path.Replace('\', '/')
-[IO.File]::WriteAllText((Join-Path $artifacts 'mod-under-test.h'), "#include `"$resolvedSource`"", $utf8)
-$settingsExe = Join-Path $artifacts 'scaling-settings.exe'
-$settingsResults = Join-Path $artifacts 'settings-results.json'
-& $Compiler @compilerFlags `
-    -I $artifacts (Join-Path $PSScriptRoot 'scaling-settings.test.cpp') -o $settingsExe `
-    -lole32 -loleaut32 -lruntimeobject -lshcore -lshell32 -ladvapi32
-if ($LASTEXITCODE -ne 0) { throw "Native settings test compilation failed ($LASTEXITCODE)" }
-& $settingsExe $settingsResults
-if ($LASTEXITCODE -ne 0) { throw "Native settings tests failed ($LASTEXITCODE). Artifacts: $artifacts" }
-$native = [IO.File]::ReadAllText($settingsResults) | ConvertFrom-Json
-foreach ($case in $native.configs) {
-    $case.config = [regex]::Replace($case.config, '([,{])(\w+):', '$1"$2":') | ConvertFrom-Json
-}
-Write-Output "Native settings: $($native.passed) passed"
+# The owner panel needs only the page script, so it skips the native tests,
+# which also lets it replay an earlier release's source.
+if ($Owner) {
+    $native = [pscustomobject]@{ configs = @() }
+} else {
+    # Exercise LoadSettings itself, then reuse its outputs in the render matrix.
+    $resolvedSource = (Resolve-Path -LiteralPath $Source).Path.Replace('\', '/')
+    [IO.File]::WriteAllText((Join-Path $artifacts 'mod-under-test.h'), "#include `"$resolvedSource`"", $utf8)
+    $settingsExe = Join-Path $artifacts 'scaling-settings.exe'
+    $settingsResults = Join-Path $artifacts 'settings-results.json'
+    & $Compiler @compilerFlags `
+        -I $artifacts (Join-Path $PSScriptRoot 'scaling-settings.test.cpp') -o $settingsExe `
+        -lole32 -loleaut32 -lruntimeobject -lshcore -lshell32 -ladvapi32
+    if ($LASTEXITCODE -ne 0) { throw "Native settings test compilation failed ($LASTEXITCODE)" }
+    & $settingsExe $settingsResults
+    if ($LASTEXITCODE -ne 0) { throw "Native settings tests failed ($LASTEXITCODE). Artifacts: $artifacts" }
+    $native = [IO.File]::ReadAllText($settingsResults) | ConvertFrom-Json
+    foreach ($case in $native.configs) {
+        $case.config = [regex]::Replace($case.config, '([,{])(\w+):', '$1"$2":') | ConvertFrom-Json
+    }
+    Write-Output "Native settings: $($native.passed) passed"
 
-# Native label storage (fake Windhawk values) and the about:blank bridge.
-$storageExe = Join-Path $artifacts 'preview-storage.exe'
-& $Compiler @compilerFlags `
-    -I $artifacts (Join-Path $PSScriptRoot 'preview-storage.test.cpp') -o $storageExe `
-    -lole32 -loleaut32 -lruntimeobject -lshcore -lshell32 -ladvapi32
-if ($LASTEXITCODE -ne 0) { throw "Native preview storage test compilation failed ($LASTEXITCODE)" }
-& $storageExe (Join-Path $artifacts 'preview-storage-results.json') | Select-Object -Last 1
-if ($LASTEXITCODE -ne 0) { throw "Native preview storage tests failed ($LASTEXITCODE). Artifacts: $artifacts" }
-$bridgeExe = Join-Path $artifacts 'preview-bridge.exe'
-& $Compiler @compilerFlags -municode `
-    (Join-Path $PSScriptRoot 'preview-bridge.test.cpp') -o $bridgeExe -lole32 -loleaut32 -lruntimeobject -luser32
-if ($LASTEXITCODE -ne 0) { throw "Preview bridge test compilation failed ($LASTEXITCODE)" }
-$bridge = & $bridgeExe (Join-Path $artifacts 'preview-bridge-results.json') | Select-Object -Last 1 | ConvertFrom-Json
-if ($LASTEXITCODE -ne 0) { throw "Preview bridge tests failed ($LASTEXITCODE): $($bridge.error). Artifacts: $artifacts" }
-Write-Output "Preview bridge: $($bridge.passed) passed, $($bridge.failed) failed"
+    # Native label storage (fake Windhawk values) and the about:blank bridge.
+    $storageExe = Join-Path $artifacts 'preview-storage.exe'
+    & $Compiler @compilerFlags `
+        -I $artifacts (Join-Path $PSScriptRoot 'preview-storage.test.cpp') -o $storageExe `
+        -lole32 -loleaut32 -lruntimeobject -lshcore -lshell32 -ladvapi32
+    if ($LASTEXITCODE -ne 0) { throw "Native preview storage test compilation failed ($LASTEXITCODE)" }
+    & $storageExe (Join-Path $artifacts 'preview-storage-results.json') | Select-Object -Last 1
+    if ($LASTEXITCODE -ne 0) { throw "Native preview storage tests failed ($LASTEXITCODE). Artifacts: $artifacts" }
+    $bridgeExe = Join-Path $artifacts 'preview-bridge.exe'
+    & $Compiler @compilerFlags -municode `
+        (Join-Path $PSScriptRoot 'preview-bridge.test.cpp') -o $bridgeExe -lole32 -loleaut32 -lruntimeobject -luser32
+    if ($LASTEXITCODE -ne 0) { throw "Preview bridge test compilation failed ($LASTEXITCODE)" }
+    $bridge = & $bridgeExe (Join-Path $artifacts 'preview-bridge-results.json') | Select-Object -Last 1 | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0) { throw "Preview bridge tests failed ($LASTEXITCODE): $($bridge.error). Artifacts: $artifacts" }
+    Write-Output "Preview bridge: $($bridge.passed) passed, $($bridge.failed) failed"
+}
 
 # Read Microsoft's assets at test time; do not vendor Windows package contents.
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -138,9 +154,10 @@ $nativeHistoryItemDiffMethods = $windowsJs.Substring($itemDiffStart, $itemDiffEn
 $sourceText = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $Source))
 $scriptMatch = [regex]::Match($sourceText, '(?s)kScriptTemplate\[\]\s*=\s*LR"JS\((.*?)\)JS";')
 $restoreMatch = [regex]::Match($sourceText, '(?s)kRestorePageConfig\[\]\s*=\s*(.*?);')
-if (-not $scriptMatch.Success -or -not $restoreMatch.Success) { throw 'Could not extract the production page script/config.' }
+$openMatch = [regex]::Match($sourceText, '(?s)PanelOpenScript\(bool pinnedOnly\) \{\s*return std::wstring\(LR"JS\((.*?)\)JS"\)')
+if (-not $scriptMatch.Success -or -not $restoreMatch.Success -or -not $openMatch.Success) { throw 'Could not extract the production page script/config.' }
 $restore = ([regex]::Matches($restoreMatch.Groups[1].Value, 'L"([^"]*)"') | ForEach-Object { $_.Groups[1].Value }) -join ''
-$assets = @{ script = $scriptMatch.Groups[1].Value; configs = $native.configs;
+$assets = @{ script = $scriptMatch.Groups[1].Value; panelOpen = $openMatch.Groups[1].Value; configs = $native.configs;
     nativeUpdateViewListBinding = $nativeUpdateViewListBinding; nativeCreateMessageView = $nativeCreateMessageView;
     nativeUpdateViewListBindingWithoutLayoutManager = $nativeUpdateViewListBindingWithoutLayoutManager;
     nativeDelegationModel = $nativeDelegationModel; nativeKeyboardHandler = $nativeKeyboardHandler;
@@ -151,6 +168,178 @@ $assets = @{ script = $scriptMatch.Groups[1].Value; configs = $native.configs;
 $restoreJson = [regex]::Replace($restore, '([,{])(\w+):', '$1"$2":')
 $assets.restore = $restoreJson | ConvertFrom-Json
 $assetsJson = ($assets | ConvertTo-Json -Depth 10 -Compress).Replace('</script', '<\/script')
+if ($Owner) {
+    $galleryJs = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'theme-gallery.js'))
+    $exe = Join-Path $artifacts 'scaling-webview-host.exe'
+    & $Compiler @compilerFlags -municode `
+        (Join-Path $PSScriptRoot 'scaling-webview-host.cpp') -o $exe -lole32 -loleaut32 -lruntimeobject -luser32
+    if ($LASTEXITCODE -ne 0) { throw "Test host compilation failed ($LASTEXITCODE)" }
+    if (-not $GalleryOut) { $GalleryOut = $artifacts }
+    $null = New-Item -ItemType Directory -Path $GalleryOut -Force
+    # The configuration from the owner's log, search off and three tabs hidden.
+    $ownerConfig = [ordered]@{ hidden = @('gif', 'kaomoji', 'symbol'); keepScale = $true; contentWidth = 360; contentHeight = 368
+        itemScale = 100; minItems = 1; maxItems = 5; minLines = 3; maxLines = 3; hideTabRow = $false; theme = 'command'
+        pinnedView = $true; pinnedButton = $true; clipboardSearch = $false; quickPaste = $true }
+    $tokens = '--foreground-primary-rest-color:#ffffff;--foreground-secondary-rest-color:#c5c5c5;--history-card-item-background:#2b2b2b;--history-card-item-content-floating-background:#2d2d2d;--history-card-item-border-color:rgba(255,255,255,.08);--search-box-background:#2d2d2d;--system-accent-color:#4cc2ff;--text-on-accent-color:#000000'
+    $settings = @{ theme = 'command'; owner = $Owner; config = $ownerConfig; tokens = $tokens } | ConvertTo-Json -Compress -Depth 5
+    $icon = "style=`"font-family:'Segoe Fluent Icons','Segoe MDL2 Assets'`""
+    $page = @"
+<!doctype html><html><head><meta charset="utf-8">
+<style>$css</style>
+<style id="viewmodel-css-variables"></style>
+<style>html{font-size:16px}body{margin:0;overflow:hidden;font-family:Segoe UI,sans-serif;background:#202020;color:var(--foreground-primary-rest-color)}</style>
+</head><body id="input-suggestion-ui-body" class="auto-hide-scrollbars">
+<div id="content-root" class="content-root suggestion-ui-floating"><div class="expanded-view tooltip-base"><div class="expanded-view-top-and-content-container">
+<div class="expanded-view-top-container" id="expanded-view-top-container"><div class="expanded-view-navigation">
+<nav class="js-horizontal-mousewheel-scrollable js-scroll-root stretch-vertical-box-content navigation-menu-container paging-horizontal tooltip-scroll-area" id="navigation-menu-container">
+<ul class="navigation-menu js-tabstop-container">
+<li role="none"><div class="navigation-menu-item" id="navigation-menu-item-container-favorites"><span class="navigation-menu-item-text" $icon>&#xE728;</span></div></li>
+<li role="none"><div class="navigation-menu-item" id="navigation-menu-item-container-emoji"><span class="navigation-menu-item-text" $icon>&#xE76E;</span></div></li>
+<li role="none"><div class="navigation-menu-item navigation-menu-item-selected" id="navigation-menu-item-container-clipboard"><span class="navigation-menu-item-text navigation-menu-item-text-selected" $icon>&#xF0E3;</span><div class="navigation-menu-item-selected-container"><div class="navigation-menu-item-selected-highlight"></div></div></div></li>
+</ul></nav></div></div>
+<div id="expanded-view-content" class="expanded-view-content js-scroll-root tooltip-scroll-area">
+<ul id="expanded-view-content-lists" class="expanded-view-content-lists"><li class="expanded-view-content-lists-item-container js-category-container">
+<div class="category-header"><div class="category-header-container"><span class="category-header-text">Clipboard</span><div class="category-header-action"><button class="category-header-action-content js-exclude-default-focus js-exclude-up-down-focus" tabindex="0"><div class="category-header-action-content-text">Clear all</div></button></div></div></div>
+<div class="expanded-view-content-lists-item js-tabstop-container"><div class="expanded-view-content-lists-item-font-size-container"><ul class="expanded-view-list clipboard-history-items-list"></ul></div></div>
+</li></ul></div></div></div></div>
+<script>$knockout</script>
+<script>var OfficeOnlineMediaItem={stickerContainerSize:0}; $provider window.TestViewDimensionsProvider=ViewDimensionsProvider;</script>
+<script>var scalingAssets=$assetsJson; window.__winvGallery=$settings;</script>
+<script>$galleryJs</script>
+</body></html>
+"@
+    $fixture = Join-Path $artifacts "owner-$Owner.html"
+    $results = Join-Path $artifacts "owner-$Owner.json"
+    $bitmap = Join-Path $artifacts "owner-$Owner.bmp"
+    [IO.File]::WriteAllText($fixture, $page, $utf8)
+    & $exe $fixture $results $bitmap 360 368 1.25
+    if ($LASTEXITCODE -ne 0) { throw "Owner panel render failed ($LASTEXITCODE). Artifacts: $artifacts" }
+    $report = [IO.File]::ReadAllText($results) | ConvertFrom-Json
+    if ($report.PSObject.Properties['fatal']) { throw "Owner panel page failure: $($report.fatal)" }
+    foreach ($pageError in @($report.preview.errors)) { Write-Output "PAGE ERROR: $pageError" }
+    $o = $report.preview.owner
+    Write-Output "Requested heights per open: $(($o.opens | ForEach-Object { $_ -join ' > ' }) -join ' | ')"
+    Write-Output "WebView $($o.view), title row color '$($o.paint)', whole rows above the key hints $($o.whole)"
+    Write-Output "Tabs end $($o.tabs), header $($o.header), first row $($o.firstRow), row step $($o.step), key hints $($o.hints)"
+    Write-Output "Fit: $($o.parts)"
+    # The panel as Windows frames the WebView: the 32 DIP title row above it,
+    # painted when the page sent a color; the earlier release took the row
+    # out, and the WebView kept its height, centered in the panel.
+    Add-Type -AssemblyName System.Drawing
+    $view = [Drawing.Image]::FromFile($bitmap)
+    try {
+        $scale = $view.Width / 360
+        $panelHeight = [int][Math]::Round(($o.view + 32) * $scale)
+        $frame = New-Object Drawing.Bitmap ([int](360 * $scale) + 2), ($panelHeight + 2)
+        $g = [Drawing.Graphics]::FromImage($frame)
+        $g.Clear([Drawing.Color]::FromArgb(0x41, 0x41, 0x41))
+        $native = [Drawing.Color]::FromArgb(0x23, 0x23, 0x23)
+        $band = $native
+        $m = [regex]::Match($o.paint, '^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$', 'IgnoreCase')
+        if ($m.Success) { $band = [Drawing.Color]::FromArgb([Convert]::ToInt32($m.Groups[1].Value, 16), [Convert]::ToInt32($m.Groups[2].Value, 16), [Convert]::ToInt32($m.Groups[3].Value, 16)) }
+        $brush = New-Object Drawing.SolidBrush $(if ($Owner -eq 'old') { $native } else { $band })
+        $g.FillRectangle($brush, 1, 1, [int](360 * $scale), $panelHeight)
+        $top = if ($Owner -eq 'old') { [int](16 * $scale) } else { [int](32 * $scale) }
+        $g.DrawImage($view, 1, 1 + $top, $view.Width, [int][Math]::Round($o.view * $scale))
+        $g.Dispose()
+        $out = Join-Path $GalleryOut "winv-owner-$Owner.png"
+        $frame.Save($out, [Drawing.Imaging.ImageFormat]::Png)
+        # Next to the concept, at the same height.
+        $concept = [Drawing.Image]::FromFile((Join-Path $PSScriptRoot '..\docs\theme-concepts\command.png'))
+        try {
+            $conceptWidth = [int]($concept.Width * $frame.Height / $concept.Height)
+            $pair = New-Object Drawing.Bitmap ($frame.Width + 16 + $conceptWidth), $frame.Height
+            $g = [Drawing.Graphics]::FromImage($pair)
+            $g.Clear([Drawing.Color]::White)
+            $g.DrawImage($frame, 0, 0, $frame.Width, $frame.Height)
+            $g.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+            $g.DrawImage($concept, $frame.Width + 16, 0, $conceptWidth, $frame.Height)
+            $g.Dispose()
+            $pair.Save((Join-Path $GalleryOut "winv-owner-$Owner-vs-concept.png"), [Drawing.Imaging.ImageFormat]::Png)
+            $pair.Dispose()
+        } finally { $concept.Dispose() }
+        $frame.Dispose()
+        Write-Output "Rendered $out at scale $scale"
+    } finally { $view.Dispose() }
+    exit 0
+}
+if ($Gallery) {
+    # One synthetic panel per theme, captured from the same EdgeHTML host.
+    $galleryJs = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'theme-gallery.js'))
+    $exe = Join-Path $artifacts 'scaling-webview-host.exe'
+    & $Compiler @compilerFlags -municode `
+        (Join-Path $PSScriptRoot 'scaling-webview-host.cpp') -o $exe -lole32 -loleaut32 -lruntimeobject -luser32
+    if ($LASTEXITCODE -ne 0) { throw "Test host compilation failed ($LASTEXITCODE)" }
+    if (-not $GalleryOut) { $GalleryOut = $artifacts }
+    $null = New-Item -ItemType Directory -Path $GalleryOut -Force
+    Add-Type -AssemblyName System.Drawing
+    foreach ($entry in ($Gallery -split ',' | Where-Object { $_ })) {
+        $match = [regex]::Match($entry, '^(\w+)(?:@(\d+))?(?:\*(\d+))?(?::(light|dark))?(?:=(light|dark))?(?:\+(menu|edit))?$')
+        if (-not $match.Success) { throw "Unknown gallery entry: $entry" }
+        $theme = $match.Groups[1].Value
+        $width = if ($match.Groups[2].Success) { [int]$match.Groups[2].Value } else { 100 }
+        $itemScale = if ($match.Groups[3].Success) { [int]$match.Groups[3].Value } else { 100 }
+        $light = $match.Groups[4].Value -eq 'light'
+        $settings = @{ theme = $theme; width = 100; itemScale = $itemScale; light = $light; mode = $match.Groups[5].Value; open = $match.Groups[6].Value } | ConvertTo-Json -Compress
+        $panelWidth = [int](360 * $width / 100)
+        $body = if ($light) { '#f3f3f3' } else { '#202020' }
+        $tokens = if ($light) {
+            '--foreground-primary-rest-color:#1b1b1b;--foreground-secondary-rest-color:#5f5f5f;--history-card-item-background:#ffffff;--history-card-item-content-floating-background:#ffffff;--history-card-item-border-color:rgba(0,0,0,.06);--search-box-background:#ffffff;--system-accent-color:#005fb8;--text-on-accent-color:#ffffff'
+        } else {
+            '--foreground-primary-rest-color:#ffffff;--foreground-secondary-rest-color:#c5c5c5;--history-card-item-background:#2b2b2b;--history-card-item-content-floating-background:#2d2d2d;--history-card-item-border-color:rgba(255,255,255,.08);--search-box-background:#2d2d2d;--system-accent-color:#4cc2ff;--text-on-accent-color:#000000'
+        }
+        $page = @"
+<!doctype html><html><head><meta charset="utf-8">
+<style>$css</style>
+<style id="viewmodel-css-variables">:root{--expanded-view-scale-ratio:1;--debug-text-scale-factor:1;--total-width-pixels:${panelWidth}px;$tokens}</style>
+<style>html{font-size:16px}body{margin:0;font-family:Segoe UI,sans-serif;background:$body;color:var(--foreground-primary-rest-color)}
+#gallery-panel{position:relative;width:${panelWidth}px;height:440px;overflow:hidden;box-sizing:border-box}
+#gallery-tabs{height:40px;display:flex;align-items:center;padding:0 14px;font:18px 'Segoe Fluent Icons','Segoe MDL2 Assets'}
+#gallery-tabs span{margin-right:22px}.expanded-view-content{height:400px;box-sizing:border-box}</style>
+</head><body>
+<div id="navigation-menu-container"></div>
+<div id="gallery-panel" class="suggestion-ui-floating">
+<div id="gallery-tabs" class="expanded-view-navigation"><span>&#xE728;</span><span>&#xE76E;</span><span>&#xED58;</span><span>&#xF0E3;</span></div>
+<div class="expanded-view-content js-scroll-root vertical-scrollable paging-vertical">
+<div class="expanded-view-content-lists"><div>
+<div class="category-header"><div class="category-header-container"><span class="category-header-text">Clipboard</span><div class="category-header-action"><button class="category-header-action-content js-exclude-default-focus js-exclude-up-down-focus" tabindex="0"><div class="category-header-action-content-text">Clear all</div></button></div></div></div>
+<div class="expanded-view-content-lists-item js-tabstop-container"><div class="expanded-view-content-lists-item-font-size-container"><ul class="expanded-view-list clipboard-history-items-list"></ul></div></div></div></div>
+</div></div>
+<script>$knockout</script>
+<script>var scalingAssets=$assetsJson; window.__winvGallery=$settings; window.__winvGallery.width=100;</script>
+<script>$galleryJs</script>
+</body></html>
+"@
+        $fixture = Join-Path $artifacts "gallery-$theme.html"
+        $results = Join-Path $artifacts "gallery-$theme.json"
+        $bitmap = Join-Path $artifacts "gallery-$theme.bmp"
+        [IO.File]::WriteAllText($fixture, $page, $utf8)
+        & $exe $fixture $results $bitmap $panelWidth 440
+        if ($LASTEXITCODE -ne 0) { throw "Gallery render failed for $entry ($LASTEXITCODE). Artifacts: $artifacts" }
+        $report = [IO.File]::ReadAllText($results) | ConvertFrom-Json
+        if ($report.PSObject.Properties['fatal']) { throw "Gallery page failure for ${entry}: $($report.fatal)" }
+        foreach ($pageError in @($report.preview.errors)) { Write-Output "PAGE ERROR ${entry}: $pageError" }
+        if ($env:WINV_GALLERY_DEBUG) { $report.preview.layout | ForEach-Object { Write-Output "  $_" } }
+        foreach ($issue in @($report.preview.contrast)) { if ($issue) { Write-Output "LOW CONTRAST ${entry}: $issue" } }
+        $rect = $report.preview.rect
+        $image = [Drawing.Image]::FromFile($bitmap)
+        try {
+            $scale = $image.Width / $panelWidth
+            $crop = New-Object Drawing.Rectangle ([int]($rect.x * $scale)), ([int]($rect.y * $scale)), ([int]($rect.width * $scale)), ([int]($rect.height * $scale))
+            $target = New-Object Drawing.Bitmap $crop.Width, $crop.Height
+            $graphics = [Drawing.Graphics]::FromImage($target)
+            $graphics.DrawImage($image, (New-Object Drawing.Rectangle 0, 0, $crop.Width, $crop.Height), $crop, [Drawing.GraphicsUnit]::Pixel)
+            $graphics.Dispose()
+            $name = $entry -replace '[@*:+=]', '-'
+            $target.Save((Join-Path $GalleryOut "winv-theme-$name.png"), [Drawing.Imaging.ImageFormat]::Png)
+            $target.Dispose()
+        } finally { $image.Dispose() }
+        Write-Output "Rendered $entry"
+    }
+    Write-Output "Gallery: $GalleryOut"
+    exit 0
+}
+
 $testJs = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'scaling.test.js'))
 $previewTestJs = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'preview.test.js'))
 
@@ -180,7 +369,7 @@ $html = @"
 <div class="expanded-view-content-lists"><div id="emoji" class="expanded-view-content-lists-item-font-size-container-emoji"><span id="emoji-sample">Emoji</span> reference</div></div>
 <script>$knockout</script>
 <script>var OfficeOnlineMediaItem={stickerContainerSize:0}; $provider window.TestViewDimensionsProvider=ViewDimensionsProvider;</script>
-<script>var scalingAssets=$assetsJson;</script>
+<script>var scalingAssets=$assetsJson; window.__winvTestOnly=$(ConvertTo-Json ([string]$env:WINV_TEST_ONLY));</script>
 <script>$testJs</script>
 <script>$previewTestJs</script>
 </body></html>

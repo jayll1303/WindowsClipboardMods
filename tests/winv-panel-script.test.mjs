@@ -87,6 +87,9 @@ function createMockEnv(itemsSpec) {
       this.selected = false;
       this._visible = true;
     }
+    getBoundingClientRect() {
+      return { top: 0, right: 0, bottom: 0, left: 0, width: 0, height: 0 };
+    }
     get firstChild() {
       return this.children[0] || null;
     }
@@ -1210,6 +1213,45 @@ test('hidden tab row keeps search, quick-paste and the pinned view working', () 
   const altUp = env.createEvent('keyup', env.doc.body, { altKey: false, keyCode: 18, key: 'Alt' });
   env.doc.body.dispatchEvent(altUp);
   assert.equal(env.itemElements[1].clickCount, 1, 'Alt+1 pastes the first visible item');
+});
+
+const COMMAND_ALL_TABS_HIDDEN = ALL_TABS_HIDDEN.replace('quickPaste:true', "quickPaste:true,theme:'command'");
+
+test('Command with the tab row hidden: Win+. shows the row, Alt+1 and search work, disable cleans up', () => {
+  const env = createMockEnv([{ text: 'alpha' }, { text: 'beta', pinned: true }]);
+  assert.notEqual(COMMAND_ALL_TABS_HIDDEN, ALL_TABS_HIDDEN, 'theme was not added to the config');
+  env.win.addEventListener = () => {};
+  env.win.removeEventListener = () => {};
+  env.win.innerWidth = 360;
+  env.win.innerHeight = 400;
+  env.runScript(COMMAND_ALL_TABS_HIDDEN);
+  env.flushPass();
+  assert.ok(rowHidden(env), 'row hidden under the theme');
+  assert.ok(env.doc.body.classList.contains('winv-theme'), 'theme installed');
+  assert.ok(env.doc.getElementById('winv-theme-style'), 'theme styles added');
+  const emoji = env.navItems.find((item) => item.id() === 'emoji');
+  const clipboard = env.navItems.find((item) => item.id() === 'clipboard');
+  clipboard.isSelected(false);
+  emoji.isSelected(true);
+  assert.equal(env.navRow.hidden, false, 'Win+. Emoji view shows the row under the theme');
+  emoji.isSelected(false);
+  clipboard.isSelected(true);
+  assert.ok(rowHidden(env));
+
+  const input = env.header.querySelector('.winv-search-input');
+  input.value = 'beta';
+  input.dispatchEvent(env.createEvent('input', input));
+  env.flushPass();
+  assert.equal(env.itemElements[0].hasAttribute('data-winv-hidden'), true);
+  assert.equal(env.itemElements[1].getAttribute('data-winv-index'), '1');
+  env.doc.body.dispatchEvent(env.createEvent('keydown', env.doc.body, { altKey: true, keyCode: 49, key: '1' }));
+  env.doc.body.dispatchEvent(env.createEvent('keyup', env.doc.body, { altKey: false, keyCode: 18, key: 'Alt' }));
+  assert.equal(env.itemElements[1].clickCount, 1, 'Alt+1 pastes the first filtered item');
+
+  assert.equal(env.runScript(kRestorePageConfig), 'removed');
+  assert.equal(env.navRow.hidden, false, 'disable restores the row');
+  assert.ok(!env.doc.body.classList.contains('winv-theme'), 'theme class left after disable');
+  assert.ok(!env.doc.getElementById('winv-theme-style'), 'theme styles left after disable');
 });
 
 test('only the size provider override changes the scale, and it applies without a new size', () => {

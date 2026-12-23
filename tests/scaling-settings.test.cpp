@@ -36,7 +36,9 @@ int TestGetIntSetting(PCWSTR name, ...) {
     if (wcsncmp(name, L"hide", 4) == 0) return settings.hideAllTabs;
     return 0;
 }
+PCWSTR themeSetting = L"";
 PCWSTR TestGetStringSetting(PCWSTR name, ...) {
+    if (wcscmp(name, L"clipboardTheme") == 0) return themeSetting;
     return wcscmp(name, L"panelPosition") == 0 ? settings.position : L"";
 }
 void TestFreeStringSetting(PCWSTR) {}
@@ -52,6 +54,8 @@ void Check(bool condition, char const* message) {
 
 int g_sentPositionType = -1;
 void WINAPI TestTrySetPositionAndSize(void*, int* info) { g_sentPositionType = *info; }
+wf::Size g_recordedSize;
+void WINAPI TestRecordResetControlSize(void*, wf::Size size) { g_recordedSize = size; }
 
 int SendPositionType(int type, bool inResetControlSize, bool centerScreenUsable) {
     TrySetPositionAndSize_Original = TestTrySetPositionAndSize;
@@ -175,6 +179,79 @@ int main(int argc, char** argv) {
     if (argc != 2) return 2;
     try {
         int checks = 0;
+        // This release offers only Command; other saved values keep the native panel.
+        Check(std::size(kThemes) == 1 && kThemes[0] == L"command", "Unexpected theme list");
+        themeSetting = L"";
+        LoadSettings();
+        std::wstring nativeConfig = g_pageConfig;
+        for (auto value : {L"native", L"", L"paper", L"studio", L"shelf", L"oled", L"terminal",
+                           L"glass", L"neo", L"compact", L"Command", L"oops'bad"}) {
+            themeSetting = value;
+            LoadSettings();
+            Check(g_pageConfig == nativeConfig && g_theme.empty(),
+                  "A native or unknown theme changed the page configuration");
+            checks++;
+        }
+        // Command adds only its name; sizing, position and the tab row stay as set.
+        settings = {150, 6, 120, false, 2, 4, 5, true, L"center"};
+        themeSetting = L"";
+        LoadSettings();
+        nativeConfig = g_pageConfig;
+        themeSetting = L"command";
+        LoadSettings();
+        Check(g_theme == L"command" && g_pageConfig == nativeConfig.substr(0, nativeConfig.find(L",pinnedView:")) +
+                  L",theme:'command'" + nativeConfig.substr(nativeConfig.find(L",pinnedView:")),
+              "Command changed other settings in the page configuration");
+        Check(g_panelWidthPercent == 150 && g_centerPanel, "Command changed the panel size or position");
+        checks++;
+        themeSetting = L"";
+        settings = {};
+        // A fitted height counts the title row, which keeps its place with a
+        // theme: Windows sizes the WebView to the panel minus that row.
+        {
+            wf::Size& requested = g_recordedSize;
+            ResetControlSize_Original = TestRecordResetControlSize;
+            TrySetPositionAndSize_Original = TestTrySetPositionAndSize;
+            g_panelWidthPercent = 100;
+            g_fittedHeight = 300;
+            ResizePanel(nullptr, {-1, -1});
+            Check(requested.Height == 300, "Fitted height without a theme changed");
+            g_hiddenTitle.push_back({});
+            ResizePanel(nullptr, {-1, -1});
+            Check(requested.Height == 300, "A hidden title row was taken out of the fitted height");
+            g_hiddenTitle.clear();
+            g_fittedHeight = 0;
+            ResizePanel(nullptr, {-1, -1});
+            Check(requested.Width < 0, "The default size was replaced without a fit");
+            checks += 3;
+        }
+        // A WebView that went away leaves no title row state behind: releasing
+        // it (unload) and attaching a new one clear entries whose elements are
+        // gone, on the panel thread and on another one, with the theme color.
+        for (bool panelThread : {true, false}) {
+            wf::Size& requested = g_recordedSize;
+            ResetControlSize_Original = TestRecordResetControlSize;
+            TrySetPositionAndSize_Original = TestTrySetPositionAndSize;
+            g_panelWidthPercent = 100;
+            g_fittedHeight = 300;
+            g_panelThreadId = panelThread ? GetCurrentThreadId() : 0;
+            g_hiddenTitle.push_back({});
+            g_titleColor = winrt::Windows::UI::Color{255, 21, 25, 38};
+            std::wstring restoreScript;
+            ReleaseWebViewOnPanelThread(&restoreScript);
+            Check(g_hiddenTitle.empty() && !g_titleColor,
+                  "Releasing a WebView that went away kept its title row state");
+            ResizePanel(nullptr, {-1, -1});
+            Check(requested.Height == 300, "A released WebView changed the fitted height");
+            g_hiddenTitle.push_back({});
+            g_titleColor = winrt::Windows::UI::Color{255, 21, 25, 38};
+            ForgetPanelTitle();
+            Check(g_hiddenTitle.empty() && !g_titleColor,
+                  "A new WebView would inherit the previous title row state");
+            g_fittedHeight = 0;
+            g_panelThreadId = 0;
+            checks += 2;
+        }
         struct LimitCase { int input; int expected; };
         for (auto [input, expected] : {
                  LimitCase{-1, 100}, {0, 100}, {1, 50}, {49, 50}, {50, 50},
@@ -276,6 +353,37 @@ int main(int argc, char** argv) {
                     }
                 }
             }
+        }
+
+        // Command with a wider, centered panel and fitted items: the width and
+        // position stay as set and the fitted height keeps the title row,
+        // whether the shell places the panel at once or later.
+        for (bool placeNow : {true, false}) {
+            AvailableSizes sizes = withCenter;
+            settings = {};
+            settings.width = 200;
+            settings.maxItems = 4;
+            settings.hideAllTabs = true;
+            settings.position = L"center";
+            themeSetting = L"command";
+            LoadSettings();
+            Check(g_theme == L"command" && g_centerPanel && g_panelWidthPercent == 200,
+                  "Command changed the width or position settings");
+            g_placeNow = placeNow;
+            g_fittedHeight = 300;
+            g_hiddenTitle.push_back({});
+            OpenPanel(sizes);
+            float fitted = std::min(300.0f, workArea.Height);
+            Check(g_placement.shown && IsShownInWorkArea(workArea), "Command's panel was not placed");
+            Check(g_placement.type == kCenterScreenPositionType, "Command's panel was not centered");
+            Check(g_placement.width == wider, "Command's panel lost its width");
+            Check(g_requestedHeight == fitted && g_placement.height == fitted,
+                  "Command's fitted height lost the title row");
+            g_hiddenTitle.clear();
+            g_fittedHeight = 0;
+            themeSetting = L"";
+            settings = {};
+            checks++;
         }
 
         // CenterScreen is requested only when both of its sizes are finite and

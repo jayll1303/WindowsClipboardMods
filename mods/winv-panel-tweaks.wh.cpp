@@ -1,8 +1,8 @@
 // ==WindhawkMod==
 // @id              winv-panel-tweaks
 // @name            Win+V Panel Tweaks
-// @description     Resize or center the Win+V panel, scale clipboard items, search clipboard history, quick-paste with Alt+1-9, label pinned previews, show pinned items, and optionally include browser copies excluded from local history
-// @version         1.6.0
+// @description     Theme, resize or center the Win+V panel, scale clipboard items, search clipboard history, quick-paste with Alt+1-9, label pinned previews, show pinned items, and optionally include browser copies excluded from local history
+// @version         1.7.0
 // @author          jayll1303
 // @github          https://github.com/jayll1303
 // @license         MIT
@@ -19,11 +19,74 @@
 
 The Win+V clipboard panel and the Win+. emoji panel are the same panel, with
 tabs for Most recently used, Emoji, GIF, Kaomoji, Symbols and Clipboard. This
-mod makes the panel bigger or smaller, hides the tabs you turn off, scales
-clipboard items, labels pinned previews, and adds keyboard-first clipboard
-filtering, Alt+1-9 quick-paste, and a pinned-only view.
+mod makes the panel bigger or smaller, can center it, hides the tabs you turn
+off, scales clipboard items, labels pinned previews, offers a Command theme,
+and adds keyboard-first clipboard filtering, Alt+1-9 quick-paste, and a
+pinned-only view.
 
 ![The Win+V clipboard panel with only the Clipboard tab left](https://raw.githubusercontent.com/jayll1303/WindowsClipboardMods/main/images/winv-panel-tweaks-taller-clipboard-only.png)
+
+## Clipboard themes
+
+Choose **Clipboard theme** in Windhawk settings. **Windows default**, the
+default, leaves the panel exactly as Windows draws it. **Command** restyles
+the Clipboard view as a keyboard-first list: a search bar with a "..." menu
+button, **All** and **Pinned** tabs, one line per clip with an icon for its
+type (image, link, labeled pin, command, color, email or text), and key hints
+at the bottom. Hex colors such as `#E97752` show a swatch, and a pinned clip
+shows a pin after its name. Pin and the "..." menu appear on hover or keyboard
+focus.
+
+A theme changes how the panel looks, not what it can do. Windows' tabs
+(Emoji, GIF, Symbols and the rest) stay, in the theme's colors, and the tabs
+you hide stay hidden, including the hidden tab row. The "Emoji and more" title
+row shows nothing and takes the theme's color; Escape closes the panel. Panel width, position, clip size,
+pinned labels, the pinned view and its shortcut, search and quick-paste work
+the same. "Maximum visible items" and "Minimum visible items" fit and reserve
+Command's one-line rows. The text line limits apply only to Windows' cards,
+because a Command row always shows one line.
+
+Command also shows what Windows keeps but its rows hide: the name of a copied
+file and the file name of an image copied from a browser. These are read
+inside the panel and never leave it; protected and labeled clips are never
+read.
+
+A clip's "..." (or a right-click on the clip) opens its menu as a popup
+beside the row, without moving the clips, their scroll position or their
+shortcut numbers. It holds Windows' own actions plus Pin or Unpin, and for a
+pinned text clip Edit label and Show original; the label editor opens in the
+same place. Arrow keys move through the menu, and Escape or a click elsewhere
+closes it.
+
+Turn on **Clipboard search box** for the search bar and **Quick-paste with
+Alt+1 to Alt+9** for the "Alt 1" shortcut chips. Without search the tabs and
+menu share one row. The "..." menu in the header holds **Clear all** and
+**Theme settings**.
+
+When a narrow panel or a large clip size leaves a clip's text too little
+room, Command gives the text space back in steps, only as far as needed: it
+hides the Alt chips (Alt+1 to Alt+9 still paste), then tightens the padding
+and shrinks the type icons and thumbnails, then hides them. At the default
+width and clip size the rows look as described above.
+
+**Theme settings** changes the appearance, material, accent, density,
+corners and animation of the current theme. Layout lists List, the only
+layout in this version. Activate a control to cycle through its choices. With
+a custom accent, select each of the six hexadecimal digits to increment it.
+The sample uses example text. Apply saves changes for this theme and Windows
+account in Windhawk mod storage. Cancel discards edits. Use Reset to preset
+and then Apply to undo customizations. Switching to Windows default keeps the
+saved choices, and a saved choice this version doesn't have falls back to the
+theme's default.
+
+Translucent uses tinted layers inside the panel. The desktop blur depends on
+the Windows host. Windows effects and animation preferences are read when the
+script loads.
+
+This picture is a test render in EdgeHTML with Windows' clipboard styles and
+sample clips, not a screenshot of the live panel.
+
+![Command theme, test render with sample clips](https://raw.githubusercontent.com/jayll1303/WindowsClipboardMods/main/images/winv-theme-command.png)
 
 ## Panel size
 
@@ -176,9 +239,12 @@ The tab strip lives in a web page hosted in a WebView inside the panel. The
 same hook finds that WebView each time the panel opens and runs a small script
 in the page, which marks the chosen tabs as hidden in the page's own view
 model, re-applying it whenever the page resets them. The same script adds the
-Pinned button, custom preview labels, the clipboard search box, and Alt+1-9
-quick-paste badges. Tweaks therefore show up the next time the panel opens
-after the mod is enabled.
+Pinned button, custom preview labels, the clipboard search box, Alt+1-9
+quick-paste badges and the theme's styles. Tweaks therefore show up the next
+time the panel opens after the mod is enabled. While a theme is active the
+panel's native "Emoji and more" title row keeps its place and height, shows
+nothing and takes the theme's background color, which the page sends; Windows
+default and disabling the mod bring back its contents.
 
 The pinned view shortcut is registered as a global hotkey from a small
 windhawk.exe process the mod starts for it, because TextInputHost.exe isn't
@@ -202,6 +268,14 @@ Source and research notes: https://github.com/jayll1303/WindowsClipboardMods
 
 // ==WindhawkModSettings==
 /*
+- clipboardTheme: native
+  $name: Clipboard theme
+  $description: >-
+    Choose a look for Win+V. Windows default keeps the native panel. Use the
+    "..." menu in the themed clipboard header for theme settings.
+  $options:
+  - native: Windows default
+  - command: Command
 - panelPosition: default
   $name: Panel position
   $description: >-
@@ -222,10 +296,10 @@ Source and research notes: https://github.com/jayll1303/WindowsClipboardMods
   $description: Fit up to this many items before scrolling (1 to 100), subject to screen space. Values below the minimum use the minimum. 0 keeps the Windows panel height.
 - minimumTextLines: 3
   $name: Minimum text lines
-  $description: Reserve at least this many lines per text preview (1 to 100). The default 3 matches Windows' normal card.
+  $description: Reserve at least this many lines per text preview (1 to 100). The default 3 matches Windows' normal card. The Command theme always shows one line.
 - maximumTextLines: 3
   $name: Maximum text lines
-  $description: Limit wrapped text to this many lines (1 to 100). Values below the minimum use the minimum.
+  $description: Limit wrapped text to this many lines (1 to 100). Values below the minimum use the minimum. The Command theme always shows one line.
 - scaleContent: false
   $name: Scale content with the panel
   $description: >-
@@ -292,12 +366,14 @@ Source and research notes: https://github.com/jayll1303/WindowsClipboardMods
 #include <sddl.h>
 
 #include <algorithm>
+#include <limits>
 #include <atomic>
 #include <cfloat>
 #include <climits>
 #include <cmath>
 #include <cwctype>
 #include <mutex>
+#include <optional>
 #include <random>
 #include <string>
 #include <string_view>
@@ -308,6 +384,8 @@ Source and research notes: https://github.com/jayll1303/WindowsClipboardMods
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Data.Json.h>
+#include <winrt/Windows.UI.h>
+#include <winrt/Windows.UI.ViewManagement.h>
 #include <winrt/Windows.UI.Xaml.Controls.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
 #include <winrt/Windows.UI.Xaml.h>
@@ -357,6 +435,7 @@ UINT g_canIncludeInClipboardHistoryFormat;
 std::mutex g_settingsMutex;
 // The page script's configuration, as a JavaScript object literal.
 std::wstring g_pageConfig;
+std::wstring g_theme;
 
 int GetPanelPercentSetting(PCWSTR name) {
     int value = Wh_GetIntSetting(name);
@@ -433,7 +512,18 @@ bool ParseHotkey(std::wstring_view text, UINT* modifiers, UINT* vk) {
     return *vk && *modifiers;
 }
 
+// Themes this release offers. The page script holds each theme's look; a
+// saved value that is not listed here (an older or future preset) keeps the
+// native panel.
+constexpr std::wstring_view kThemes[] = {L"command"};
+
+bool IsTheme(std::wstring_view name) {
+    return std::find(std::begin(kThemes), std::end(kThemes), name) != std::end(kThemes);
+}
+
 void LoadSettings() {
+    auto preset = WindhawkUtils::StringSetting::make(L"clipboardTheme");
+    std::wstring theme = IsTheme(preset.get()) ? preset.get() : L"";
     int widthPercent = GetPanelPercentSetting(L"panelWidth");
     int itemScalePercent = GetClipboardItemScaleSetting();
     int minItems = std::clamp(Wh_GetIntSetting(L"minimumVisibleItems"), 1, 100);
@@ -477,6 +567,7 @@ void LoadSettings() {
         L",minLines:" + std::to_wstring(minLines) +
         L",maxLines:" + std::to_wstring(maxLines) +
         L",hideTabRow:" + (onlyClipboard ? L"true" : L"false") +
+        (theme.empty() ? L"" : L",theme:'" + theme + L"'") +
         L",pinnedView:true," +
         L"pinnedButton:" +
         (Wh_GetIntSetting(L"pinnedView.button") ? L"true" : L"false") +
@@ -497,6 +588,7 @@ void LoadSettings() {
 
     std::lock_guard lock(g_settingsMutex);
     g_pageConfig = config;
+    g_theme = theme;
     Wh_Log(L"Panel width %d%%, centered %d, page config: %s", widthPercent,
            g_centerPanel.load(), config.c_str());
 }
@@ -712,7 +804,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
 
   function clipboardAcceptsShortcuts() {
     var dm = S.delegationModel;
-    return !S.previewEditor && isElementVisible(S.clipboardHeader) &&
+    return !S.themeDialog && !S.previewEditor && isElementVisible(S.clipboardHeader) &&
       (!dm || typeof dm.isViewPresentedToUsers !== 'function' || dm.isViewPresentedToUsers());
   }
 
@@ -940,9 +1032,9 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
   var minLines = config.minLines || 3, maxLines = config.maxLines || 3;
   var customLines = minLines !== 3 || maxLines !== 3;
   function installPinned(expandedView, delegation) {
-    if (config.quickPaste && delegation && ko.isObservable(delegation.isViewPresentedToUsers)) {
+    if ((config.quickPaste || config.theme) && delegation && ko.isObservable(delegation.isViewPresentedToUsers)) {
       S.subs.push(delegation.isViewPresentedToUsers.subscribe(function (visible) {
-        if (!visible) S.pasteChord = null;
+        if (!visible) { S.pasteChord = null; if (S.themeDialog) S.themeDialog(); }
       }));
     }
     if (!config.clipboardSearch) {
@@ -960,6 +1052,10 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       return 'calc(' + (20 * lines) + 'px * var(--expanded-view-scale-ratio) * var(--debug-text-scale-factor))';
     }
     pinnedStyle.textContent = [
+        // Windows sizes the page from the panel height it last reported,
+        // which can lag a resize. A fitted panel's page fills the WebView, so
+        // a fit never measures that lag.
+        config.maxItems ? '.suggestion-ui-floating.content-root{height:100vh!important}' : '',
         customLines ? textCard + ':not(.winv-preview-editing){height:auto}' +
           textCard + ' .clipboard-history-items-list-item-text,' + textCard + ' .winv-preview-label{' +
           'display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:' + maxLines +
@@ -1365,7 +1461,9 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       return (Math.max(x, y) + .05) / (Math.min(x, y) + .05);
     }
     var style = getComputedStyle(editor), host = editor.closest('.suggestion-ui-floating,.suggestion-ui-docked') || document.body;
-    var foreground = color(style.getPropertyValue('--foreground-primary-rest-color')) ||
+    // A theme's menu sets the editor's own colors; otherwise follow Windows' tokens.
+    function token(name) { return color(style.getPropertyValue(name).trim()); }
+    var foreground = token('--winv-preview-foreground') || token('--foreground-primary-rest-color') ||
       color(getComputedStyle(host).color) || { r: 0, g: 0, b: 0, a: 1 };
     var white = { r: 255, g: 255, b: 255, a: 1 }, black = { r: 0, g: 0, b: 0, a: 1 };
     var background = { r: 0, g: 0, b: 0, a: 0 };
@@ -1374,7 +1472,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       if (layer) background = over(background, layer);
     }
     background = over(background, luminance(foreground) > .5 ? black : white);
-    var field = color(style.getPropertyValue('--search-box-background'));
+    var field = token('--winv-preview-field') || token('--search-box-background');
     if (field) background = over(field, background);
     foreground = over(foreground, background);
     if (contrast(foreground, background) < 4.5) {
@@ -1623,7 +1721,13 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       setPreviewLabel(id, label, true).then(function (ok) {
         saving = false; save.disabled = false; if (clear) clear.disabled = false;
         if (S.previewEditor !== session) return;
-        if (!ok) { error.textContent = 'Could not save the label. Try again.'; return; }
+        if (!ok) {
+          error.textContent = 'Could not save the label. Try again.';
+          // Inside a scrolling buttons area (a theme's popup), show the message.
+          var area = error.parentNode;
+          if (area && area !== editor && area.scrollHeight > area.clientHeight) area.scrollTop = area.scrollHeight;
+          return;
+        }
         showPreviewDisplay(li, id);
         closePreviewEditor(li);
         refreshPreviewMenu(li, id, label || null);
@@ -2012,41 +2116,60 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     var lastHeight = -1, ruler;
     function missingHeight(count, hasRows) {
       // Measure native spacing and scaled minimum text height outside the bound list.
+      // A theme's one-line rows ignore the text line limits, so their row is measured.
       if (!ruler) {
         ruler = document.createElement('div');
         ruler.className = 'suggestion-ui-floating';
         ruler.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;left:0;top:0;width:1px;height:0;overflow:hidden';
         ruler.setAttribute('aria-hidden', 'true');
-        var card = '<div class="clipboard-history-items-list-item winv-text-card">' +
+        var card = '<div class="clipboard-history-items-list-item' + (theme ? '' : ' winv-text-card') + '">' +
           '<div class="clipboard-history-items-list-item-content"><span class="clipboard-history-items-list-item-text"></span></div></div>';
-        ruler.innerHTML = '<div class="clipboard-history-items-list" style="display:flex;flex-direction:column">' + card + card + '</div>';
+        ruler.innerHTML = theme ? theme.rulerMarkup(card) :
+          '<div class="clipboard-history-items-list" style="display:flex;flex-direction:column">' + card + card + '</div>';
         document.body.appendChild(ruler);
       }
       var first = ruler.firstChild.firstChild.getBoundingClientRect();
       var step = ruler.firstChild.lastChild.getBoundingClientRect().top - first.top;
       return hasRows ? count * step : first.height + (count - 1) * step;
     }
+    // True while another view's items show, such as Emoji. Between views and
+    // while the panel closes nothing shows.
+    function otherViewShown() {
+      return Array.prototype.some.call(document.querySelectorAll('.expanded-view-content .expanded-view-list-item'), isElementVisible);
+    }
     function fitPanel(header, rows) {
       if (!labelsEnabled) return;
-      var height = 0;
+      var height = 0, parts = '';
       if (config.maxItems && isElementVisible(header)) {
         var count = Math.min(rows.length, config.maxItems);
         var anchor = count ? rows[count - 1] : header;
-        var bottom = anchor.getBoundingClientRect().bottom;
-        if (count < config.minItems) bottom += missingHeight(config.minItems - count, count > 0);
-        // Account for scrolling, space below the viewport and the title row.
+        var bottom = anchor.getBoundingClientRect().bottom, last = bottom, missing = 0, hints = 0, scrolled = 0, below = 0;
+        if (count < config.minItems) bottom += missing = missingHeight(config.minItems - count, count > 0);
+        // A theme's key hints cover the bottom of the list.
+        if (theme) bottom += hints = theme.reserved();
+        // Account for scrolling, space below the viewport and the title row,
+        // which Windows keeps above the page.
         var viewport = anchor.parentNode;
         while (viewport && viewport !== document.body && !viewport.classList.contains('expanded-view-content')) {
           viewport = viewport.parentNode;
         }
         if (viewport && viewport !== document.body) {
-          bottom += viewport.scrollTop + Math.max(0, window.innerHeight - viewport.getBoundingClientRect().bottom);
+          scrolled = viewport.scrollTop;
+          below = Math.max(0, window.innerHeight - viewport.getBoundingClientRect().bottom);
+          bottom += scrolled + below;
         }
         height = Math.min(2147483647, Math.ceil(32 + bottom));
+        var n = function (v) { return String(Math.round(v * 10) / 10); };
+        // Only sizes, for the native log.
+        parts = 'title 32 rows ' + count + ' end ' + n(last) + ' missing ' + n(missing) + ' hints ' + n(hints) +
+          ' scroll ' + n(scrolled) + ' below ' + n(below) + ' page ' + n(window.innerHeight);
+      } else if (config.maxItems && !otherViewShown()) {
+        // Keep the clipboard's height, so the panel opens at it again.
+        return;
       }
       if (height === lastHeight) return;
       lastHeight = height;
-      notifyPreviewStore('height', '', '', height);
+      notifyPreviewStore('height', '', parts, height);
     }
     if (config.maxItems) {
       window.addEventListener('resize', schedule);
@@ -2061,6 +2184,1083 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       return view && view.config && ko.unwrap(view.config.datasource) === 7 &&
         message && ko.unwrap(message.resultStatus) === 2;
     }
+
+    // Restyles the clipboard area as the chosen theme: a search bar with a
+    // menu, All and Pinned tabs, one typed row per clip and Alt shortcut chips.
+    // Native rows stay in place, so Knockout keeps their order for paste,
+    // pinning and deletion, including while a search hides some of them.
+    function installTheme() {
+      var name = config.theme;
+      // Each theme's look. defaults lists its choice for each control below
+      // (1 is the first choice). palettes holds its light and dark colors; sel
+      // is the selected row. A theme that is not listed keeps the native panel.
+      var presets = {
+        command: {
+          defaults: [1,3,1,1,2,2,2],
+          accents: ['#4f5bd5','#a5b4fc'],
+          palettes: [{bg:'#f4f5fb',card:'#ffffff',ink:'#1b1e2b',muted:'#5d6380',line:'#dfe2ee',sel:'#e5e8f8'},
+                     {bg:'#151926',card:'#1d2233',ink:'#eceef8',muted:'#9aa1bd',line:'#262b3b',sel:'#2a3047'}],
+          footer: true
+        }
+      };
+      var preset = presets[name];
+      if (!preset) return null;
+      var defaults = preset.defaults;
+      // Theme settings. Layout lists only the layouts that are finished; a new
+      // one is added here and in layoutCss. A saved choice this release does
+      // not have reads as the theme's default.
+      var controls = [
+        ['Layout','List'],
+        ['Appearance','System','Light','Dark','OLED'],
+        ['Material','Solid','Translucent'],
+        ['Accent','Preset','Windows','Custom'],
+        ['Density','Compact','Normal','Comfortable'],
+        ['Corners','Square','Soft','Round'],
+        ['Animation','None','Fade','Slide','Spring']
+      ];
+      // Segoe Fluent Icons code points for each kind of clip.
+      var kinds = { img:0xE91B, url:0xE71B, pin:0xE8EC, cmd:'</>', hex:0xE790, mail:0xE715, file:0xE7C3, note:0xE8E4, txt:0xE8E4 };
+      var commandPattern = /^(\$|>|#!|git|npm|npx|pnpm|yarn|node|python3?|py|pip|cargo|go|dotnet|docker|kubectl|ssh|scp|sudo|cd|ls|dir|cat|grep|curl|wget|winget|choco|scoop|pwsh|powershell|cmd|echo|rm|del|mv|cp|mkdir|make|cmake|code|start|set|export)(\s|$)/i;
+      var iconFont = '"Segoe Fluent Icons","Segoe MDL2 Assets",sans-serif';
+      var saved = config.themeOptions || '', header, listNode, layout, rows = [];
+      var style = document.createElement('style'), more = document.createElement('button');
+      var all = document.createElement('button'), footer = document.createElement('div'), footerBase = 0;
+      var dialog, menu, disposed = false, active = false, painted = '';
+      style.id = 'winv-theme-style';
+      document.head.appendChild(style);
+      [more, all].forEach(function (b) {
+        registerPreviewControl(b);
+        b.type = 'button';
+        b.onkeydown = activate;
+      });
+      more.className = 'winv-theme-more js-exclude-default-focus js-exclude-up-down-focus';
+      more.title = 'More options';
+      more.setAttribute('aria-label', more.title);
+      more.setAttribute('aria-haspopup', 'true');
+      more.textContent = String.fromCharCode(0xE712);
+      more.onclick = function (e) { stopPreviewEvent(e); if (menu) closeMenu(); else openMenu(); };
+      all.className = 'category-header-action-content winv-theme-all js-exclude-default-focus js-exclude-up-down-focus';
+      all.textContent = 'All';
+      all.onclick = function (e) {
+        stopPreviewEvent(e);
+        if (!S.pinnedOnly) return;
+        S.focusSearch = false;
+        S.pinnedOnly = false;
+        if (S.runPassSync) S.runPassSync();
+      };
+      footer.className = 'winv-theme-footer';
+      footer.setAttribute('aria-hidden', 'true');
+      footer.innerHTML = '<span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span><span><kbd>Enter</kbd> Paste</span><span><kbd>Esc</kbd> Close</span>';
+
+      function activate(e) {
+        if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+          e.preventDefault(); stopPreviewEvent(e); consumeKeyRelease(e.key); e.target.click();
+        }
+      }
+      function flag(el, name, on) {
+        if (el && el.classList.contains(name) !== !!on) el.classList.toggle(name);
+      }
+      function attr(el, name, value) {
+        if (!el) return;
+        if (value == null) { if (el.hasAttribute(name)) el.removeAttribute(name); }
+        else if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+      }
+      function remove(node) { if (node && node.parentNode) node.parentNode.removeChild(node); }
+
+      // Saved options are dot-separated choice numbers, 0 for the theme's
+      // default, then the custom accent's six hex digits.
+      function options(value) {
+        var fields = String(value).split('.');
+        return controls.map(function (choices, i) {
+          var n = Number(fields[i]);
+          return n > 0 && n < choices.length && n === Math.floor(n) ? n : 0;
+        }).concat(/^[0-9a-f]{6}$/.test(fields[7]) ? fields[7] : '3278ff');
+      }
+      function effective(o, i) {
+        var n = o[i] || defaults[i];
+        return n < controls[i].length ? n : 1;
+      }
+      // The WCAG relative luminance of a #rrggbb color.
+      function luminance(hex) {
+        return [1, 3, 5].map(function (i) {
+          var v = parseInt(hex.substr(i, 2), 16) / 255;
+          return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4);
+        }).reduce(function (sum, v, i) { return sum + v * [.2126, .7152, .0722][i]; }, 0);
+      }
+      // Near-black or white text, whichever reads better on the color.
+      function inkOn(hex) {
+        var l = luminance(hex);
+        return (l + .05) / .0566 >= 1.05 / (l + .05) ? '#111111' : '#ffffff';
+      }
+      function translucent(color, amount) {
+        var m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
+        return m ? 'rgba(' + parseInt(m[1],16) + ',' + parseInt(m[2],16) + ',' + parseInt(m[3],16) + ',' + amount + ')' : color;
+      }
+      function colors(o) {
+        var mode = effective(o, 1), light = mode === 2 || (mode === 1 && !!config.lightTheme);
+        var c = Object.assign({}, preset.palettes[light ? 0 : 1]);
+        if (mode === 4) {
+          c = { bg:'#000000', card:'#000000', ink:'#ffffff', muted:'#8a8a8a', line:'#262626', sel:'#1d1d1d' };
+          light = false;
+        }
+        c.accent = [null, preset.accents[light ? 0 : 1], 'var(--system-accent-color,#0078d4)', '#' + o[7]][effective(o, 3)];
+        c.onAccent = c.accent.charAt(0) === '#' ? inkOn(c.accent) : 'var(--text-on-accent-color,#ffffff)';
+        // Menus stay opaque so their text reads over the clips.
+        c.solid = c.card.indexOf('rgba') === 0 ? c.bg : c.card;
+        if (effective(o, 2) === 2 && config.effects) {
+          c.bg = translucent(c.bg, .86);
+          c.card = translucent(c.card, .72);
+        }
+        c.light = light;
+        c.radius = [0,0,6,14][effective(o,5)];
+        return c;
+      }
+
+      function pinAction(row) {
+        var found = null;
+        if (row) each('.clipboard-history-items-list-item-actions-primary-view .clipboard-history-items-list-item-action', row, function (a) {
+          var data = ko.dataFor(a);
+          if (data && (data.id === 2 || data.id === 3)) found = a;
+        });
+        return found;
+      }
+      // A clip's "..." opens Windows' own action list for it. Themes show that
+      // list as a popup beside the row instead of sliding it into the row, so
+      // the clips, their scroll position and their shortcut numbers stay put.
+      // The actions stay Windows' own; the menu only adds Pin or Unpin.
+      var kMenu = '.clipboard-history-items-list-item-actions-secondary-view';
+      function moreAction(row) {
+        var found = null, pin = pinAction(row);
+        if (row) each('.clipboard-history-items-list-item-actions-primary-view>li', row, function (li) {
+          var a = li.classList.contains('clipboard-history-items-list-item-action') ? li : li.querySelector('button,.clipboard-history-items-list-item-action');
+          if (!found && a && a !== pin) found = a;
+        });
+        return found;
+      }
+      function openMenus() {
+        var open = [];
+        rows.forEach(function (row) { var m = row.querySelector(kMenu); if (m) open.push(m); });
+        return open;
+      }
+      function closeItemMenu(row, refocus) {
+        var item = ko.dataFor(row);
+        if (S.previewEditor && S.previewEditor.row === row) S.previewEditor.close();
+        if (item && typeof item.hideSecondaryViewAsync === 'function') {
+          try { Promise.resolve(item.hideSecondaryViewAsync()).catch(function () {}); } catch (e) {}
+        }
+        if (refocus) row.focus();
+      }
+      function unplace(menu) {
+        ['left','top','width','height','max-height','min-width','max-width'].forEach(function (n) { menu.style.removeProperty(n); });
+        attr(menu, 'data-winv-place', null);
+        flag(menu, 'winv-theme-tight', false); menu.__winvTightFor = null; menu.__winvSizedFor = null;
+        each('.winv-theme-pin-cell', menu, function (c) { remove(c); });
+        // The save message goes back under the editor's buttons.
+        each('.winv-preview-editor-buttons>.winv-preview-save-error', menu, function (e) { e.parentNode.parentNode.appendChild(e); });
+        each('.clipboard-history-items-list-item-action', menu, function (a) { attr(a, 'data-winv-label', null); attr(a, 'data-winv-danger', null); });
+      }
+      function pinCell(row, menu) {
+        var pin = pinAction(row), cell = menu.querySelector('.winv-theme-pin-cell');
+        if (!pin) { remove(cell); return; }
+        var item = ko.dataFor(row), pinned = item && ko.isObservable(item.isPinned) && item.isPinned.peek();
+        if (!cell) {
+          cell = document.createElement('li');
+          cell.className = 'clipboard-history-items-list-item-action winv-theme-pin-cell';
+          cell.setAttribute('role', 'cell'); cell.tabIndex = -1;
+          cell.innerHTML = '<span class="clipboard-history-items-list-item-action-icon"></span>';
+          registerPreviewControl(cell);
+          cell.onclick = function (e) {
+            stopPreviewEvent(e);
+            var action = pinAction(row);
+            closeItemMenu(row, true);
+            if (action) action.click();
+          };
+          cell.onkeydown = activate;
+          menu.appendChild(cell);
+        }
+        var text = pinned ? 'Unpin' : 'Pin', glyph = String.fromCharCode(pinned ? 0xE77A : 0xE718);
+        if (cell.firstChild.textContent !== glyph) cell.firstChild.textContent = glyph;
+        attr(cell, 'aria-label', text);
+      }
+      // Places each open menu under the row's end, or above the row near the
+      // bottom. It is hidden until placed, so it never jumps.
+      function scrollerOf() { return listNode && listNode.closest && listNode.closest('.expanded-view-content'); }
+      // The visible part of the list, above the key hints. Popups stay inside
+      // it and scroll when they are taller, as in a panel fitted to one clip.
+      function viewBounds() {
+        var top = 0, bottom = window.innerHeight - (footer.parentNode ? footer.offsetHeight : 0), scroller = scrollerOf();
+        if (scroller) {
+          var v = scroller.getBoundingClientRect();
+          top = Math.max(top, v.top); bottom = Math.min(bottom, v.bottom);
+        }
+        return { top: top, bottom: Math.max(top, bottom) };
+      }
+      // Windows' arrow keys move focus to the next row that shows anywhere in
+      // the list, also under the key hints or the sticky header, and scroll
+      // only when it is out of the list. Such a row is scrolled clear of both.
+      function revealRow(row) {
+        var scroller = scrollerOf(), view = viewBounds(), host = header && header.parentNode;
+        // A row with its menu or label editor open keeps its place (see placeMenus).
+        if (!scroller || row.querySelector(kMenu)) return;
+        if (host && host.classList.contains('winv-theme-header-host')) view.top = Math.max(view.top, host.getBoundingClientRect().bottom);
+        var r = row.getBoundingClientRect();
+        // A row taller than the list shows its top.
+        if (r.bottom > view.bottom + 0.5 && r.height <= view.bottom - view.top) scroller.scrollTop += Math.ceil(r.bottom - view.bottom);
+        else if (r.top < view.top - 0.5) scroller.scrollTop -= Math.ceil(view.top - r.top);
+      }
+      // Keyboard focus inside a scrolling popup is kept in view.
+      function revealFocus(e) {
+        if (rows.indexOf(e.target) >= 0) { revealRow(e.target); return; }
+        var t = e.target, box = t && t.closest && t.closest('.winv-preview-editor-buttons,' + kMenu + '[data-winv-place],.winv-theme-menu,.winv-theme-dialog');
+        if (!box || box === t) return;
+        // The label editor's popup keeps its field in place (see placeMenus).
+        if (box.parentNode && box.parentNode.classList && box.parentNode.classList.contains('winv-preview-editing')) return;
+        var b = box.getBoundingClientRect(), r = t.getBoundingClientRect();
+        if (r.bottom > b.bottom) box.scrollTop += Math.ceil(r.bottom - b.bottom) + 2;
+        else if (r.top < b.top) box.scrollTop -= Math.ceil(b.top - r.top) + 2;
+      }
+      function placeMenus() {
+        var box = panelBox(), gap = 4, view = viewBounds(), top0 = view.top, bottom0 = view.bottom;
+        rows.forEach(function (row) { if (!row.querySelector(kMenu)) flag(row, 'winv-theme-acting', false); });
+        openMenus().forEach(function (menu) {
+          var row = menu.parentNode;
+          flag(row, 'winv-theme-acting', true);
+          pinCell(row, menu);
+          each('.clipboard-history-items-list-item-action', menu, function (a) {
+            var t = a.querySelector('.clipboard-history-items-list-item-action-textlabel');
+            var label = (t && t.textContent) || a.getAttribute('aria-label') || a.getAttribute('data-tooltip') || '';
+            attr(a, 'data-winv-label', label.replace(/^\s+|\s+$/g, ''));
+            var icon = a.querySelector('.clipboard-history-items-list-item-action-icon');
+            attr(a, 'data-winv-danger', icon && icon.textContent.indexOf('\uE74D') >= 0 ? '' : null);
+          });
+          var fresh = menu.getAttribute('data-winv-place') !== 'pop';
+          attr(menu, 'data-winv-place', 'pop');
+          var s = menu.style, a = row.getBoundingClientRect();
+          s.maxHeight = Math.max(40, Math.floor(bottom0 - top0 - 2 * gap)) + 'px';
+          // The menu and its label editor are sized in clip units, which a large
+          // clip size or a narrow panel can make wider than the panel: they then
+          // take the panel's width, and their items shrink or wrap. Measured
+          // only when the panel width or the editor changes, because measuring
+          // re-wraps the items and resets where the user scrolled them.
+          var avail = Math.max(40, Math.floor(box.width - 2 * gap));
+          var sized = avail + (row.classList.contains('winv-preview-editing') ? 'e' : '');
+          if (menu.__winvSizedFor !== sized) {
+            menu.__winvSizedFor = sized;
+            ['width','height','min-width','max-width'].forEach(function (n) { s.removeProperty(n); });
+            if (menu.offsetWidth > avail) {
+              s.setProperty('min-width', '0px', 'important');
+              s.setProperty('width', avail + 'px', 'important');
+            }
+            s.setProperty('max-width', avail + 'px', 'important');
+          }
+          // The label editor drops its heading and hint when the field and a
+          // row of buttons would not fit; decided once per available height,
+          // so the field does not move while the editor is open.
+          var space = Math.floor(bottom0 - top0 - 2 * gap);
+          if (!row.classList.contains('winv-preview-editing')) {
+            if (menu.__winvTightFor != null) { menu.__winvTightFor = null; flag(menu, 'winv-theme-tight', false); s.removeProperty('height'); }
+          } else {
+            menu.scrollTop = 0;
+            // A failed save's message scrolls with the buttons, and the popup
+            // keeps the height it opened with, so the message neither moves the
+            // field nor takes the buttons' room.
+            var region = menu.querySelector('.winv-preview-editor-buttons'), error = menu.querySelector('.winv-preview-save-error');
+            if (region && error && error.parentNode !== region) region.appendChild(error);
+            if (menu.__winvTightFor !== space || !s.height) {
+              menu.__winvTightFor = space;
+              flag(menu, 'winv-theme-tight', false);
+              s.removeProperty('height');
+              // Measured as laid out: the buttons' area must hold one whole button.
+              var first = region && region.querySelector('button');
+              if (first) {
+                var m = getComputedStyle(first);
+                var need = first.offsetHeight + (parseFloat(m.marginTop) || 0) + (parseFloat(m.marginBottom) || 0);
+                if (region.clientHeight < need || menu.scrollHeight > menu.clientHeight + 1) flag(menu, 'winv-theme-tight', true);
+              }
+              s.setProperty('height', menu.offsetHeight + 'px', 'important');
+            }
+          }
+          var w = menu.offsetWidth, h = menu.offsetHeight;
+          var rtl = document.body.dir === 'rtl', inset = 6;
+          var left = rtl ? a.left + inset : a.right - w - inset;
+          left = Math.max(box.left + gap, Math.min(left, box.right - w - gap));
+          var top = a.bottom + gap;
+          if (top + h > bottom0 - gap) top = a.top - h - gap;
+          if (top < top0 + gap) top = Math.max(top0 + gap, bottom0 - h - gap);
+          s.left = left + 'px'; s.top = top + 'px';
+          // A menu that just opened shows its focused item. Later passes (a
+          // scroll, a wheel) keep the position the user scrolled to.
+          var focused = document.activeElement;
+          if (fresh && focused && focused !== menu && menu.contains(focused)) revealFocus({ target: focused });
+        });
+      }
+      // Arrow keys move through the open menu, Escape closes it, and Tab
+      // stays inside it. Returns true when the key was handled.
+      function menuKeys(e, k) {
+        var menu = e.target && e.target.closest && e.target.closest(kMenu);
+        var row = menu ? menu.parentNode : rows.indexOf(e.target) >= 0 && e.target.querySelector(kMenu) ? e.target : null;
+        if (!row || rows.indexOf(row) < 0) return false;
+        menu = row.querySelector(kMenu);
+        if (k === 27 || e.key === 'Escape' || e.key === 'Esc') {
+          e.preventDefault(); e.stopPropagation(); consumeKeyRelease(e.key);
+          closeItemMenu(row, true);
+          return true;
+        }
+        if (k < 37 || k > 40 || e.altKey || e.ctrlKey) return false;
+        var items = Array.prototype.filter.call(menu.querySelectorAll('.clipboard-history-items-list-item-action'), function (a) {
+          return a.parentNode === menu && a.offsetWidth > 0;
+        }).sort(function (x, y) {
+          var a = x.getBoundingClientRect(), b = y.getBoundingClientRect();
+          return a.top - b.top || a.left - b.left;
+        });
+        if (!items.length) return false;
+        var i = items.indexOf(e.target), back = k === 37 || k === 38;
+        var next = items[i < 0 ? (back ? items.length - 1 : 0) : (i + (back ? -1 : 1) + items.length) % items.length];
+        e.preventDefault(); e.stopPropagation();
+        next.focus();
+        return true;
+      }
+      function contextMenu(e) {
+        var row = e.target && e.target.closest && e.target.closest(kItemSelector);
+        if (!active || rows.indexOf(row) < 0 || isEditable(e.target)) return;
+        e.preventDefault();
+        if (row.querySelector(kMenu)) return;
+        openMenus().forEach(function (m) { closeItemMenu(m.parentNode); });
+        var more = moreAction(row);
+        if (more) { row.focus(); more.click(); }
+      }
+      function outsideClick(e) {
+        openMenus().forEach(function (menu) {
+          var row = menu.parentNode, more = moreAction(row);
+          if (menu.contains(e.target) || (more && more.contains(e.target))) return;
+          closeItemMenu(row);
+        });
+      }
+      // Windows keeps more about each clip than its rows show: the files that
+      // were copied and the file name of an image copied from a page. The
+      // page's own bridge reads them, only for the image and no-preview rows
+      // shown in the history. Protected and labeled clips, and clips search or
+      // Pinned hide, are never read: the check runs again before each read and
+      // when each result arrives, and a clip is read once it shows again.
+      var meta = {}, metaAsked = {}, metaWanted = {}, metaLoading = false, historyNode = null;
+      function masked(id) { return !!getPreviewLabel(id); }
+      function filtered(row) { return row.hasAttribute('data-winv-hidden') || row.hasAttribute('data-winv-unpinned'); }
+      // The clip must still be in the history, as the same clip, with no label.
+      function metaAllowed(key) {
+        var row = metaWanted[key];
+        if (disposed || !row || !document.documentElement.contains(row) || filtered(row)) return false;
+        var data = ko.dataFor(row), id = data ? itemId(data) : '';
+        return itemKey(id) === key && !masked(id);
+      }
+      function forgetMeta(key) { delete meta[key]; delete metaAsked[key]; delete metaWanted[key]; }
+      // Drops what is known about clips that left the history or got a label.
+      function pruneMeta(present) {
+        Object.keys(metaWanted).concat(Object.keys(meta), Object.keys(metaAsked)).forEach(function (key) {
+          if (!present || !present[key] || !metaAllowed(key)) forgetMeta(key);
+        });
+      }
+      function itemKey(id) { return String(id == null ? '' : id).replace(/[{}]/g, '').toLowerCase(); }
+      function nativeBridge() {
+        for (var v = 12; v >= 0; v--) if (window['NativeBridge_' + v]) return window['NativeBridge_' + v];
+        return null;
+      }
+      function count(list) { return list ? (list.size != null ? list.size : list.length) || 0 : 0; }
+      function fileOf(url) {
+        var m = /\/([^\/?#]+\.(?:png|jpe?g|gif|webp|bmp|svg|avif|tiff?))(?:[?#]|$)/i.exec(String(url || ''));
+        if (!m) return '';
+        try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; }
+      }
+      function readMeta(item) {
+        var key = itemKey(item && item.id);
+        if (!key || meta[key] || item.isDataProtected) return;
+        if (!metaAllowed(key)) { forgetMeta(key); return; }
+        var m = meta[key] = {}, data = item.data, formats = [];
+        try { var f = data.availableFormats; for (var i = 0; i < count(f); i++) formats.push(f[i]); } catch (e) { return; }
+        function read(format, call, use) {
+          if (formats.indexOf(format) < 0 || meta[key] !== m) return;
+          if (!metaAllowed(key)) { forgetMeta(key); return; }
+          try {
+            call().then(function (value) {
+              if (meta[key] !== m) return;
+              // A result for a clip that got a label meanwhile is dropped.
+              if (!metaAllowed(key)) { forgetMeta(key); return; }
+              use(value); schedule();
+            }, function () {});
+          } catch (e) {}
+        }
+        read('StorageItems', function () { return data.getStorageItemsAsync(); }, function (files) {
+          if (count(files)) { m.file = String(files[0].name); m.files = count(files); }
+        });
+        read('HTML Format', function () { return data.getHtmlFormatAsync(); }, function (html) {
+          var image = /<img[^>]+src="([^"]+)"/i.exec(html);
+          m.name = m.name || fileOf(image && image[1]);
+        });
+        read('UniformResourceLocatorW', function () { return data.getUriAsync(); }, function (uri) {
+          var url = uri && (uri.absoluteUri || uri.rawUri);
+          m.name = m.name || fileOf(url);
+        });
+      }
+      function loadMeta() {
+        var bridge = nativeBridge();
+        if (metaLoading || disposed || !bridge || typeof bridge.getClipboardItemsAsync !== 'function') return;
+        metaLoading = true;
+        try {
+          bridge.getClipboardItemsAsync().then(function (items) {
+            metaLoading = false;
+            if (disposed) return;
+            for (var i = 0; i < count(items); i++) readMeta(items[i]);
+          }, function () { metaLoading = false; });
+        } catch (e) { metaLoading = false; }
+      }
+      function metaFor(row) {
+        var data = ko.dataFor(row), id = data ? itemId(data) : '', key = itemKey(id);
+        if (!key) return {};
+        if (masked(id) || !row.querySelector('.clipboard-history-items-list-item-imageframe,.clipboard-history-items-list-item-no-preview')) {
+          forgetMeta(key);
+          return {};
+        }
+        if (filtered(row)) return meta[key] || {};
+        metaWanted[key] = row;
+        if (!meta[key] && !metaAsked[key]) { metaAsked[key] = true; loadMeta(); }
+        return meta[key] || {};
+      }
+      function imageSize(row) {
+        var img = row && row.querySelector('.clipboard-history-items-list-item-imageframe img');
+        return img && img.naturalWidth ? img.naturalWidth + ' × ' + img.naturalHeight : '';
+      }
+      function classify(row) {
+        if (row.querySelector('.winv-preview-label')) return { kind:'pin' };
+        var m = metaFor(row);
+        var frame = row.querySelector('.clipboard-history-items-list-item-imageframe');
+        if (frame) {
+          var name = m.name || m.file;
+          return { kind:'img', caption: name || imageSize(row) || frame.getAttribute('data-tooltip') || 'Image' };
+        }
+        if (m.file) return { kind:'file', caption: m.file + (m.files > 1 ? '  +' + (m.files - 1) : '') };
+        var node = row.querySelector('.clipboard-history-items-list-item-text');
+        var text = node ? node.textContent.replace(/^\s+|\s+$/g, '') : '';
+        var hex = /^#([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(text);
+        if (hex) {
+          var h = hex[1].length === 3 ? hex[1].replace(/(.)/g, '$1$1') : hex[1];
+          return { kind:'hex', swatch:'#' + h };
+        }
+        if (/^(https?:\/\/|www\.)\S+$/i.test(text) || /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(\/\S*)?$/i.test(text)) return { kind:'url' };
+        if (/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(text)) return { kind:'mail' };
+        if (commandPattern.test(text)) return { kind:'cmd' };
+        // A short single line reads as a note; longer text stays plain.
+        return { kind: text.length <= 40 && text.indexOf('\n') < 0 ? 'note' : 'txt' };
+      }
+      function decorate(row) {
+        var info = classify(row), data = ko.dataFor(row);
+        var content = row.querySelector('.clipboard-history-items-list-item-content');
+        var pinned = data && ko.isObservable(data.isPinned) && data.isPinned.peek();
+        attr(row, 'data-winv-row', info.kind);
+        attr(row, 'data-winv-pinned', pinned ? '' : null);
+        if (info.swatch) {
+          if (row.style.getPropertyValue('--winv-swatch') !== info.swatch) row.style.setProperty('--winv-swatch', info.swatch);
+        } else if (row.style.getPropertyValue('--winv-swatch')) {
+          row.style.removeProperty('--winv-swatch');
+        }
+        var glyph = kinds[info.kind];
+        attr(content, 'data-winv-glyph', typeof glyph === 'string' ? glyph : String.fromCharCode(glyph));
+        attr(content, 'data-winv-caption', info.caption || null);
+      }
+      // The text of a clip keeps at least four times its font size, about
+      // eight characters, and a hovered or focused clip keeps twice its font
+      // size beside its ... and Pin. Rows narrower than that step down (see
+      // paint) only as far as the widest decorated row needs. The widths are
+      // those paint draws, in units of the clip's own scale. Returns undefined
+      // while no row is shown, so a filtered list keeps its step.
+      function fitLevel() {
+        var rh = [0,36,48,60][effective(options(saved),4)], shown = null;
+        for (var i = 0; i < rows.length && !shown; i++) if (rows[i].offsetHeight) shown = rows[i];
+        if (!shown) return undefined;
+        var box = shown.getBoundingClientRect(), k = box.height / rh, w = box.width / k;
+        // The actions' own content, without the padding each step draws.
+        var bar = shown.querySelector('.clipboard-history-items-list-item-actions-primary-view');
+        var n = bar ? bar.querySelectorAll('.clipboard-history-items-list-item-action').length : 0;
+        var current = +(listNode.getAttribute('data-winv-fit') || 0);
+        var glyphs = bar ? bar.getBoundingClientRect().width / k - n * (current >= 2 ? 8 : 14) : 0;
+        for (var level = 0; level < 3; level++) {
+          var fits = true;
+          rows.forEach(function (row) {
+            var img = !!row.querySelector('.clipboard-history-items-list-item-imageframe');
+            var index = level === 0 && row.hasAttribute('data-winv-index');
+            var lead = (level >= 2 ? 4 : 10) + (img ? (level >= 2 ? rh - 4 : rh * 1.25 + 10) : (level >= 2 ? 20 : 34));
+            if (level >= 3) lead = 4;
+            // Image and file rows show their caption where the pin mark goes.
+            var caption = img || row.getAttribute('data-winv-row') === 'file';
+            var end = (level >= 2 ? 4 : index ? 58 : 10) + (!caption && row.hasAttribute('data-winv-pinned') ? (level >= 2 ? 22 : 30) : 0);
+            var actions = (level >= 2 ? 2 : index ? 54 : 6) + glyphs + n * (level >= 2 ? 8 : 14);
+            if (w - lead - end < 56 || w - lead - actions < 28) fits = false;
+          });
+          if (fits) break;
+        }
+        return level ? String(level) : null;
+      }
+      function undecorate(row) {
+        attr(row, 'data-winv-row', null); attr(row, 'data-winv-pinned', null);
+        each(kMenu, row, unplace);
+        flag(row, 'winv-theme-acting', false);
+        row.style.removeProperty('--winv-swatch');
+        var content = row.querySelector('.clipboard-history-items-list-item-content');
+        ['data-winv-glyph','data-winv-caption'].forEach(function (n) { attr(content, n, null); });
+      }
+
+      function paint() {
+        var o = options(saved), c = colors(o), density = effective(o,4);
+        var motion = config.animations ? effective(o,6) : 1;
+        var on = 'body.winv-theme-on';
+        var list = '.winv-theme-list';
+        var normal = list + ' .clipboard-history-items-list-item';
+        // Rows of the given layouts (data-layout holds the Layout choice).
+        var at = function (layouts, suffix) {
+          return layouts.map(function (l) {
+            return list + '[data-layout="' + l + '"] .clipboard-history-items-list-item' + (suffix || '');
+          }).join(',');
+        };
+        var rowSel = function (suffix) { return at([1], suffix); };
+        var fitAt = function (from, suffix) {
+          return [1,2,3].filter(function (l) { return l >= from; }).map(function (l) {
+            return list + '[data-winv-fit="' + l + '"] .clipboard-history-items-list-item' + suffix;
+          }).join(',');
+        };
+        var lit = rowSel(':focus') + ',' + rowSel(':hover');
+        var content = normal + ' .clipboard-history-items-list-item-content';
+        var text = normal + ' .clipboard-history-items-list-item-text,' + normal + ' .winv-preview-label';
+        var actions = normal + ' .clipboard-history-items-list-item-actions-primary-view';
+        var action = normal + ' .clipboard-history-items-list-item-action';
+        var chip = normal + '[data-winv-index]:after';
+        var scale = ' * var(--expanded-view-scale-ratio,1) * var(--debug-text-scale-factor,1))';
+        var u = function (n) { return 'calc(' + n + 'px' + scale; };
+        var r = u(c.radius);
+        var rowHeight = [0,36,48,60][density];
+        var pop = on + ' ' + list + ' .clipboard-history-items-list-item ' + kMenu;
+        var popBg = c.solid, popInk = c.ink, popMuted = c.muted, popLine = c.line;
+        var popHover = c.accent.charAt(0) === '#' ? translucent(c.accent, c.light ? .18 : .28) : c.sel;
+        var popLight = popBg.charAt(0) === '#' ? inkOn(popBg) === '#111111' : c.light;
+        var danger = popLight ? '#c42b1c' : '#ff99a4';
+        // The label editor takes its colors from the menu, not from Windows' light or dark mode.
+        var editorVars = '--winv-preview-foreground:' + popInk + ';--winv-preview-field:' + (popLight ? '#ffffff' : 'rgba(0,0,0,.28)') +
+          ';--winv-preview-border:' + (popLight ? 'rgba(0,0,0,.28)' : 'rgba(255,255,255,.32)') + ';--search-box-border:' + (popLight ? 'rgba(0,0,0,.28)' : 'rgba(255,255,255,.32)') +
+          ';--search-box-placeholder:' + popMuted + ';--input-stroke-color-secondary:transparent;--input-button-fill-color-default:' + (popLight ? 'rgba(0,0,0,.04)' : 'rgba(255,255,255,.06)') +
+          ';--input-button-fill-color-hover:' + popHover + ';--input-button-fill-color-pressed:' + popHover +
+          ';--winv-preview-accent:' + c.accent + ';--winv-preview-on-accent:' + c.onAccent + ';';
+        var menuRow = [0,28,34,38][density], menuFont = density === 1 ? 13 : 14;
+        var mono = 'Consolas,"Cascadia Mono",monospace';
+        var css = [
+          // Panel surface and the native tokens the tabs and header text use. A
+          // theme restyles the panel, not what it offers: Windows' own tabs
+          // (Emoji, GIF, Symbols, ...) stay, in the theme's colors, and the
+          // "Hide tabs" settings still apply to them.
+          'body.winv-theme{background:' + c.bg + '!important;color:' + c.ink + ';--foreground-primary-rest-color:' + c.ink +
+            ';--foreground-secondary-rest-color:' + c.muted +
+            (c.accent.indexOf('--system-accent-color') < 0 ? ';--system-accent-color:' + c.accent + ';--text-on-accent-color:' + c.onAccent : '') + '}',
+          'body.winv-theme .expanded-view-top-container{background:transparent!important}',
+          // Windows' tabs sit in 12 units of padding with 14 under them; the
+          // theme keeps them closer to its header, which starts under them.
+          on + ' .expanded-view-top-container{padding-bottom:' + u(4) + '!important}',
+          on + ' .expanded-view-navigation .navigation-menu-item{padding-top:' + u(8) + '!important;padding-bottom:' + u(8) + '!important}',
+          on + ' .expanded-view-navigation .navigation-menu-item-selected-highlight{top:' + u(5) + '!important}',
+          '.winv-theme-header{flex-shrink:0!important;display:grid!important;grid-template-columns:auto auto minmax(0,1fr) auto;align-items:center;justify-content:stretch!important;color:' + c.ink + ';padding:' + u(2) + ' 0 0;margin:0!important;box-sizing:border-box;max-width:100%}',
+          '.winv-theme-header>.category-header-action:not(.winv-pinned-action){display:none!important}',
+          '.winv-theme-header.winv-theme-tabs>.category-header-text{display:none}',
+          '.winv-theme-header .category-header-text{grid-row:2;grid-column:1 / 4;font-weight:600}',
+          // Search with a magnifier and the menu button inside its right end,
+          // then a rule under it.
+          '.winv-theme-header .winv-search-wrap{grid-row:1;grid-column:1 / 4;min-width:0;margin:0 0 ' + u(13) + ';height:' + u(36) +
+            ';padding-left:' + u(34) + ';background:' + c.card + '!important;border:1px solid ' + c.line + '!important;border-radius:' + r +
+            ';position:relative;overflow:visible;box-shadow:none}',
+          '.winv-theme-header.winv-theme-more-on .winv-search-wrap{grid-column:1 / 5;padding-right:' + u(38) + '}',
+          '.winv-theme-header .winv-search-wrap:after{content:"";position:absolute;left:0;right:0;bottom:' + u(-8) + ';height:1px;background:' + c.line + ';pointer-events:none}',
+          '.winv-theme-header .winv-search-wrap:before{content:"\\E721";font-family:' + iconFont + ';position:absolute;left:' + u(11) +
+            ';top:50%;transform:translateY(-50%);font-size:' + u(15) + ';color:' + c.muted + '}',
+          '.winv-theme-header .winv-search-wrap.winv-search-focused{border-color:' + c.accent + '!important}',
+          '.winv-theme-header .winv-search-input{font-size:' + u(14) + '}',
+          '.winv-theme-header .winv-search-input::-ms-input-placeholder{color:' + c.muted + ';opacity:1}',
+          '.winv-theme-header .category-header-text,.winv-theme-header .winv-search-clear,.winv-theme-header .winv-search-input:not(.winv-search-input-hide-text){color:' + c.ink + '!important}',
+          '.winv-theme-more{grid-row:1;grid-column:4;position:relative;z-index:2;background:transparent;color:' + c.ink + ';border:0;border-radius:' + u(4) + ';cursor:pointer;font:' + u(16) + ' ' + iconFont +
+            ';width:' + u(30) + ';height:' + u(30) + ';margin:0 ' + u(4) + ' ' + u(13) + ' ' + u(4) + '}',
+          '.winv-theme-header:not(.winv-theme-search)>*{grid-row:1!important}',
+          // Windows leaves room above and below its header; the tabs sit close to the rows.
+          '.winv-theme-header-host{flex-shrink:0!important;position:-webkit-sticky;position:sticky;top:0;z-index:30;background:' + c.bg + ';margin:0 ' + u(16) + ' ' + u(4) + '!important;padding-top:' + u(10) + '}',
+          '.winv-theme-header:not(.winv-theme-search) .winv-theme-more{margin:0 0 0 ' + u(4) + '}',
+          // Without search, All and Pinned are a tab bar on a rule, with the
+          // menu button at its end.
+          '.winv-theme-header-host.winv-theme-header-plain{padding-top:' + u(2) + ';border-bottom:1px solid ' + c.line + ';margin-bottom:' + u(6) + '!important}',
+          '.winv-theme-more:hover{background:' + c.sel + '}',
+          // All and Pinned tabs with an accent underline.
+          '.winv-theme-header>.winv-pinned-action{grid-row:2;grid-column:2;margin:0!important}',
+          '.winv-theme-header .winv-theme-all{grid-row:2;grid-column:1}',
+          '.winv-theme-header .winv-theme-all,.winv-theme-header .winv-pinned-action .category-header-action-content{background:transparent!important;color:' + c.muted +
+            '!important;border:0!important;border-radius:0!important;box-shadow:none!important;padding:' + u(6) + ' ' + u(10) + ' ' + u(7) + '!important;margin:0 ' + u(4) + ' 0 0;font-size:' + u(14) + ';cursor:pointer;min-width:0;position:relative}',
+          '.winv-theme-header .winv-theme-all.winv-tab-on,.winv-theme-header .winv-pinned-action .category-header-action-content.winv-pinned-on{color:' + c.ink + '!important;font-weight:600}',
+          '.winv-theme-header .winv-theme-all.winv-tab-on:after,.winv-theme-header .winv-pinned-action .category-header-action-content.winv-pinned-on:after{content:"";position:absolute;left:' + u(8) +
+            ';right:' + u(8) + ';bottom:0;height:' + u(3) + ';border-radius:' + u(2) + ';background:' + c.accent + '}',
+          '.winv-theme-header .winv-pinned-action .category-header-action-content:before{content:"\\E718";display:inline-block;font:' + u(14) + '/1 ' + iconFont + ';margin-right:' + u(7) + ';vertical-align:' + u(-2) + '}',
+          '.winv-theme-header .winv-pinned-empty{grid-row:3!important;grid-column:1 / 5;color:' + c.muted + '}',
+          // Rows: icon, one line of text, hover actions and the Alt chip. Text
+          // line limits do not apply to one-line rows.
+          // Windows centers the list in two wrappers and sizes it from the
+          // panel width; rows take the header's margins instead, so their
+          // edges line up with the search field at any width and scale.
+          on + ' .expanded-view-content-lists-item,' + on + ' .expanded-view-content-lists-item-font-size-container{justify-content:flex-start!important}',
+          on + ' .expanded-view-content-lists-item-font-size-container{flex:1 1 auto!important;min-width:0}',
+          list + '{flex:1 1 auto!important;box-sizing:border-box;padding:' + u(4) + ' 0!important;margin:0 ' + u(16) + '!important;width:auto!important;min-width:0;max-width:none!important;background:transparent}',
+          normal + '{box-sizing:border-box;position:relative;background:transparent!important;color:' + c.ink + '!important;border-radius:' + r +
+            '!important;margin:0!important;height:' + u(rowHeight) + '!important;min-height:0!important;width:auto!important;min-width:0;box-shadow:none!important;overflow:hidden;outline:none}',
+          normal + ':before{display:none!important}',
+          content + '{display:flex!important;flex-direction:row;align-items:center;min-width:0;box-sizing:border-box;height:100%;background:transparent!important;border:0!important;box-shadow:none!important;border-radius:inherit!important;padding:0 ' + u(10) + '!important;color:inherit}',
+          content + ':before{content:attr(data-winv-glyph);flex:0 0 auto;width:' + u(24) + ';margin-right:' + u(10) + ';text-align:center;font:' + u(16) + '/1 ' + iconFont + ';color:' + c.muted + '}',
+          normal + '[data-winv-row="hex"] .clipboard-history-items-list-item-content:before{content:"";height:' + u(20) + ';width:' + u(20) + ';margin-left:' + u(2) + ';margin-right:' + u(12) + ';border-radius:' + u(5) + ';background:var(--winv-swatch)}',
+          normal + '[data-winv-row="img"] .clipboard-history-items-list-item-content:before{display:none}',
+          text + '{display:block!important;flex:0 1 auto;order:1;min-width:0;height:auto!important;min-height:0!important;max-height:none!important;margin:0!important;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;word-break:normal!important;color:inherit!important;' +
+            'font-size:' + u(14) + ';line-height:' + u(20) + ';-webkit-line-clamp:none;align-self:center!important}',
+          normal + ' .winv-preview-label:before{display:none}',
+          // A label masks the original text.
+          list + ' .winv-has-preview-label .clipboard-history-items-list-item-text{display:none!important}',
+          normal + '[data-winv-row="cmd"] .clipboard-history-items-list-item-text{font-family:' + mono + '}',
+          // Icon fonts have no angle-bracket code glyph, so the code mark is text.
+          normal + '[data-winv-row="cmd"] .clipboard-history-items-list-item-content:before{font:' + u(14) + '/1 ' + mono + ';letter-spacing:' + u(-1) + '}',
+          normal + '[data-winv-pinned] .clipboard-history-items-list-item-content:after{content:"\\E841";order:2;flex:0 0 auto;margin:0 ' + u(8) + ';font:' + u(14) + '/1 ' + iconFont + ';color:' + c.accent + '}',
+          // An image becomes a thumbnail with its name or size beside it.
+          normal + ' .clipboard-history-items-list-item-imageframe{flex:0 0 auto;order:0;width:' + u(rowHeight * 1.25) + ';height:' + u(rowHeight - 10) + ';margin:0 ' + u(10) + ' 0 0;border-radius:' + u(5) + ';overflow:hidden;display:flex}',
+          normal + ' .clipboard-history-items-list-item-imageframe img{width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;object-fit:cover;border-radius:0}',
+          normal + '[data-winv-row="img"] .clipboard-history-items-list-item-content:after,' + normal + '[data-winv-row="file"] .clipboard-history-items-list-item-content:after{content:attr(data-winv-caption);order:1;flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:' + u(14) + '}',
+          normal + '[data-winv-row="file"] .clipboard-history-items-list-item-no-preview{display:none!important}',
+          actions + '{order:3;flex:0 0 auto!important;flex-direction:row!important;align-items:center;justify-content:flex-end;color:inherit}',
+          action + '{opacity:0;color:inherit!important;margin:0 ' + u(1) + '!important;padding:' + u(4) + ' ' + u(6) + '!important;transition:opacity 80ms}',
+          normal + ':hover .clipboard-history-items-list-item-action,' + normal + ':focus .clipboard-history-items-list-item-action,' + action + ':focus{opacity:1}',
+          // The actions float over the row end, so text keeps the full width.
+          rowSel(' .clipboard-history-items-list-item-actions-primary-view') + '{position:absolute;top:0;bottom:0;right:' + u(6) + ';z-index:22;border-radius:' + r + '}',
+          rowSel('[data-winv-index] .clipboard-history-items-list-item-actions-primary-view') + '{right:' + u(54) + '}',
+          rowSel(':hover .clipboard-history-items-list-item-actions-primary-view') + ',' + rowSel(':focus .clipboard-history-items-list-item-actions-primary-view') + '{background:' + c.sel + '}',
+          action + ':hover{background:' + translucent(c.ink.length === 7 ? c.ink : '#808080', .12) + '!important;border-color:transparent!important}',
+          normal + '[data-winv-index] .clipboard-history-items-list-item-content{padding-left:' + u(10) + '!important;padding-right:' + u(58) + '!important}',
+          // The base badge rule skips rows whose label is being edited; themes keep the badge in place.
+          chip + '{content:"Alt " attr(data-winv-index)!important;position:absolute!important;box-sizing:border-box;white-space:nowrap;pointer-events:none;font-family:inherit;left:auto!important;right:' + u(10) + '!important;top:50%!important;transform:translateY(-50%);height:auto!important;min-width:0!important;padding:0!important;line-height:' + u(20) +
+            '!important;font-size:' + u(13) + '!important;font-weight:400!important;background:transparent!important;color:' + c.muted + '!important;border:0!important;border-radius:' + u(5) + '!important;z-index:21}',
+          'body[dir=rtl] ' + chip + '{right:auto!important;left:' + u(10) + '!important}',
+          // Narrow rows (see fitLevel) give their decoration back to the text:
+          // 1 hides the Alt chip, 2 tightens padding, the type icon and the
+          // thumbnail, 3 drops the icon and thumbnail. Alt+1-9 still paste.
+          fitAt(1, '[data-winv-index]:after') + '{display:none!important}',
+          fitAt(1, '[data-winv-index] .clipboard-history-items-list-item-content') + '{padding-right:' + u(10) + '!important}',
+          fitAt(1, '[data-winv-index] .clipboard-history-items-list-item-actions-primary-view') + '{right:' + u(6) + '}',
+          fitAt(2, ' .clipboard-history-items-list-item-content') + ',' + fitAt(2, '[data-winv-index] .clipboard-history-items-list-item-content') + '{padding:0 ' + u(4) + '!important}',
+          fitAt(2, ' .clipboard-history-items-list-item-content:before') + '{width:' + u(16) + ';margin-right:' + u(4) + ';font-size:' + u(12) + '}',
+          fitAt(2, '[data-winv-row="hex"] .clipboard-history-items-list-item-content:before') + '{width:' + u(14) + ';height:' + u(14) + ';margin-left:0;margin-right:' + u(4) + '}',
+          fitAt(2, ' .clipboard-history-items-list-item-imageframe') + '{width:' + u(rowHeight - 10) + ';margin:0 ' + u(6) + ' 0 0}',
+          fitAt(2, '[data-winv-pinned] .clipboard-history-items-list-item-content:after') + '{margin:0 ' + u(4) + '}',
+          fitAt(2, ' .clipboard-history-items-list-item-action') + '{padding:' + u(4) + ' ' + u(3) + '!important}',
+          fitAt(2, ' .clipboard-history-items-list-item-actions-primary-view') + ',' + fitAt(2, '[data-winv-index] .clipboard-history-items-list-item-actions-primary-view') + '{right:' + u(2) + '}',
+          fitAt(3, ' .clipboard-history-items-list-item-content:before') + ',' + fitAt(3, ' .clipboard-history-items-list-item-imageframe') + '{display:none!important}',
+          lit + '{background:' + c.sel + '!important}',
+          rowSel(':hover[data-winv-index]:after') + ',' + rowSel(':focus[data-winv-index]:after') + '{background:transparent!important;color:inherit!important}',
+          // Footer key hints.
+          '.winv-theme-footer{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;justify-content:space-between;align-items:center;box-sizing:border-box;height:' + u(32) +
+            ';padding:0 ' + u(16) + ';border-top:1px solid ' + c.line + ';background:' + c.bg + ';color:' + c.muted + ';font-size:' + u(12) + '}',
+          '.winv-theme-footer kbd{display:inline-block;font:inherit;color:' + c.ink + ';border:1px solid ' + c.line + ';border-radius:' + u(4) + ';padding:0 ' + u(5) + ';margin-right:' + u(4) + ';line-height:' + u(18) + '}',
+          on + ' .winv-theme-list.winv-theme-footed{padding-bottom:' + u(44) + '!important}',
+          // Windows' scrollbar runs beside the rows only, inside the panel edge.
+          on + ' .expanded-view-content>.scrollbar{position:fixed!important;top:var(--winv-theme-top,0px)!important;bottom:calc(var(--winv-theme-bottom,0px) + ' + u(2) +
+            ')!important;height:auto!important;right:' + u(2) + '!important;left:auto!important}',
+          // The header menu and the settings view.
+          '.winv-theme-menu{position:fixed;z-index:10001;box-sizing:border-box;overflow-x:hidden;overflow-y:auto;min-width:' + u(160) + ';padding:' + u(4) + ';background:' + (c.light ? '#ffffff' : '#2b2d33') + ';color:' + (c.light ? '#1b1b1b' : '#f3f3f3') +
+            ';border:1px solid ' + c.line + ';border-radius:' + u(8) + ';box-shadow:0 8px 24px rgba(0,0,0,.28);font:' + u(14) + ' Segoe UI,sans-serif}',
+          '.winv-theme-menu button{display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;border-radius:' + u(4) + ';padding:' + u(7) + ' ' + u(10) + ';font:inherit;cursor:pointer}',
+          '.winv-theme-menu button:hover,.winv-theme-menu button:focus{background:rgba(128,128,128,.2);outline:none}',
+          // A clip's own menu (see placeMenus), drawn in the theme's colors.
+          // Windows' separators give way to a rule above Delete, and the menu
+          // stays hidden until it is placed.
+          pop + '{position:fixed!important;z-index:45;display:flex!important;flex-direction:column!important;flex-wrap:nowrap!important;align-items:stretch!important;justify-content:flex-start!important;' +
+            'flex:none!important;box-sizing:border-box;min-width:' + u(184) + ';max-width:calc(100vw - 8px)!important;height:auto;margin:0!important;padding:' + u(4) + '!important;overflow-x:hidden!important;overflow-y:auto!important;' +
+            editorVars + 'background:' + popBg + '!important;color:' + popInk + '!important;border:1px solid ' + popLine + ';border-radius:' + u(Math.max(6, c.radius)) + ';box-shadow:0 ' + u(8) + ' ' + u(24) + ' rgba(0,0,0,.28);' +
+            'font-family:inherit;animation:' + (motion > 1 ? 'winv-pop 140ms ease-out both' : 'none') + '!important}',
+          pop + ':not([data-winv-place]){visibility:hidden}',
+          // EdgeHTML clips a fixed child to a rounded row that hides overflow.
+          on + ' ' + list + ' .clipboard-history-items-list-item.winv-theme-acting{overflow:visible!important}',
+          pop + '>.clipboard-history-items-list-item-action{display:flex!important;flex:none!important;flex-direction:row!important;align-items:center!important;justify-content:flex-start!important;box-sizing:border-box;' +
+            'width:auto!important;min-width:0;height:auto!important;min-height:' + u(menuRow) + ';margin:0!important;padding:0 ' + u(10) + '!important;opacity:1!important;cursor:pointer;color:inherit!important;' +
+            'background:transparent!important;border:0!important;border-radius:' + u(Math.max(4, c.radius - 4)) + '!important;box-shadow:none!important;animation:none!important;transform:none!important;outline:none;order:4}',
+          pop + '>.clipboard-history-items-list-item-action:hover,' + pop + '>.clipboard-history-items-list-item-action:focus{background:' + popHover + '!important}',
+          pop + ' .clipboard-history-items-list-item-action-icon{flex:0 0 auto!important;display:flex!important;align-items:center;justify-content:center;width:' + u(20) + ';margin:0 ' + u(10) + ' 0 0!important;font-size:' + u(15) + '!important;font-family:' + iconFont + '}',
+          pop + ' .clipboard-history-items-list-item-action-textlabel{display:none!important}',
+          pop + '>.clipboard-history-items-list-item-action:after{content:attr(data-winv-label);flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:' + u(menuFont) + ';line-height:' + u(20) + '}',
+          pop + '>.clipboard-history-items-list-item-action-separator{display:none!important}',
+          pop + '>.winv-preview-edit-cell{order:1}',
+          pop + '>.winv-preview-reveal-cell{order:2}',
+          pop + '>.winv-theme-pin-cell{order:3}',
+          pop + '>[data-winv-danger]{order:9;color:' + danger + '!important;margin-top:' + u(5) + '!important;box-shadow:0 ' + u(-3) + ' 0 ' + u(-2) + ' ' + c.line + '!important}',
+          // Label editing happens in the menu: only the form stays.
+          on + ' ' + list + ' .winv-preview-editing ' + kMenu + '[data-winv-place="pop"]{width:' + u(280) + '}',
+          on + ' ' + list + ' .winv-preview-editing ' + kMenu + '>.clipboard-history-items-list-item-action:not(.winv-preview-edit-cell){display:none!important}',
+          on + ' ' + list + ' .winv-preview-editing ' + kMenu + '>.winv-preview-edit-cell{display:block!important;cursor:default;padding:' + u(8) + '!important;background:transparent!important}',
+          // The label field stays where the native text box is drawn over it:
+          // the popup itself never scrolls, only the buttons under the field do.
+          // Changing the field's position would close the editor (see
+          // checkPosition), so a short popup hides the heading and hint first.
+          on + ' ' + list + ' .winv-preview-editing ' + kMenu + '{overflow-x:hidden!important;overflow-y:hidden!important}',
+          on + ' ' + list + ' .winv-preview-editing ' + kMenu + '>.winv-preview-edit-cell{display:flex!important;flex-direction:column!important;flex:1 1 auto!important;min-height:0!important}',
+          on + ' ' + list + ' .winv-preview-editing ' + kMenu + ' .winv-preview-editor{flex:1 1 auto;min-height:0}',
+          on + ' ' + list + ' .winv-preview-editing ' + kMenu + ' .winv-preview-editor-buttons{flex:0 1 auto;min-height:0;overflow-x:hidden;overflow-y:auto;-ms-scroll-chaining:none;overscroll-behavior:contain;padding:' + u(4) + ';margin:calc(var(--winv-preview-space) - ' + u(4) + ') ' + u(-4) + ' ' + u(-4) + '}',
+          on + ' ' + list + ' .winv-preview-editing ' + kMenu + ' .winv-preview-save-error{flex:0 0 100%}',
+          on + ' ' + list + ' .winv-preview-editing ' + kMenu + '.winv-theme-tight>.winv-preview-edit-cell:before,' + on + ' ' + list + ' .winv-preview-editing ' + kMenu + '.winv-theme-tight .winv-preview-editor:before{display:none}',
+          // and its buttons take only their text's height, so a whole button
+          // fits beside the field at a large clip size.
+          on + ' ' + list + ' .winv-preview-editing ' + kMenu + '.winv-theme-tight .winv-preview-editor button{min-height:0!important;padding-top:' + u(2) + '!important;padding-bottom:' + u(2) + '!important}',
+          on + ' ' + list + ' .winv-preview-editing ' + kMenu + '>.winv-preview-edit-cell>.clipboard-history-items-list-item-action-icon,' + on + ' ' + list + ' .winv-preview-editing ' + kMenu + '>.winv-preview-edit-cell:after{display:none!important}',
+          on + ' ' + list + ' .winv-preview-editing ' + kMenu + '>.winv-preview-edit-cell:before{content:"Edit label";display:block;font-weight:600;font-size:' + u(15) + ';margin-bottom:' + u(2) + '}',
+          on + ' ' + list + ' .winv-preview-editing ' + kMenu + ' .winv-preview-editor:before{content:"Only the label is shown in the list.";display:block;color:' + popMuted + ';font-size:' + u(12) + ';margin-bottom:' + u(8) + '}',
+          '@keyframes winv-pop{from{opacity:0;transform:translateY(' + u(-4) + ')}to{opacity:1;transform:none}}',
+          '.winv-theme-dialog{position:fixed;top:0;bottom:0;left:0;right:0;z-index:10000;overflow:auto;background:#20232b;color:white;padding:12px;font:14px Segoe UI}',
+          '.winv-theme-dialog button{font:inherit;color:inherit;background:#373c48;border:1px solid #707787;border-radius:5px;cursor:pointer;margin:2px;padding:5px;max-width:calc(100% - 4px);white-space:normal;word-wrap:break-word}',
+          '.winv-theme-dialog button:focus,.winv-theme-more:focus,.winv-theme-all:focus{outline:2px solid currentColor}',
+          '.winv-theme-sample{padding:7px;margin:5px 0;overflow:hidden;box-sizing:border-box}',
+          '.winv-theme-sample span{display:inline-block;box-sizing:border-box;vertical-align:top;overflow:hidden;white-space:nowrap}'
+        ];
+        // The concept's own touches: ruled rows, an accent bar on the selected
+        // row and outlined shortcut chips.
+        var themed = {
+          command: [
+            at([1], ':not(:last-child)') + '{border-bottom:1px solid ' + c.line + '!important;border-radius:0!important}',
+            lit + '{border-radius:' + r + '!important}',
+            rowSel(':focus:before') + ',' + rowSel(':hover:before') + '{content:""!important;display:block!important;position:absolute!important;left:0!important;top:' + u(8) + '!important;bottom:' + u(8) +
+              '!important;right:auto!important;width:' + u(3) + '!important;height:auto!important;margin:0!important;border:0!important;border-radius:' + u(2) + '!important;background:' + c.accent + '!important;opacity:1!important;z-index:23}',
+            chip + '{border:1px solid ' + c.muted + '!important;padding:0 ' + u(6) + '!important;color:' + c.ink + '!important}'
+          ]
+        }[name] || [];
+        css = css.concat(themed);
+        if (motion > 1) css.push(list + '{animation:winv-enter 160ms ' +
+          (motion === 4 ? 'cubic-bezier(.2,1.6,.4,1)' : 'ease-out') + '}',
+          '@keyframes winv-enter{from{opacity:0;transform:' + (motion === 3 ? 'translateY(6px)' : motion === 4 ? 'scale(.94)' : 'none') + '}to{opacity:1;transform:none}}');
+        css.push('@media (-ms-high-contrast:active){' + on + ',' + list + ',.winv-theme-header,.winv-theme-footer,.winv-theme-dialog,.winv-theme-menu,' +
+          normal + ',' + normal + ':hover{background:Window!important;color:WindowText!important}' +
+          normal + ':focus{background:Highlight!important;color:HighlightText!important}}');
+        style.textContent = css.join('\n');
+        // Windows keeps its title row above the page; it takes the panel's
+        // color, except in high contrast, where Windows' colors stay.
+        var contrast = window.matchMedia && window.matchMedia('(-ms-high-contrast:active)').matches;
+        if (!contrast && c.bg !== painted) notifyPreviewStore('paint', '', painted = c.bg);
+      }
+
+      // Keyboard handling shared by the menu and the settings view.
+      function trapKeys(container, dismiss, busy) {
+        container.onkeyup = stopPreviewEvent;
+        container.onkeydown = function (e) {
+          stopPreviewEvent(e);
+          if (e.key === 'Escape' || e.key === 'Esc') {
+            e.preventDefault(); consumeKeyRelease(e.key);
+            if (!busy || !busy()) dismiss();
+          } else if (e.key === 'Tab' || e.key === 'ArrowDown' || e.key === 'Down' || e.key === 'ArrowUp' || e.key === 'Up') {
+            e.preventDefault(); consumeKeyRelease(e.key);
+            var visible = Array.prototype.filter.call(container.querySelectorAll('button'),isElementVisible);
+            var back = e.shiftKey || e.key === 'ArrowUp' || e.key === 'Up';
+            var i = visible.indexOf(document.activeElement);
+            visible[(i + visible.length + (back ? -1 : 1)) % visible.length].focus();
+          } else activate(e);
+        };
+      }
+
+      function clearAllButton() {
+        return header && header.querySelector('.category-header-action:not(.winv-pinned-action) .category-header-action-content');
+      }
+      function closeMenu() {
+        if (!menu) return;
+        document.removeEventListener('mousedown', outside, true);
+        remove(menu); menu = null;
+        if (S.themeDialog === closeMenu) S.themeDialog = null;
+        if (!disposed) schedule();
+      }
+      function outside(e) {
+        if (menu && !menu.contains(e.target) && e.target !== more) closeMenu();
+      }
+      function openMenu() {
+        if (menu || dialog || S.previewEditor) return;
+        S.focusSearch = false;
+        S.pasteChord = null;
+        stopSearchDelegation();
+        menu = document.createElement('div');
+        menu.className = 'winv-theme-menu';
+        menu.setAttribute('role', 'menu');
+        function item(title, action) {
+          var b = menu.appendChild(document.createElement('button'));
+          registerPreviewControl(b);
+          b.type = 'button'; b.textContent = title; b.setAttribute('role', 'menuitem');
+          b.onclick = function (e) { stopPreviewEvent(e); action(); };
+        }
+        var clear = clearAllButton();
+        if (clear && !S.pinnedOnly) item('Clear all', function () { closeMenu(); clear.click(); });
+        item('Theme settings', function () { closeMenu(); openOptions(); });
+        trapKeys(menu, function () { closeMenu(); more.focus(); });
+        S.themeDialog = closeMenu;
+        document.body.appendChild(menu);
+        var bounds = more.getBoundingClientRect(), view = viewBounds(), box = panelBox();
+        menu.style.maxHeight = Math.max(24, Math.floor(view.bottom - view.top - 8)) + 'px';
+        // Inside the panel's width, aligned to the button's end.
+        var avail = Math.max(40, Math.floor(box.width - 8));
+        if (menu.offsetWidth > avail) { menu.style.minWidth = '0px'; menu.style.width = avail + 'px'; }
+        menu.style.maxWidth = avail + 'px';
+        menu.style.left = Math.round(Math.max(box.left + 4, Math.min(bounds.right, box.right - 4) - menu.offsetWidth)) + 'px';
+        // Below the button, or over it when the list area is too short.
+        menu.style.top = Math.round(Math.max(view.top + 4, Math.min(bounds.bottom + 4, view.bottom - 4 - menu.offsetHeight))) + 'px';
+        document.addEventListener('mousedown', outside, true);
+        menu.firstChild.focus();
+      }
+
+      function openOptions() {
+        if (dialog || S.previewEditor) return;
+        S.focusSearch = false;
+        S.pasteChord = null;
+        stopSearchDelegation();
+        var draft = options(saved), buttons = [], saving = false;
+        dialog = document.createElement('div');
+        dialog.className = 'winv-theme-dialog';
+        dialog.setAttribute('role','dialog');
+        dialog.setAttribute('aria-modal','true');
+        dialog.setAttribute('aria-label', 'Theme settings');
+        dialog.textContent = 'Theme settings';
+        function child(tag) { return dialog.appendChild(document.createElement(tag)); }
+        function button(title, action) {
+          var b = child('button');
+          registerPreviewControl(b);
+          b.type = 'button'; b.textContent = title;
+          b.onclick = function (e) { e.stopPropagation(); if (!saving) action(); };
+          return b;
+        }
+        var sample = child('div');
+        sample.className = 'winv-theme-sample';
+        controls.forEach(function (choices,i) {
+          var b = button('', function () { draft[i] = (effective(draft,i) % (choices.length-1)) + 1; refresh(); });
+          b.style.width = '96%';
+          buttons.push(b);
+        });
+        var digits = [];
+        for (var i = 0; i < 6; i++) (function (pos) {
+          var b = button('', function () {
+            var n = (parseInt(draft[7].charAt(pos),16) + 1) % 16;
+            draft[7] = draft[7].slice(0,pos) + n.toString(16) + draft[7].slice(pos+1);
+            refresh();
+          });
+          b.title = 'Cycle hex digit ' + (pos+1);
+          digits.push(b);
+        })(i);
+        function refresh() {
+          var c = colors(draft);
+          buttons.forEach(function (b,i) { b.textContent = controls[i][0] + ': ' + controls[i][effective(draft,i)]; });
+          digits.forEach(function (b,i) {
+            b.style.display = effective(draft,3) === 3 ? '' : 'none';
+            b.textContent = draft[7].charAt(i);
+          });
+          sample.textContent = '';
+          sample.style.background = c.bg; sample.style.color = c.ink;
+          sample.style.borderRadius = c.radius + 'px';
+          // List rows take the full width.
+          ['Project notes','Work email','git status'].forEach(function (label,index) {
+            var item = sample.appendChild(document.createElement('span'));
+            item.textContent = label;
+            item.style.cssText = 'width:100%;background:' + (index ? c.card : c.sel) +
+              ';border-radius:' + c.radius + 'px;padding:' + effective(draft,4)*3 + 'px;border:2px solid ' +
+              (index ? 'transparent' : c.accent);
+          });
+        }
+        function close() {
+          remove(dialog); dialog = null; S.themeDialog = null;
+          if (!disposed) schedule();
+        }
+        function dismiss() { close(); more.focus(); }
+        S.themeDialog = close;
+        button('Reset to preset', function () { draft = options(''); refresh(); });
+        button('Cancel', dismiss);
+        var apply = button('Apply', function () {
+          var value = draft.slice(0,7).map(function (n,i) { return n === defaults[i] ? 0 : n; });
+          if (value[3] === 3) value.push(draft[7]);
+          var encoded = value.join('.');
+          saving = true;
+          apply.textContent = 'Saving...';
+          notifyPreviewStore('theme', name, encoded).then(function (reply) {
+            if (disposed) return;
+            saving = false;
+            if (reply.ok) {
+              saved = encoded; paint(); schedule();
+              if (S.themeDialog === close) dismiss();
+            } else apply.textContent = 'Retry save';
+          });
+        });
+        trapKeys(dialog, dismiss, function () { return saving; });
+        refresh(); document.body.appendChild(dialog);
+        // The settings view covers the panel: its width, down to the end of its list.
+        var scroller = scrollerOf(), box = panelBox();
+        if (scroller) dialog.style.bottom = Math.max(0, Math.round(window.innerHeight - scroller.getBoundingClientRect().bottom)) + 'px';
+        dialog.style.left = Math.round(box.left) + 'px';
+        dialog.style.right = Math.max(0, Math.round(window.innerWidth - box.right)) + 'px';
+        buttons[0].focus();
+      }
+
+      // The panel's box: Windows wraps the list in shrink-to-fit rows, so the
+      // first ancestor outside them is measured, within the window.
+      function panelBox() {
+        var node = listNode && listNode.parentNode;
+        while (node && node.classList && (node.classList.contains('expanded-view-content-lists-item') ||
+            node.classList.contains('expanded-view-content-lists-item-font-size-container'))) node = node.parentNode;
+        var box = node && node.getBoundingClientRect ? node.getBoundingClientRect() : { left: 0, right: window.innerWidth };
+        var left = Math.max(0, box.left), right = Math.min(window.innerWidth, box.right);
+        return { left: left, right: right, width: Math.max(0, right - left) };
+      }
+      function detach() {
+        if (listNode) {
+          listNode.classList.remove('winv-theme-list');
+          listNode.classList.remove('winv-theme-footed');
+          listNode.style.removeProperty('padding-bottom');
+          listNode.removeAttribute('data-layout');
+          listNode.removeAttribute('data-winv-fit');
+          each('.clipboard-history-items-list-item', listNode, undecorate);
+        }
+        listNode = null;
+      }
+      function update(h, items) {
+        if (header !== h) {
+          if (header) {
+            ['winv-theme-header','winv-theme-tabs','winv-theme-search','winv-theme-more-on'].forEach(function (n) { header.classList.remove(n); });
+            if (header.parentNode) {
+              header.parentNode.classList.remove('winv-theme-header-host');
+              header.parentNode.classList.remove('winv-theme-header-plain');
+            }
+          }
+          remove(more); remove(all);
+          if (S.themeDialog) S.themeDialog();
+          header = h;
+        }
+        active = !!header && isElementVisible(header);
+        flag(document.body, 'winv-theme-on', active);
+        if (header) {
+          var tabs = !!header.querySelector('.winv-pinned-action');
+          header.classList.add('winv-theme-header');
+          flag(header, 'winv-theme-tabs', tabs);
+          flag(header, 'winv-theme-search', !!header.querySelector('.winv-search-wrap'));
+          flag(header.parentNode, 'winv-theme-header-host', true);
+          flag(header.parentNode, 'winv-theme-header-plain', !header.querySelector('.winv-search-wrap'));
+          if (labelsEnabled && !more.parentNode) header.appendChild(more);
+          flag(header, 'winv-theme-more-on', !!more.parentNode);
+          if (tabs && !all.parentNode) header.insertBefore(all, header.querySelector('.winv-pinned-action'));
+          if (!tabs) remove(all);
+          flag(all, 'winv-tab-on', !S.pinnedOnly);
+          attr(all, 'aria-pressed', String(!S.pinnedOnly));
+        }
+        var footed = active && !!preset.footer;
+        if (footed && !footer.parentNode) document.body.appendChild(footer);
+        else if (!footed) remove(footer);
+        rows = h ? items.filter(function (row) { return row.classList.contains('clipboard-history-items-list-item'); }) : [];
+        var next = rows.length ? rows[0].parentNode : null;
+        if (next !== listNode) { detach(); listNode = next; }
+        // Rows that search or Pinned hide are still in the history.
+        if (historyNode && !document.documentElement.contains(historyNode)) historyNode = null;
+        var history = listNode || historyNode || (h && h.parentNode && h.parentNode.parentNode &&
+          h.parentNode.parentNode.querySelector('.clipboard-history-items-list:not(.winv-theme-ruler)')) || null;
+        historyNode = history;
+        if (!h) pruneMeta(null);
+        else if (history) {
+          var present = {};
+          each('.clipboard-history-items-list-item', history, function (row) {
+            var data = ko.dataFor(row);
+            if (data) present[itemKey(itemId(data))] = true;
+          });
+          pruneMeta(present);
+        }
+        layout = effective(options(saved),0);
+        if (listNode) {
+          listNode.classList.add('winv-theme-list');
+          flag(listNode, 'winv-theme-footed', footed);
+          rows.forEach(decorate);
+          attr(listNode, 'data-layout', String(layout));
+          var fit = fitLevel();
+          if (fit !== undefined) attr(listNode, 'data-winv-fit', fit);
+        }
+        fitFooter(footed);
+        placeMenus();
+      }
+      // The key hints start where the last whole row ends, so they never cut a
+      // row in half when the panel opens. Item fitting still counts only the
+      // hints' own height (see reserved), so the two do not feed each other.
+      function fitFooter(footed) {
+        var height = '';
+        if (footed) footer.style.height = '';
+        footerBase = footed ? footer.offsetHeight : 0;
+        if (footed && rows.length > 1) {
+          var first = rows[0].getBoundingClientRect(), step = rows[1].getBoundingClientRect().top - first.top;
+          var top = first.top;
+          for (var n = rows[0].parentNode; n && n !== document.body && n.nodeType === 1; n = n.parentNode) top += n.scrollTop || 0;
+          var whole = step > 0 ? Math.floor((window.innerHeight - footerBase - top + 1) / step) : rows.length;
+          if (whole >= 1 && whole < rows.length) {
+            var grown = Math.ceil(window.innerHeight - (top + whole * step));
+            if (grown > footerBase) height = grown + 'px';
+          }
+        }
+        var host = header && header.parentNode;
+        document.body.style.setProperty('--winv-theme-top', (active && host ? Math.round(host.getBoundingClientRect().bottom) : 0) + 'px');
+        if (footed) {
+          footer.style.height = height;
+          document.body.style.setProperty('--winv-theme-bottom', footer.offsetHeight + 'px');
+          // The list can still scroll its last row clear of the hints.
+          if (listNode) listNode.style.setProperty('padding-bottom', (footer.offsetHeight + 8) + 'px', 'important');
+        } else if (footer.style.height) footer.style.height = '';
+      }
+      // Arrow keys in an open clip menu. List rows keep the page's own Up and
+      // Down navigation.
+      function navigate(e, k) {
+        k = k || {ArrowRight:39,ArrowLeft:37,ArrowDown:40,ArrowUp:38,Right:39,Left:37,Down:40,Up:38}[e.key];
+        return !!(active && menuKeys(e, k));
+      }
+      // The space the key hints cover at the bottom, which item fitting adds.
+      function reserved() {
+        return footer.parentNode ? (footerBase || footer.offsetHeight) + 4 : 0;
+      }
+      // Markup for a row the size of a themed clip, which item fitting
+      // measures for missing items.
+      function rulerMarkup(card) {
+        return '<div class="clipboard-history-items-list winv-theme-list winv-theme-ruler" data-layout="1" style="display:flex;flex-direction:column">' + card + card + '</div>';
+      }
+      // Image sizes are known once the native thumbnails load.
+      function loaded(e) { if (e.target && e.target.tagName === 'IMG' && !disposed) schedule(); }
+      function moved() { placeMenus(); }
+      // A wheel over the label editor scrolls only its buttons; it never
+      // reaches the list behind, which would move the field and close it.
+      function wheel(e) {
+        var t = e.target, menu = t && t.closest && t.closest(kMenu + '[data-winv-place]');
+        if (!menu || !menu.parentNode.classList.contains('winv-preview-editing')) return;
+        var region = t.closest('.winv-preview-editor-buttons'), dy = e.deltaY || 0;
+        if (region && dy && (dy > 0 ? region.scrollTop + region.clientHeight < region.scrollHeight - 1 : region.scrollTop > 0)) return;
+        e.preventDefault();
+      }
+      paint();
+      document.body.classList.add('winv-theme');
+      document.addEventListener('scroll',moved,true);
+      document.addEventListener('load',loaded,true);
+      document.addEventListener('contextmenu',contextMenu,true);
+      document.addEventListener('mousedown',outsideClick,true);
+      document.addEventListener('focusin',revealFocus,true);
+      document.addEventListener('wheel',wheel,{capture:true,passive:false});
+      window.addEventListener('resize',schedule);
+      S.subs.push({dispose:function () {
+        disposed = true;
+        closeMenu();
+        if (S.themeDialog) S.themeDialog();
+        document.removeEventListener('scroll',moved,true);
+        document.removeEventListener('load',loaded,true);
+        document.removeEventListener('contextmenu',contextMenu,true);
+        document.removeEventListener('mousedown',outsideClick,true);
+        document.removeEventListener('focusin',revealFocus,true);
+        document.removeEventListener('wheel',wheel,{capture:true,passive:false});
+        window.removeEventListener('resize',schedule);
+        update(null,[]); remove(style); remove(footer);
+        document.body.classList.remove('winv-theme');
+        document.body.style.removeProperty('--winv-theme-top');
+        document.body.style.removeProperty('--winv-theme-bottom');
+      }});
+      return {update:update,navigate:navigate,place:placeMenus,reserved:reserved,rulerMarkup:rulerMarkup};
+    }
+
+    var theme = config.theme ? installTheme() : null;
 
     function pass() {
       var emptyHeader = null;
@@ -2091,8 +3291,9 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       each(kItemSelector, null, function (li) {
         var item = ko.dataFor(li);
         if (!item || !ko.isObservable(item.isPinned)) return;
+        // Text line limits shape Windows' cards; theme rows hold one line.
         if (customLines || li.classList.contains('winv-text-card')) {
-          li.classList.toggle('winv-text-card', customLines && !!li.querySelector('.clipboard-history-items-list-item-text'));
+          li.classList.toggle('winv-text-card', customLines && !theme && !!li.querySelector('.clipboard-history-items-list-item-text'));
         }
         var hideByPin = S.pinnedOnly && !item.isPinned.peek();
         var hideBySearch = queryLower.length > 0 && getItemText(li).toLowerCase().indexOf(queryLower) < 0;
@@ -2111,6 +3312,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         }
       });
       S.visibleItems = visibleItems;
+      if (theme) theme.update(activeHeader, visibleItems);
 
       if (activeHeader && activeEvl) {
         updateEmptyState(activeHeader, activeEvl, visibleItems.length);
@@ -2121,7 +3323,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         S.pasteChord = null;
         stopSearchDelegation();
       }
-      if (!S.previewEditor && config.clipboardSearch && S.focusSearch && searchInput && isElementVisible(activeHeader)) {
+      if (!S.themeDialog && !S.previewEditor && config.clipboardSearch && S.focusSearch && searchInput && isElementVisible(activeHeader)) {
         if (document.activeElement !== searchInput && typeof searchInput.focus === 'function') {
           searchInput.focus();
         }
@@ -2137,6 +3339,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         var nextFocus = visibleItems[0] || searchInput;
         if (nextFocus && typeof nextFocus.focus === 'function') nextFocus.focus();
       }
+      // Menu cells added in this pass change the menu's size.
+      if (theme) theme.place();
       if (S.previewEditor) S.previewEditor.checkPosition();
     }
 
@@ -2151,6 +3355,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       var s = window.__winvPanelTweaks;
       if (!s || !clipboardAcceptsShortcuts()) return;
       var kc = e.keyCode || 0;
+
+      if (theme && theme.navigate(e, kc)) return;
 
       // Cancel pending auto-focus if the user manually navigates with Tab.
       if (kc === 9 || e.key === 'Tab') {
@@ -2456,7 +3662,73 @@ std::wstring PreviewJson(wj::JsonObject const& object) {
     return result;
 }
 
-std::wstring HandlePreviewStoreMessage(std::wstring_view message, int* panelHeight = nullptr) {
+// Only bounded option indexes and an optional RGB value cross the bridge.
+// Stored data is validated again on read, before inserting it in the script.
+bool ValidThemeOptions(std::wstring_view value) {
+    return value.size() <= 32 &&
+           value.find_first_not_of(L"0123456789abcdef.") == std::wstring_view::npos;
+}
+
+std::wstring ThemeOptions(std::wstring_view theme) {
+    wchar_t value[33]{};
+    if (!g_previewStoragePrefix.empty() && IsTheme(theme) &&
+        Wh_GetStringValue(PreviewStorageName(L"Theme." + std::wstring(theme)).c_str(),
+                          value, ARRAYSIZE(value)) && ValidThemeOptions(value)) {
+        return value;
+    }
+    return {};
+}
+
+// What the page reports about the panel: its fitted height with how it was
+// measured (names and numbers only), or the theme's background color.
+struct PanelReport {
+    int height = -1;
+    std::wstring parts;
+    std::optional<winrt::Windows::UI::Color> color;
+};
+
+// A theme color from the page: #rrggbb or rgba(r,g,b,a).
+std::optional<winrt::Windows::UI::Color> ParseThemeColor(std::wstring const& text) {
+    unsigned r, g, b;
+    double alpha = 1;
+    int end = -1;
+    bool hex = text.size() == 7 && text[0] == L'#' &&
+               std::all_of(text.begin() + 1, text.end(), [](wchar_t c) { return std::iswxdigit(c); }) &&
+               swscanf_s(text.c_str(), L"#%2x%2x%2x%n", &r, &g, &b, &end) == 3;
+    if (!hex && (text.size() > 32 ||
+                 swscanf_s(text.c_str(), L"rgba(%u,%u,%u,%lf)%n", &r, &g, &b, &alpha, &end) != 4)) {
+        return std::nullopt;
+    }
+    if (end != static_cast<int>(text.size()) || r > 255 || g > 255 || b > 255 ||
+        !(alpha >= 0 && alpha <= 1)) {
+        return std::nullopt;
+    }
+    return winrt::Windows::UI::Color{static_cast<uint8_t>(std::lround(alpha * 255)),
+                                     static_cast<uint8_t>(r), static_cast<uint8_t>(g),
+                                     static_cast<uint8_t>(b)};
+}
+
+// How the page measured a fitted height: the names below, each followed by a
+// number. Nothing else reaches the log.
+bool ValidFittedParts(std::wstring_view parts) {
+    static constexpr std::wstring_view kNames[] = {L"title", L"rows", L"end", L"missing",
+                                                   L"hints", L"scroll", L"below", L"page"};
+    if (parts.size() > 200) return false;
+    bool name = true;
+    while (!parts.empty()) {
+        auto space = parts.find(L' ');
+        auto word = parts.substr(0, space);
+        if (name ? std::find(std::begin(kNames), std::end(kNames), word) == std::end(kNames)
+                 : word.empty() || word.find_first_not_of(L"-.0123456789") != word.npos) {
+            return false;
+        }
+        name = !name;
+        parts = space == parts.npos ? std::wstring_view() : parts.substr(space + 1);
+    }
+    return name;
+}
+
+std::wstring HandlePreviewStoreMessage(std::wstring_view message, PanelReport* panel = nullptr) {
     if (!message.starts_with(kPreviewNotifyPrefix) || message.size() > 4096) return {};
     try {
         auto request = wj::JsonObject::Parse(message.substr(kPreviewNotifyPrefix.size()));
@@ -2470,15 +3742,27 @@ std::wstring HandlePreviewStoreMessage(std::wstring_view message, int* panelHeig
         auto op = request.GetNamedString(L"op");
         bool ok = false;
         wj::JsonObject reply;
-        if (op == L"height" && panelHeight) {
+        if (op == L"height" && panel) {
             double height = request.GetNamedNumber(L"height");
-            if (height >= 0 && height <= INT_MAX && height == static_cast<int>(height)) {
-                *panelHeight = static_cast<int>(height);
+            auto parts = request.GetNamedString(L"label");
+            if (height >= 0 && height <= INT_MAX && height == static_cast<int>(height) &&
+                ValidFittedParts(parts)) {
+                panel->height = static_cast<int>(height);
+                panel->parts = parts;
                 ok = true;
             }
+        } else if (op == L"paint" && panel) {
+            panel->color = ParseThemeColor(std::wstring(request.GetNamedString(L"label")));
+            ok = panel->color.has_value();
         } else if (op == L"hello") {
             ok = !g_previewStoragePrefix.empty();
             reply.Insert(L"labels", PreviewLabelsObject());
+        } else if (op == L"theme") {
+            auto id = request.GetNamedString(L"id");
+            auto value = request.GetNamedString(L"label");
+            if (g_previewStoragePrefix.empty() || !IsTheme(id) || !ValidThemeOptions(value)) return {};
+            auto name = PreviewStorageName(L"Theme." + std::wstring(id));
+            ok = Wh_SetStringValue(name.c_str(), value.c_str());
         } else if (op == L"set") {
             ok = WritePreviewLabel(request.GetNamedString(L"id"), request.GetNamedString(L"label"));
         } else if (op == L"clear") {
@@ -2511,6 +3795,19 @@ std::wstring CurrentScript(bool panelPage) {
         wchar_t token[33];
         swprintf_s(token, L"%08x%08x%08x%08x", random(), random(), random(), random());
         g_previewToken = token;
+        if (!g_theme.empty()) {
+            config.insert(config.size() - 1, L",themeOptions:'" + ThemeOptions(g_theme) + L"'");
+            try {
+                using namespace winrt::Windows::UI::ViewManagement;
+                UISettings ui;
+                if (ui.GetColorValue(UIColorType::Background).R > 127)
+                    config.insert(config.size() - 1, L",lightTheme:true");
+                if (ui.AdvancedEffectsEnabled()) config.insert(config.size() - 1, L",effects:true");
+                if (ui.AnimationsEnabled()) config.insert(config.size() - 1, L",animations:true");
+            } catch (...) {
+                // Keep opaque surfaces and disable transitions on older hosts.
+            }
+        }
         config.insert(config.size() - 1, std::wstring(L",labelToken:'") + token +
                       L"',labels:" + PreviewJson(PreviewLabelsObject()));
     }
@@ -2524,6 +3821,7 @@ std::wstring CurrentScript(bool panelPage) {
 std::wstring PanelOpenScript(bool pinnedOnly) {
     return std::wstring(LR"JS((function (on) {
   var S = window.__winvPanelTweaks || (window.__winvPanelTweaks = { subs: [], changed: {} });
+  if (S.themeDialog) S.themeDialog();
   S.pinnedOnly = on;
   S.focusPinned = on;
   S.query = '';
@@ -2552,6 +3850,7 @@ std::atomic<DWORD> g_panelThreadId;
 winrt::weak_ref<wuxc::WebView> g_webView;
 winrt::event_token g_navigationCompletedToken;
 winrt::event_token g_previewNavigationToken;
+winrt::event_token g_sizeChangedToken;
 
 constexpr std::wstring_view kPreviewMessageUri =
     L"about:blank#winv-panel-tweaks.preview:";
@@ -2591,6 +3890,173 @@ wuxc::WebView FindWebView(wux::DependencyObject const& element) {
     return nullptr;
 }
 
+// Themes draw their own header, so the "Emoji and more" title row shows
+// nothing while one is active. InputApp sizes the WebView to the panel's
+// height minus that row whether the row is shown or not, so the row keeps its
+// place: its contents are collapsed and it takes the theme's background
+// color, which the page sends. The row is found by the names InputApp gives
+// the title text and close button, looking at the WebView's ancestors and
+// their other children, so an unknown layout leaves the panel alone. Escape
+// still closes the panel.
+struct HiddenTitlePart {
+    winrt::weak_ref<wux::FrameworkElement> element;
+    double height;
+    wuxm::Brush background{nullptr};
+    std::vector<std::pair<winrt::weak_ref<wux::UIElement>, wux::Visibility>> children;
+};
+std::vector<HiddenTitlePart> g_hiddenTitle;
+// The grid that holds the title row and the WebView, for the layout log.
+winrt::weak_ref<wux::FrameworkElement> g_titleGrid;
+// The theme's background color, once the page has sent it.
+std::optional<winrt::Windows::UI::Color> g_titleColor;
+
+bool ContainsTitle(wux::DependencyObject const& element) {
+    if (auto named = element.try_as<wux::FrameworkElement>()) {
+        auto name = named.Name();
+        if (name == L"SuggestionUIContainerTitleTextPanel" ||
+            name == L"SuggestionUIContainerTitleText" ||
+            name == L"SuggestionUIContainerCloseButton") {
+            return true;
+        }
+    }
+    int count = wuxm::VisualTreeHelper::GetChildrenCount(element);
+    for (int i = 0; i < count; i++) {
+        if (ContainsTitle(wuxm::VisualTreeHelper::GetChild(element, i))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The background of a title part that has one: a panel, border or control.
+wuxm::Brush PartBackground(wux::FrameworkElement const& element) {
+    if (auto panel = element.try_as<wuxc::Panel>()) return panel.Background();
+    if (auto border = element.try_as<wuxc::Border>()) return border.Background();
+    if (auto control = element.try_as<wuxc::Control>()) return control.Background();
+    return nullptr;
+}
+
+void SetPartBackground(wux::FrameworkElement const& element, wuxm::Brush const& brush) {
+    if (auto panel = element.try_as<wuxc::Panel>()) {
+        panel.Background(brush);
+    } else if (auto border = element.try_as<wuxc::Border>()) {
+        border.Background(brush);
+    } else if (auto control = element.try_as<wuxc::Control>()) {
+        control.Background(brush);
+    }
+}
+
+void PaintPanelTitle() {
+    if (!g_titleColor) return;
+    for (auto& part : g_hiddenTitle) {
+        if (auto element = part.element.get()) {
+            SetPartBackground(element, wuxm::SolidColorBrush(*g_titleColor));
+        }
+    }
+}
+
+void RestorePanelTitle() {
+    for (auto& part : g_hiddenTitle) {
+        for (auto& [weak, visibility] : part.children) {
+            if (auto child = weak.get()) child.Visibility(visibility);
+        }
+        if (auto element = part.element.get()) {
+            element.Height(part.height);
+            SetPartBackground(element, part.background);
+        }
+    }
+    g_hiddenTitle.clear();
+    g_titleGrid = nullptr;
+    g_titleColor.reset();
+}
+
+// Restores and forgets the title row state of the panel's previous WebView,
+// also when its elements are gone. Elements are only touched on the thread
+// that found them; on another thread the state is just dropped, so the new
+// WebView's title row is looked up again.
+void ForgetPanelTitle() {
+    if (g_hiddenTitle.empty()) return;
+    if (g_panelThreadId == GetCurrentThreadId()) {
+        try {
+            RestorePanelTitle();
+        } catch (...) {
+            Wh_Log(L"RestorePanelTitle error %08X", winrt::to_hresult());
+        }
+    }
+    g_hiddenTitle.clear();
+    g_titleGrid = nullptr;
+    g_titleColor.reset();
+}
+
+void UpdatePanelTitle(wuxc::WebView const& webView) {
+    bool themed;
+    {
+        std::lock_guard lock(g_settingsMutex);
+        themed = !g_theme.empty();
+    }
+    if (!themed || g_unloading) {
+        RestorePanelTitle();
+        return;
+    }
+    if (g_hiddenTitle.empty()) {
+        wux::DependencyObject child = webView;
+        for (int depth = 0; depth < 12 && g_hiddenTitle.empty(); depth++) {
+            auto parent = wuxm::VisualTreeHelper::GetParent(child);
+            if (!parent) break;
+            int count = wuxm::VisualTreeHelper::GetChildrenCount(parent);
+            for (int i = 0; i < count; i++) {
+                auto sibling = wuxm::VisualTreeHelper::GetChild(parent, i);
+                auto element = sibling.try_as<wux::FrameworkElement>();
+                if (sibling == child || !element || !ContainsTitle(sibling)) {
+                    continue;
+                }
+                g_hiddenTitle.push_back({winrt::make_weak(element), element.Height(),
+                                         PartBackground(element)});
+                if (auto grid = parent.try_as<wux::FrameworkElement>()) {
+                    g_titleGrid = winrt::make_weak(grid);
+                }
+                Wh_Log(L"Hiding the title part %s at depth %d",
+                       winrt::get_class_name(sibling).c_str(), depth);
+            }
+            child = parent;
+        }
+        if (g_hiddenTitle.empty()) {
+            Wh_Log(L"The panel's title wasn't found");
+            return;
+        }
+    }
+    // The panel may show the title again when it reopens.
+    for (auto& part : g_hiddenTitle) {
+        auto element = part.element.get();
+        if (!element) continue;
+        // Collapsed contents must not shrink the row.
+        if (std::isnan(element.Height())) {
+            double height = element.ActualHeight();
+            element.Height(height > 0 ? height : kDefaultPanelHeight - kDefaultContentHeight);
+        }
+        int count = wuxm::VisualTreeHelper::GetChildrenCount(element);
+        for (int i = 0; i < count; i++) {
+            auto child = wuxm::VisualTreeHelper::GetChild(element, i).try_as<wux::UIElement>();
+            if (!child || child.Visibility() == wux::Visibility::Collapsed) continue;
+            // Windows may show a child again; its first state is what is restored.
+            if (std::none_of(part.children.begin(), part.children.end(),
+                             [&](auto const& known) { return known.first.get() == child; })) {
+                part.children.emplace_back(winrt::make_weak(child), child.Visibility());
+            }
+            child.Visibility(wux::Visibility::Collapsed);
+        }
+    }
+    PaintPanelTitle();
+}
+
+void UpdatePanelTitleSafely(wuxc::WebView const& webView) {
+    try {
+        UpdatePanelTitle(webView);
+    } catch (...) {
+        Wh_Log(L"UpdatePanelTitle error %08X", winrt::to_hresult());
+    }
+}
+
 // pageAbi is the ExpressiveSuggestionUIPage the hook was called for.
 // Only the panel UI thread accesses the page and its last native request.
 // Keep the original this pointer for ResetControlSize while the page is alive.
@@ -2598,12 +4064,17 @@ winrt::weak_ref<wux::DependencyObject> g_panelPage;
 void* g_panelThis = nullptr;
 wf::Size g_nativeSize{};
 int g_fittedHeight = 0;
+// How the page measured the fitted height, for the layout log.
+std::wstring g_fittedParts;
 void ApplyFittedHeight(int height);
+void LogPanelLayout(wuxc::WebView const& webView);
 
 void TrackPanelWebView(void* pageAbi) {
     if (g_unloading || g_webView.get()) {
         return;
     }
+    // The previous WebView went away: its title row state must not carry over.
+    ForgetPanelTitle();
 
     wf::IInspectable page;
     winrt::copy_from_abi(page, pageAbi);
@@ -2633,10 +4104,18 @@ void TrackPanelWebView(void* pageAbi) {
             if (g_unloading || !IsPreviewPanelUri(sender.Source()) || uri.size() > 24000) return;
             try {
                 auto payload = wf::Uri::UnescapeComponent(uri.substr(kPreviewMessageUri.size()));
-                int height = -1;
+                PanelReport report;
                 auto reply = HandlePreviewStoreMessage(
-                    std::wstring(kPreviewNotifyPrefix) + std::wstring(payload), &height);
-                if (height >= 0) ApplyFittedHeight(height);
+                    std::wstring(kPreviewNotifyPrefix) + std::wstring(payload), &report);
+                if (report.color) {
+                    g_titleColor = report.color;
+                    PaintPanelTitle();
+                }
+                if (report.height >= 0) {
+                    g_fittedParts = report.parts;
+                    ApplyFittedHeight(report.height);
+                    LogPanelLayout(sender);
+                }
                 if (!reply.empty()) RunScript(sender, reply);
             } catch (...) {
                 Wh_Log(L"Preview message rejected");
@@ -2648,6 +4127,9 @@ void TrackPanelWebView(void* pageAbi) {
         [](wuxc::WebView const& sender, auto const& args) {
             if (!g_unloading) ApplyScript(sender);
         });
+    g_sizeChangedToken = webView.SizeChanged([](wf::IInspectable const& sender, auto const&) {
+        if (auto view = sender.try_as<wuxc::WebView>(); view && !g_unloading) LogPanelLayout(view);
+    });
     g_panelPage = winrt::make_weak(pageElement);
     g_panelThis = pageAbi;
     g_webView = winrt::make_weak(webView);
@@ -2656,10 +4138,14 @@ void TrackPanelWebView(void* pageAbi) {
 
     // The page may already be loaded.
     ApplyScript(webView);
+    UpdatePanelTitleSafely(webView);
 }
 
 void WINAPI ApplyScriptOnPanelThread(PVOID) {
-    if (auto webView = g_webView.get()) ApplyScript(webView);
+    if (auto webView = g_webView.get()) {
+        ApplyScript(webView);
+        UpdatePanelTitleSafely(webView);
+    }
 }
 
 // Detaches from the WebView and runs the given script, which stops the label
@@ -2678,7 +4164,11 @@ void WINAPI ReleaseWebViewOnPanelThread(PVOID param) {
                            L"window.__winvPanelTweaks.previewStoreStop();" + script);
         try { webView.FrameNavigationStarting(g_previewNavigationToken); }
         catch (...) { Wh_Log(L"Preview bridge revoke error %08X", winrt::to_hresult()); }
+        try { webView.SizeChanged(g_sizeChangedToken); }
+        catch (...) { Wh_Log(L"SizeChanged revoke error %08X", winrt::to_hresult()); }
     }
+    // Also when the WebView is already gone.
+    ForgetPanelTitle();
     g_webView = nullptr;
 }
 
@@ -2827,7 +4317,10 @@ void ResizePanel(void* pThis, wf::Size size) {
             size = {kDefaultPanelWidth, kDefaultPanelHeight};
         }
         size.Width *= widthPercent / 100.0f;
-        if (fitted) size.Height = std::min(static_cast<float>(fitted), GetWorkAreaSize().Height);
+        if (fitted) {
+            // The page counts the title row, which keeps its place with a theme.
+            size.Height = std::min(static_cast<float>(fitted), GetWorkAreaSize().Height);
+        }
     }
 
     g_requestedWidth = resized ? size.Width : 0;
@@ -2929,6 +4422,69 @@ void WINAPI TrySetPositionAndSize_Hook(void* pThis, int* info) {
     t_inTrySetPositionAndSize = false;
 }
 
+// Logs the panel's layout when it changes: the panel, the title row and each
+// element from the WebView up to the grid that holds the title row, then the
+// last fitted height and how the page measured it. Sizes are in DIPs.
+void LogPanelLayout(wuxc::WebView const& webView) {
+    static std::wstring last;
+    auto describe = [](wux::FrameworkElement const& e) {
+        auto name = winrt::get_class_name(e);
+        std::wstring_view type(name);
+        if (auto dot = type.rfind(L'.'); dot != type.npos) type.remove_prefix(dot + 1);
+        static constexpr PCWSTR kAlign[] = {L"top", L"center", L"bottom", L"stretch"};
+        int align = static_cast<int>(e.VerticalAlignment());
+        WCHAR text[256];
+        _snwprintf_s(text, _TRUNCATE, L"%.*s%s%s h=%g actual=%.1f align=%s max=%g clip=%s row=%d/%d",
+                     static_cast<int>(type.size()), type.data(), e.Name().empty() ? L"" : L" ",
+                     e.Name().c_str(), e.Height(), e.ActualHeight(),
+                     align >= 0 && align < 4 ? kAlign[align] : L"?", e.MaxHeight(),
+                     e.Clip() ? L"yes" : L"no", wuxc::Grid::GetRow(e), wuxc::Grid::GetRowSpan(e));
+        return std::wstring(text);
+    };
+    std::vector<std::wstring> lines;
+    auto grid = g_titleGrid.get();
+    wux::DependencyObject root = webView;
+    for (wux::DependencyObject node = webView; node; node = wuxm::VisualTreeHelper::GetParent(node)) {
+        root = node;
+        auto element = node.try_as<wux::FrameworkElement>();
+        if (element && (grid || lines.size() < 13)) {
+            lines.push_back(L"  " + describe(element));
+        }
+        if (grid && node == grid) break;
+    }
+    // The topmost element is the panel's content, as large as its window.
+    for (auto up = wuxm::VisualTreeHelper::GetParent(root); up; up = wuxm::VisualTreeHelper::GetParent(up)) {
+        root = up;
+    }
+    WCHAR head[256];
+    auto top = root.try_as<wux::FrameworkElement>();
+    _snwprintf_s(head, _TRUNCATE, L"Panel layout: content %.1fx%.1f, requested %.0fx%.0f, title rows:",
+                 top ? top.ActualWidth() : -1.0, top ? top.ActualHeight() : -1.0,
+                 g_requestedWidth.load(), g_requestedHeight.load());
+    std::wstring titles = head;
+    for (auto& part : g_hiddenTitle) {
+        if (auto element = part.element.get()) titles += L" " + describe(element);
+    }
+    if (grid) {
+        if (auto rows = grid.try_as<wuxc::Grid>()) {
+            titles += L", grid rows";
+            for (auto const& row : rows.RowDefinitions()) {
+                WCHAR value[32];
+                _snwprintf_s(value, _TRUNCATE, L" %.1f", row.ActualHeight());
+                titles += value;
+            }
+        }
+    }
+    std::wstring all = titles;
+    for (auto& line : lines) all += L"\n" + line;
+    all += L"\n  fitted " + std::to_wstring(g_fittedHeight) + L": " + g_fittedParts;
+    if (all == last) return;
+    last = all;
+    Wh_Log(L"%s", titles.c_str());
+    for (auto& line : lines) Wh_Log(L"%s", line.c_str());
+    Wh_Log(L"  fitted %d: %s", g_fittedHeight, g_fittedParts.c_str());
+}
+
 void ApplyFittedHeight(int height) {
     if (height == g_fittedHeight) return;
     g_fittedHeight = height;
@@ -2942,6 +4498,9 @@ void WINAPI ResetControlSize_Hook(void* pThis, wf::Size size) {
 
     try {
         TrackPanelWebView(pThis);
+        if (auto webView = g_webView.get(); webView && !g_unloading) {
+            UpdatePanelTitleSafely(webView);
+        }
     } catch (...) {
         Wh_Log(L"TrackPanelWebView error %08X", winrt::to_hresult());
     }
@@ -2958,6 +4517,7 @@ void WINAPI TryShow_Hook(void* pThis) {
     try {
         if (auto webView = g_webView.get(); webView && !g_unloading) {
             RunScript(webView, PanelOpenScript(ConsumePinnedViewRequest()));
+            UpdatePanelTitleSafely(webView);
         }
     } catch (...) {
         Wh_Log(L"TryShow error %08X", winrt::to_hresult());

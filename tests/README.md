@@ -14,7 +14,9 @@ If the package layout changes, extraction fails rather than using fallback CSS.
 The runner also builds and runs `preview-storage.test.cpp` and
 `preview-bridge.test.cpp`.
 
-`-Compiler`, `-Package` and `-Source` can override the detected paths. Results,
+`-Compiler`, `-Package` and `-Source` can override the detected paths. Set
+`WINV_TEST_ONLY` to a pattern to run only the preview scenarios whose names
+match it, while iterating; the full run leaves it unset. Results,
 the generated HTML fixture and a screenshot are saved in a unique directory
 under `%LOCALAPPDATA%\Temp\opencode`. The runner closes its own WebView process.
 It never accesses clipboard content, installs hooks, or changes Windhawk state.
@@ -37,6 +39,8 @@ checks) only while Clipboard is the sole tab and the current view, show it
 when Win+. selects Emoji, restore it on a live settings change and on
 disable, and keep search, the pinned view and Alt+1 working. A size-provider
 case checks that the scale override applies without waiting for a new size.
+A Command theme case hides the tab row, shows it again for Win+. on Emoji,
+keeps search and Alt+1 in filtered order, and removes the theme on disable.
 The tests use synthetic items and events. They run
 without starting EdgeHTML or accessing Windhawk or the live clipboard.
 
@@ -216,7 +220,7 @@ the native operation on the original history item.
 
 ## Coverage
 
-- 144 native settings cases include the production C++ source with in-memory
+- 166 native settings cases include the production C++ source with in-memory
   settings. They check input limits/defaults, visible item and text line
   limits, `scaleContent` to `keepScale` mapping (panel width or fitted items),
   independence of panel width and item size, the tab row flag, and the panel
@@ -234,6 +238,17 @@ the native operation on the original history item.
   sizes zero, negative, NaN or infinite, or both), make HasKey or Lookup fail,
   or leave out the HasKey symbol, and check that the panel keeps the caret
   placement inside the work area and that the log gives the matching reason.
+  Sixteen more check the theme setting: only Command is offered; Windows
+  default, an empty value, the eight presets left out of this release and
+  invalid values leave the page configuration exactly as without a theme;
+  Command adds only its name and keeps width, item and line limits, position
+  and the tab row flag; and a fitted height keeps the 32-DIP title row, also
+  while a theme hides it. Two more open a Command panel at 200% width,
+  centered, with fitted items and the title row hidden, placed at once or
+  later: it stays centered and wide and keeps the fitted height. Four more
+  release a WebView that went away and forget its title row state and theme
+  color, on the panel thread and on another one, also when its elements are
+  gone, so a new WebView's title row is found again.
   The resulting production configurations feed the browser tests.
 - 120 render combinations cover six panels (width, maximum visible items and
   the rendered height), panel scaling on/off, collapsed-view heights of 0 and
@@ -243,8 +258,13 @@ the native operation on the original history item.
   off, width-only changes, newly rendered rows, resetting to 100%, disabling
   the mod, the normal scale on the first open when the page got its size
   before the script, scaling changes without a new panel size, and removing
-  the tab row without a gap when only Clipboard is left.
-- 132 defined asynchronous preview scenarios retain the original 19 label,
+  the tab row without a gap when only Clipboard is left. Two more repeat the
+  scale rules with Command (default, wider, fitted and tall panels with and
+  without content scaling, including a live change) and the gapless tab row
+  removal under Command.
+- 170 defined asynchronous preview scenarios. Thirty-seven are Command theme cases
+  (see [Clipboard themes](#clipboard-themes)), one checks that Windows default
+  gives the panel back to Windows' height once item fitting is off; the others retain the original 19 label,
   persistence, cleanup and failure-handling cases; add 16 native delegation,
   keyboard, composition and teardown cases; cover 45 menu/editor geometry
   combinations; add nine native rectangle/replacement regressions; and add 12
@@ -266,6 +286,10 @@ EdgeHTML can return inherited defaults from `getComputedStyle().fontSize` for
 `calc(var(...))` while rendering correctly. Tests therefore use text ranges to
 measure rendered glyphs and line spacing. The fixture baseline is checked
 against fixed-pixel text rendered in the same element context.
+
+For pseudo-elements, EdgeHTML reports scaled lengths as `calc(3px)` and the
+parent's font family. The theme cases parse the number out of the length and
+read the theme's stylesheet to check fonts.
 
 ## Expected interaction
 
@@ -290,3 +314,161 @@ inject into TextInputHost, test native panel hooks or where Windows actually
 places a centered panel (multi-monitor, mixed DPI, taskbar),
 exercise actual paste/delete operations, or test private browser clipboard
 history. Those behaviors still require live Windhawk testing.
+
+## Clipboard themes
+
+1.7.0 ships the theme engine with one theme, Command, and one layout, List.
+The thirty-three EdgeHTML theme cases use synthetic items and Windows' installed CSS:
+
+- Command draws one-line rows of the same height under the search bar and
+  tabs, with the right type per row (labeled pin, text, hex swatch, link,
+  command, email), the Alt chips and the key hints; a label masks the original.
+  Disabling the mod removes every theme class, attribute, style and element
+  and gives the native row its size back.
+- Windows default and unknown theme names (left-out presets, wrong case,
+  empty, markup) leave the native panel's geometry and colors unchanged, also
+  after switching from Command back to Windows default.
+- Saved layouts this release lacks (Grid, Shelf, Split, invalid strings) fall
+  back to List, and the Layout control lists only List.
+- With search off the tabs and menu share one row and Alt+2 pastes the second
+  row; with search on, typing filters, the chips renumber, Alt+1 pastes the
+  first filtered row, and the first Escape clears the filter without closing.
+- Item size still scales the rows; the Pinned tab filters, the chips follow
+  it, Alt+1 pastes the pinned row; the label editor opens in the clip menu
+  and the label keeps masking the original after it closes; All shows
+  everything again.
+- A clip's menu floats beside the row without moving rows or shortcut
+  numbers, arrow keys stay inside it, Escape closes it without closing the
+  panel, right-click opens it, a click elsewhere closes it, and disable
+  unthemes an open menu.
+- With Maximum visible items 3 and Minimum visible items 5, the fitted height
+  covers three Command rows, two missing rows measured as Command rows (not
+  Windows cards), the key hints and the title row. Text line limits do not
+  apply to Command rows.
+- Inside Windows' list wrappers, the rows' left and right edges line up with
+  the search field and the tabs at 280, 360 and 540 px and at 1x and 1.5x
+  scale, inset by the scaled margin on both sides.
+- The concept's details are drawn: the active tab's accent underline, the pin
+  glyph beside Pinned, the "..." inside the right end of the search field with
+  a rule under it, the accent bar on the selected row only, a filled pin right
+  after the name of a pinned clip (labeled or not), and the tag, `</>` and
+  lines marks. The theme's CSS has no negated `calc()`, which EdgeHTML drops.
+- With 30 clips, no row is cut by the key hints: they start where the last
+  whole row ends, grow by less than one row, and the list can scroll its last
+  row clear of them. Disable removes the inline sizing.
+- With 30 clips, a row focused under the key hints or the sticky header, as
+  Windows' Up and Down focus it, is scrolled clear of both.
+- Without search, the header is a tab bar on a rule, and Windows' scrollbar
+  runs beside the rows between the header and the key hints, inside the panel
+  edge. Disable removes both.
+- With the hidden tab row, Minimum visible items 5, a 1.5x panel scale and
+  150% clip size, the fitted height reserves the missing rows at the scaled
+  Command row height and the scaled key hints, also after a live clip size
+  change.
+- Search inside the Pinned view shows and numbers only matching pinned clips,
+  Alt+2 pastes the second match, and Escape clears the search but keeps
+  Pinned.
+- Search finds a labeled clip by its label and by its masked original without
+  showing the original, and Alt+1 pastes the clip. The label editor opened from
+  a filtered list takes typing and the first Escape, blocks Alt+1, and leaves
+  the search as it was.
+- Switching between Windows default and Command while the panel is open, with
+  search, a Pinned view, a label, clip size, item limits and hidden tabs set,
+  keeps the filter, the Pinned view, the numbers and the mask, refits the panel
+  for each, gives the native row and fitted height back exactly, and does not
+  duplicate theme elements.
+- Image and no-preview clips are rows of the same height with the thumbnail
+  inside the row.
+- The label menu under Command shows the original, brings the label back,
+  saves a new label and clears it without pasting.
+- The clip menu's Pin and Unpin use Windows' own action, and Delete reaches
+  Windows' action, without pasting.
+- Opening the panel (the production open script) clears the search, closes
+  Theme settings, opens Pinned for the pinned shortcut and All for Win+V, and
+  focuses search.
+- The System appearance follows Windows light and dark mode; high contrast
+  colors are present.
+- In a panel fitted to one labeled clip (150 px of list), the clip menu, the
+  header menu, Theme settings and the label editor stay inside the panel on
+  both axes and scroll; arrow keys reach Delete and Apply and keep them in
+  view, and every action is on top at its center.
+- The same four popups keep every control inside the panel and on top at its
+  center over 64 combinations: panel width 50% and 100%, clip size 50%, 100%,
+  150% and 200%, a panel fitted to one clip and the default height, search on
+  and off, and the first and last clip of a scrolled list. The run also notes
+  rows whose text gets too narrow in the samples of results.json.
+- Over 96 cases (panel width 180 and 360 px, clip size 50%, 100%, 150% and
+  200%, a panel fitted to one clip, 150 px and the default height, search on
+  and off, first and last clip), the label editor keeps its draft and its
+  field stays in view while Tab goes through Clear, Save and Cancel and back
+  and while the popup and its buttons scroll to both ends; a wheel over the
+  field does not reach the list; Save, Cancel and Clear, each in a third of
+  the cases, are on top and store the draft, keep the label or clear it.
+  Escape, hiding the panel and a history without the clip still close the
+  editor without saving the draft.
+- When saving a label fails (at 360x150 and 180x198 px at 100%, and 180x198
+  and 360x368 px at 200% clip size, first and last clip, after Tab and a
+  scroll of the buttons), the editor, its draft and the field's position stay,
+  the message shows, the buttons' area still holds Save, and pressing Save
+  again after several frames stores the draft.
+- After the arrow keys reach Delete in a scrolling clip menu, a scroll back to
+  the top stays through placement passes, and the next arrow key shows the
+  item it focuses.
+- In a 180 px panel (50%) at clip sizes 50%, 100%, 150% and 200%, a text, a
+  pinned and an image clip keep at least four times the font size of text
+  (three at 200%, where a pinned clip's 148 px row cannot hold more), and at
+  least twice the font size beside the ... and Pin of a focused clip, which
+  stay on top inside the row. Widening the panel or switching to Windows
+  default drops the steps. With the Alt chips hidden, Alt+2 still pastes the
+  second clip. At 360 px and 50% and 100% the padding, chips, thumbnail and
+  action positions are unchanged.
+- Clip details are read only for image and no-preview clips without a label:
+  a labeled clip is never read, a result that arrives after the clip got a
+  label or after disable is dropped, and a clip that leaves the history is
+  forgotten, even when search hides every row while the lookup is pending.
+  A clip search hides is not read, neither when the lookup returns nor when a
+  result arrives after the filter hid it, and it is read once search clears.
+- Windows' tabs stay in the theme's colors, hidden tabs stay hidden, and the
+  hidden tab row stays hidden under the theme.
+- The header "..." menu forwards Clear all and opens Theme settings; Escape
+  closes it without closing the panel. Theme settings keyboard handling,
+  Cancel, a failed save, Retry and Apply are checked with the Appearance
+  control.
+
+The native storage suite checks that Command's options are stored per Windows
+account, survive clearing labels, and that other preset names and unsafe
+option strings are rejected.
+
+To compare Command with its concept image, render it at the panel's default
+size:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-scaling-tests.ps1 -Gallery command,command+menu,command:light
+```
+
+`theme-gallery.js` uses Windows' installed CSS, the production script and
+synthetic clips, so its pictures are test renders, not screenshots of the live
+panel. Add `:light` for light Windows tokens, `=light` or `=dark` for the
+theme's Appearance, `+menu` to open the labeled clip's menu or `+edit` for its
+label editor. `@50` sets Panel width in percent and `*200` Clipboard item size,
+in that order, e.g. `command@50*200`. `-GalleryOut` chooses the output folder. Low-contrast text is
+printed as `LOW CONTRAST`.
+
+`-Owner new` replays the owner's panel instead: Windows' own page structure,
+size provider and CSS variables, the configuration from the owner's log
+(search off, GIF, Kaomoji and Symbols hidden, five items) at 1.25 scale. The
+host resizes the WebView the way the panel does: the requested height minus
+the 32 DIP title row. It opens the panel twice, with the clipboard view out
+of the DOM between opens, prints each open's requested heights, the fit and
+the layout, and frames the WebView with the title row in the color the page
+sent, next to `docs/theme-concepts/command.png`. `-Owner old -Source <file>`
+replays an earlier release, which took the title row out of the request and
+whose WebView kept its height, centered with a strip above and below. The
+frame is a model of Windows' XAML, built from the owner's measurements; the
+XAML itself does not run here.
+
+These tests do not run in the live panel: the title row's paint, the XAML
+sizes the layout log reports, the theme's colors over the real host and
+Translucent need a live check. The owner checked the 1.7.0 build in the live
+panel with their own setup (about 1.25 display scale, search off, hidden tabs,
+five items) and found it good; other setups are covered by these tests only.

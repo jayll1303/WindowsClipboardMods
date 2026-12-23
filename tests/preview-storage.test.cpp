@@ -482,6 +482,26 @@ void ValidationTests() {
 }
 
 void MessageTests() {
+    Test("Theme options use bounded preset names and separate account storage", [] {
+        auto request = Request(L"theme");
+        WithLabel(request, L"command", L"0.2.0.3.1.0.0.abcdef");
+        Reply(request, true);
+        Check(ThemeOptions(L"command") == L"0.2.0.3.1.0.0.abcdef", "Theme save failed");
+        Check(ClearPreviewLabels() && !ThemeOptions(L"command").empty(), "Labels erased theme");
+        // Presets this release does not offer are neither written nor read.
+        WithLabel(request, L"studio", L"4.2.0.0.0.0.0");
+        Ignored(Message(request));
+        Check(ThemeOptions(L"studio").empty(), "Unknown preset stored");
+        WithLabel(request, L"command", L"';alert(1)");
+        Ignored(Message(request));
+        WithLabel(request, L"command", std::wstring(33, L'1'));
+        Ignored(Message(request));
+        WithLabel(request, L"PreviewLabelSlots", L"1");
+        Ignored(Message(request));
+        Check(ThemeOptions(L"command") == L"0.2.0.3.1.0.0.abcdef", "Rejected options replaced the saved ones");
+        g_previewStoragePrefix = L"other.";
+        Check(ThemeOptions(L"command").empty(), "Account leaked");
+    });
     Test("SID namespaces isolate reads hello writes and clear across accounts", [] {
         g_previewStoragePrefix = L"test-user-a.";
         Check(WritePreviewLabel(L"shared-id", L"account A"), "Account A save failed");
@@ -661,6 +681,39 @@ void MessageTests() {
         Check(message.size() == 4096, "Test did not construct the exact message-size boundary");
         Check(!HandlePreviewStoreMessage(message).empty(), "Maximum-size valid notification ignored");
         Ignored(message + L" ");
+    });
+    Test("a fitted height reaches the log only with its sizes", [] {
+        auto request = Request(L"height");
+        request.Insert(L"height", wj::JsonValue::CreateNumberValue(435));
+        std::wstring parts = L"title 32 rows 5 end 371.5 missing 0 hints 40 scroll 0 below 0 page 371";
+        WithLabel(request, L"", parts);
+        PanelReport report;
+        HandlePreviewStoreMessage(Message(request), &report);
+        Check(report.height == 435 && report.parts == parts, "A measured height was not taken");
+        for (auto text : {L"title 32 clip secret", L"rows five", L"Title 32", L"title 32 rows",
+                          L"hints 40 page 371 note 1"}) {
+            WithLabel(request, L"", text);
+            report = {};
+            HandlePreviewStoreMessage(Message(request), &report);
+            Check(report.height < 0 && report.parts.empty(), "A height with other text was taken");
+        }
+    });
+    Test("the theme color for the title row is #rrggbb or rgba", [] {
+        struct Case { PCWSTR text; bool ok; winrt::Windows::UI::Color color; };
+        for (auto [text, ok, color] : {Case{L"#151926", true, {255, 0x15, 0x19, 0x26}},
+                                       Case{L"rgba(21,25,38,0.86)", true, {219, 21, 25, 38}},
+                                       Case{L"#15192", false, {}}, Case{L"#15192g", false, {}},
+                                       Case{L"rgba(256,0,0,1)", false, {}},
+                                       Case{L"rgba(1,2,3,1.5)", false, {}},
+                                       Case{L"rgba(1,2,3,1) x", false, {}},
+                                       Case{L"var(--system-accent-color)", false, {}}}) {
+            auto request = Request(L"paint");
+            WithLabel(request, L"", text);
+            PanelReport report;
+            HandlePreviewStoreMessage(Message(request), &report);
+            Check(report.color.has_value() == ok && (!ok || *report.color == color),
+                  "A theme color was parsed wrongly");
+        }
     });
 }
 }  // namespace preview_test
