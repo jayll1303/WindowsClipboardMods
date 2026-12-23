@@ -1,7 +1,7 @@
 # Win+V clipboard themes
 
 Win+V Panel Tweaks 1.7.0 ships the theme engine with two themes, **Command**
-and **Terminal**, and one layout, **List**. The [mod's embedded readme](../mods/winv-panel-tweaks.wh.cpp)
+and **Terminal**. The [mod's embedded readme](../mods/winv-panel-tweaks.wh.cpp)
 describes the shipped behavior and settings. This page records the target
 design and how the release keeps the native panel and its settings intact.
 
@@ -37,8 +37,8 @@ scale. Known differences:
   because the hints start where the last whole row ends (see below).
 - An image row shows the image's name when Windows knows it, and its size
   otherwise; the concept shows the size.
-- Row height, font sizes and the search caret follow Windows' panel scale and
-  the Density setting rather than the concept's proportions.
+- Font sizes, row height and the search caret follow Windows' panel scale
+  rather than the concept's proportions.
 - Windows' icon fonts have no angle-bracket code icon, so the command mark is
   the text `</>` in the code font.
 - When the text would get less than four times its font size (about eight
@@ -80,9 +80,8 @@ is left out. The page sends the texts and colors; the mod accepts only a short
 line of plain characters. Its elements have no event handlers, and Windows'
 own contents come back as they were on a theme change and on unload.
 
-**Colors.** The System appearance is green on black in both Windows modes.
-Only Appearance: Light, chosen by the user, gives dark green on pale green.
-High contrast hides the frame and keeps Windows' colors.
+**Colors.** Terminal is green on black in both Windows modes. High contrast
+hides the frame and keeps Windows' colors.
 
 Known differences from the concept:
 
@@ -91,7 +90,7 @@ Known differences from the concept:
 - The "..." menu is at the end of the header, and the selected row shows
   "..." and Pin before its Alt label.
 - The font is Consolas, which every Windows 11 has.
-- A row is 38 units high at the Normal density, so that five clips fit
+- A row is 38 units high, so that five clips fit
   Windows' default height with search on.
 - An image without a known name shows a small thumbnail, tinted green until
   its row is selected, and its size. A copied file has the code FIL; an email
@@ -100,8 +99,7 @@ Known differences from the concept:
 
 ## Popups in a short panel
 
-Every control of the four popups (clip menu, label editor, header menu, Theme
-settings) stays inside the panel and can be focused and clicked at every valid
+Every control of the three popups (clip menu, label editor, header menu) stays inside the panel and can be focused and clicked at every valid
 panel width and clip size; a popup taller than the panel scrolls.
 
 The label editor is drawn over by Windows' own text box, which is placed once
@@ -170,32 +168,18 @@ grid rows and each element from the WebView up to the title's grid (height,
 actual height, alignment, maximum height, clip, row), then the fitted height
 and how the page measured it. The log has sizes only.
 
-## Theme settings
+## One look per theme
 
-Choose **Clipboard theme** in Windhawk, save the settings and open Win+V.
-Select "..." and then **Theme settings**. Click a setting to cycle through its
-values or use Tab and Enter. Choose Custom under Accent to cycle each hex
-digit. Apply saves the changed values for this theme and Windows account;
-Escape or Cancel discards the draft. Reset to preset then Apply removes the
-customizations.
+A theme has no settings of its own: the panel showed them in a page of
+controls during development, and the owner chose one good look per theme
+instead. Command follows Windows' light and dark mode, also when it changes
+between two opens of the panel; Terminal is always green on black. High
+contrast uses Windows' colors, and Command fades in only while Windows'
+animations are on. Choices a development build stored are left in Windhawk's
+storage and never read.
 
-| Control | Choices in 1.7.0 | What changes |
-| --- | --- | --- |
-| Layout | List | Arrangement. More layouts are added to this control as they are finished. |
-| Appearance | System, Light, Dark, OLED | Base colors for text, surfaces and selection |
-| Material | Solid, Translucent | Opacity of the clipboard surfaces |
-| Accent | Preset, Windows, custom hex | Focus outline, active tab and selection |
-| Density | Compact, Normal, Comfortable | Row height and padding within the user's panel size |
-| Corner radius | Square, Soft, Round | Panel, row and menu corners |
-| Animation | None, Fade, Slide, Spring | Transitions that leave input immediately available |
-
-Saved options are bounded choice numbers plus an optional RGB value, checked
-again before they reach the page. A saved choice this release lacks, such as
-a Grid, Shelf or Split layout saved by a development build, reads as the
-theme's default.
-
-To add a layout later, append it to the Layout control in `installTheme`, add
-its rows to the `data-layout` selectors in `paint`, and give it its own tests.
+The header's "..." menu holds Clear all. It is not shown in the Pinned view,
+where Windows offers no Clear all either.
 
 ## Release verification
 

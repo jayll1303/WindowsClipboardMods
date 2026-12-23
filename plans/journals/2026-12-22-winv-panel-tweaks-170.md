@@ -64,7 +64,6 @@ still shows the row on Emoji.
 * New "Clipboard theme" setting with a Command theme: a search bar with a "..." menu, All and Pinned tabs, one line per clip with a type icon or color swatch, outlined Alt 1-9 chips and key hints. Windows default keeps the native panel.
 * New Terminal theme: green on black in a monospace font, one double frame around the whole panel, a prompt in the title row, three-letter type codes and an inverted selected row.
 * On a narrow panel or at a large clip size, theme rows keep room for the text: the Alt labels are hidden first (Alt+1-9 still paste), then the padding, type icons and thumbnails shrink, then the icons and thumbnails are hidden.
-* Theme settings in the "..." menu change the appearance, material, accent, density, corners and animation, saved per Windows account. Layout lists List for now.
 * With a theme, a clip's "..." or a right-click opens its menu as a popup without moving the clips; popups stay inside the panel at any width and clip size. Clear all moves into the header menu.
 * Panel width and position, item fitting, clip size, hidden tabs and the hidden tab row, pinned labels, search and quick-paste work with the themes. Theme rows always show one line, so the text line limits apply only to Windows' cards.
 
@@ -313,3 +312,14 @@ The first build was checked with the quick tests only. The long matrix (every
 popup, width, clip size and failure case that Command goes through) waits for
 the owner's opinion of the look. The live panel has not been seen with
 Terminal.
+
+## Theme settings removed (2026-12-23)
+
+After seeing Terminal the owner removed the in-panel Theme settings: each theme
+now has one fixed look. The page of controls, its storage message and the
+options it saved are gone, with the layout choice, the OLED and translucent
+surfaces and the custom accent. Command used to stay dark by default; it now
+follows Windows' mode. The panel's script runs once per page load, so the
+open script passes Windows' current mode and a change shows at the next open.
+Options an earlier build stored stay in Windhawk's storage, unread. The header
+menu holds only Clear all, so it is not shown in the Pinned view.

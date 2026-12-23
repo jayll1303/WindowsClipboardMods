@@ -3,7 +3,7 @@ param(
     [string]$Package = "$env:WINDIR\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\WindowsInternal.ComposableShell.Experiences.SuggestionUIUndocked\app.appx",
     [string]$Source = (Join-Path $PSScriptRoot '..\mods\winv-panel-tweaks.wh.cpp'),
     # Render themes instead of testing, e.g. -Gallery command,command@150,command@50*200,command:light
-    # :light or :dark picks Windows' mode, =light or =dark the theme's Appearance.
+    # :light or :dark picks Windows' mode.
     # Add +menu to show the labeled clip's menu, or +edit for its label editor.
     [string[]]$Gallery,
     [string]$GalleryOut,
@@ -341,13 +341,13 @@ if ($Gallery) {
     $null = New-Item -ItemType Directory -Path $GalleryOut -Force
     Add-Type -AssemblyName System.Drawing
     foreach ($entry in ($Gallery -split ',' | Where-Object { $_ })) {
-        $match = [regex]::Match($entry, '^(\w+)(?:@(\d+))?(?:\*(\d+))?(?::(light|dark))?(?:=(light|dark))?(?:\+(menu|edit))?$')
+        $match = [regex]::Match($entry, '^(\w+)(?:@(\d+))?(?:\*(\d+))?(?::(light|dark))?(?:\+(menu|edit))?$')
         if (-not $match.Success) { throw "Unknown gallery entry: $entry" }
         $theme = $match.Groups[1].Value
         $width = if ($match.Groups[2].Success) { [int]$match.Groups[2].Value } else { 100 }
         $itemScale = if ($match.Groups[3].Success) { [int]$match.Groups[3].Value } else { 100 }
         $light = $match.Groups[4].Value -eq 'light'
-        $settings = @{ theme = $theme; width = 100; itemScale = $itemScale; light = $light; mode = $match.Groups[5].Value; open = $match.Groups[6].Value } | ConvertTo-Json -Compress
+        $settings = @{ theme = $theme; width = 100; itemScale = $itemScale; light = $light; open = $match.Groups[5].Value } | ConvertTo-Json -Compress
         $panelWidth = [int](360 * $width / 100)
         $body = if ($light) { '#f3f3f3' } else { '#202020' }
         $tokens = if ($light) {
@@ -397,7 +397,7 @@ if ($Gallery) {
             $graphics = [Drawing.Graphics]::FromImage($target)
             $graphics.DrawImage($image, (New-Object Drawing.Rectangle 0, 0, $crop.Width, $crop.Height), $crop, [Drawing.GraphicsUnit]::Pixel)
             $graphics.Dispose()
-            $name = $entry -replace '[@*:+=]', '-'
+            $name = $entry -replace '[@*:+]', '-'
             $target.Save((Join-Path $GalleryOut "winv-theme-$name.png"), [Drawing.Imaging.ImageFormat]::Png)
             $target.Dispose()
         } finally { $image.Dispose() }

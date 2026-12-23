@@ -143,13 +143,13 @@
         return later({ size: 1, 0: { name: 'Project notes.docx' } }); } } }
     ]); } };
     var settings = gallery.owner ? Object.assign({}, gallery.config, {
-      themeOptions: gallery.options || '', effects: false, animations: false, lightTheme: !!gallery.light,
+      animations: false, lightTheme: !!gallery.light,
       labels: {}, labelToken: 'gallery-token'
     }) : Object.assign({}, scalingAssets.configs.filter(function (entry) {
       return entry.width === gallery.width && entry.height === 100 && !entry.scaleContent && entry.itemScale === 100;
     })[0].config, {
-      itemScale: gallery.itemScale || 100, theme: gallery.theme, themeOptions: gallery.options || (gallery.mode ? '0.' + (gallery.mode === 'light' ? 2 : 3) : ''), clipboardSearch: true, quickPaste: true,
-      pinnedView: true, pinnedButton: true, effects: true, animations: false, lightTheme: !!gallery.light,
+      itemScale: gallery.itemScale || 100, theme: gallery.theme, clipboardSearch: true, quickPaste: true,
+      pinnedView: true, pinnedButton: true, animations: false, lightTheme: !!gallery.light,
       labels: galleryLabels, labelToken: 'gallery-token'
     });
     window.eval(scalingAssets.script.replace('%CONFIG%', JSON.stringify(settings)));

@@ -514,7 +514,7 @@ function createMockEnv(itemsSpec) {
   }
 
   function runPanelOpen(pinnedOnly) {
-    const code = `${panelOpenPrefix}${pinnedOnly ? 'true' : 'false'})`;
+    const code = `${panelOpenPrefix}${pinnedOnly ? 'true' : 'false'},false)`;
     return vm.runInContext(code, context);
   }
 

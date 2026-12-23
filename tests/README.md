@@ -317,7 +317,7 @@ history. Those behaviors still require live Windhawk testing.
 
 ## Clipboard themes
 
-1.7.0 ships the theme engine with two themes, Command and Terminal, and one layout, List.
+1.7.0 ships the theme engine with two themes, Command and Terminal.
 The thirty-three EdgeHTML theme cases use synthetic items and Windows' installed CSS:
 
 - Command draws one-line rows of the same height under the search bar and
@@ -328,8 +328,6 @@ The thirty-three EdgeHTML theme cases use synthetic items and Windows' installed
 - Windows default and unknown theme names (left-out presets, wrong case,
   empty, markup) leave the native panel's geometry and colors unchanged, also
   after switching from Command back to Windows default.
-- Saved layouts this release lacks (Grid, Shelf, Split, invalid strings) fall
-  back to List, and the Layout control lists only List.
 - With search off the tabs and menu share one row and Alt+2 pastes the second
   row; with search on, typing filters, the chips renumber, Alt+1 pastes the
   first filtered row, and the first Escape clears the filter without closing.
@@ -384,15 +382,16 @@ The thirty-three EdgeHTML theme cases use synthetic items and Windows' installed
 - The clip menu's Pin and Unpin use Windows' own action, and Delete reaches
   Windows' action, without pasting.
 - Opening the panel (the production open script) clears the search, closes
-  Theme settings, opens Pinned for the pinned shortcut and All for Win+V, and
+  the header menu, opens Pinned for the pinned shortcut and All for Win+V, and
   focuses search.
-- The System appearance follows Windows light and dark mode; high contrast
-  colors are present.
+- Command follows Windows' light and dark mode, also when it changes between
+  two opens, fades in only while Windows' animations are on, has high contrast
+  colors, and ignores options an earlier build saved.
 - In a panel fitted to one labeled clip (150 px of list), the clip menu, the
-  header menu, Theme settings and the label editor stay inside the panel on
-  both axes and scroll; arrow keys reach Delete and Apply and keep them in
+  header menu and the label editor stay inside the panel on
+  both axes and scroll; arrow keys reach Delete and keep it in
   view, and every action is on top at its center.
-- The same four popups keep every control inside the panel and on top at its
+- The same three popups keep every control inside the panel and on top at its
   center over 64 combinations: panel width 50% and 100%, clip size 50%, 100%,
   150% and 200%, a panel fitted to one clip and the default height, search on
   and off, and the first and last clip of a scrolled list. The run also notes
@@ -430,10 +429,8 @@ The thirty-three EdgeHTML theme cases use synthetic items and Windows' installed
   result arrives after the filter hid it, and it is read once search clears.
 - Windows' tabs stay in the theme's colors, hidden tabs stay hidden, and the
   hidden tab row stays hidden under the theme.
-- The header "..." menu forwards Clear all and opens Theme settings; Escape
-  closes it without closing the panel. Theme settings keyboard handling,
-  Cancel, a failed save, Retry and Apply are checked with the Appearance
-  control.
+- The header "..." menu forwards Clear all, by mouse and by Enter, and Escape
+  closes it without closing the panel. It is not there in the Pinned view.
 
 `title-row.test.cpp` builds the panel's title row from real XAML elements in a
 hidden window and runs the production title code on them: the frame, texts and
@@ -442,9 +439,8 @@ created again, and an exact restore on a theme change, Windows default and
 unload. It never shows a window or takes focus. With a file name as its first
 argument it draws the row into that file instead.
 
-The native storage suite checks that each theme's options are stored per Windows
-account, survive clearing labels, and that other preset names and unsafe
-option strings are rejected.
+The native storage suite checks that theme options an earlier build saved are
+neither passed to the page nor changed.
 
 To compare Command with its concept image, render it at the panel's default
 size:
@@ -455,8 +451,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-scaling-tests.ps1 
 
 `theme-gallery.js` uses Windows' installed CSS, the production script and
 synthetic clips, so its pictures are test renders, not screenshots of the live
-panel. Add `:light` for light Windows tokens, `=light` or `=dark` for the
-theme's Appearance, `+menu` to open the labeled clip's menu or `+edit` for its
+panel. Add `:light` for light Windows tokens, `+menu` to open the labeled clip's menu or `+edit` for its
 label editor. `@50` sets Panel width in percent and `*200` Clipboard item size,
 in that order, e.g. `command@50*200`. `-GalleryOut` chooses the output folder. Low-contrast text is
 printed as `LOW CONTRAST`.
@@ -479,7 +474,7 @@ frame is a model of Windows' XAML, built from the owner's measurements;
 Windows' own XAML does not run here.
 
 These tests do not run in the live panel: the title row's paint, the XAML
-sizes the layout log reports, the theme's colors over the real host and
-Translucent need a live check. The owner checked the 1.7.0 build in the live
+sizes the layout log reports, the theme's colors over the real host
+need a live check. The owner checked the 1.7.0 build in the live
 panel with their own setup (about 1.25 display scale, search off, hidden tabs,
 five items) and found it good; other setups are covered by these tests only.

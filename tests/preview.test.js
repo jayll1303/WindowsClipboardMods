@@ -1701,13 +1701,21 @@ window.runPreviewTests = function () {
 
   function each(nodes, callback) { Array.prototype.forEach.call(nodes, callback); }
   function themeArtifacts() {
-    return document.querySelectorAll('.winv-theme-more,.winv-theme-all,.winv-theme-footer,.winv-theme-menu,.winv-theme-dialog,#winv-theme-style,' +
-      '.winv-theme-list,.winv-theme-header,.winv-theme-header-host,.winv-theme-header-plain,.winv-theme-acting,.winv-theme-pin-cell,[data-layout],[data-winv-row],[data-winv-glyph],[data-winv-caption],[data-winv-place]').length +
+    return document.querySelectorAll('.winv-theme-more,.winv-theme-all,.winv-theme-footer,.winv-theme-menu,#winv-theme-style,' +
+      '.winv-theme-list,.winv-theme-header,.winv-theme-header-host,.winv-theme-header-plain,.winv-theme-acting,.winv-theme-pin-cell,[data-winv-row],[data-winv-glyph],[data-winv-caption],[data-winv-place]').length +
       (document.body.classList.contains('winv-theme') || document.body.classList.contains('winv-theme-on') ? 1 : 0) +
       (document.body.style.getPropertyValue('--winv-theme-top') || document.body.style.getPropertyValue('--winv-theme-bottom') ? 1 : 0);
   }
   function command(settings) {
     return Object.assign({}, config, {theme:'command', quickPaste:true, clipboardSearch:true, pinnedView:true, pinnedButton:true}, settings || {});
+  }
+  // Windows' Clear all, which the theme's header menu holds.
+  function clearAll(f, action) {
+    var node = f.host.querySelector('.category-header-container').appendChild(document.createElement('div'));
+    node.className = 'category-header-action';
+    node.innerHTML = '<button class="category-header-action-content">Clear all</button>';
+    if (action) node.firstChild.addEventListener('click', action);
+    return node;
   }
   function rowBox(entry) { var r = entry.row.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(); }
 
@@ -1719,10 +1727,13 @@ window.runPreviewTests = function () {
     var long = f.add('theme-long','// ==WindhawkMod==\n// @id              winv-panel-tweaks\n// @name Win+V Panel Tweaks',false);
     f.storage.setItem(storageKey(a.item.id), 'Work email');
     var list = a.row.parentNode, header = f.host.querySelector('.category-header-container');
+    // Not at the clip size an earlier case left.
+    script(scalingAssets.restore);
+    clearAll(f);
     var nativeBox = rowBox(long);
-    script(command({lightTheme:true, effects:true, animations:true}));
+    script(command({lightTheme:true, animations:true}));
     return settle().then(function () {
-      assert(list.getAttribute('data-layout') === '1' && list.classList.contains('winv-theme-list'),'Command is not a list');
+      assert(list.classList.contains('winv-theme-list'),'Command is not a list');
       assert(a.row.getAttribute('data-winv-index') === '1' && !nativeTextShown(a),'mask or shortcut missing');
       assert(a.row.querySelector('.winv-preview-label').textContent.indexOf('Work email') >= 0,'label not shown');
       var kinds = [[a,'pin'],[b,'txt'],[hex,'hex'],[url,'url'],[cmd,'cmd'],[mail,'mail'],[long,'txt']];
@@ -1751,7 +1762,7 @@ window.runPreviewTests = function () {
       script(scalingAssets.restore);
       assert(!themeArtifacts(),'theme survived disable');
       assert(!hex.row.style.getPropertyValue('--winv-swatch'),'swatch survived disable');
-      assert(rowBox(long) === nativeBox,'native row did not come back');
+      assert(rowBox(long) === nativeBox,'native row did not come back: ' + rowBox(long) + ' instead of ' + nativeBox);
     });
   });
 
@@ -1785,33 +1796,10 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command offers only the List layout and falls back from saved layouts it lacks', function (f) {
-    var entry = f.add('layout','Text');
-    var values = ['4.2.0.0.0.0.0', '2', '3.9.9.9.9.9.9', 'x.y', '1.0.0.0.0.0.0.zzzzzz', ''];
-    var chain = settle();
-    values.forEach(function (options) {
-      chain = chain.then(function () {
-        script(command({themeOptions:options}));
-        return settle();
-      }).then(function () {
-        assert(entry.row.parentNode.getAttribute('data-layout') === '1','saved layout ' + options + ' did not fall back to List');
-        assert(document.getElementById('winv-theme-style').textContent.indexOf('data-layout="1"') >= 0,'List styles missing for ' + options);
-      });
-    });
-    return chain.then(function () {
-      var more = f.host.querySelector('.winv-theme-more');
-      more.click(); var items = document.querySelectorAll('.winv-theme-menu button'); items[items.length - 1].click();
-      var layout = document.querySelector('.winv-theme-dialog button');
-      assert(layout.textContent === 'Layout: List','Layout control missing');
-      layout.click();
-      assert(layout.textContent === 'Layout: List','Layout cycled to a layout that does not exist');
-      f.native.press('Escape');
-    });
-  });
-
   test('Command search on and off keeps the header usable and badges in filtered order', function (f) {
     var first = f.add('first', 'Apple', false), second = f.add('second', 'Banana', false), third = f.add('third', 'Cherry', false);
     var header = f.host.querySelector('.category-header-container');
+    clearAll(f);
     script(command({clipboardSearch:false}));
     return settle().then(function () {
       assert(!header.querySelector('.winv-search-wrap') && !header.classList.contains('winv-theme-search'),'search box without search');
@@ -1867,7 +1855,6 @@ window.runPreviewTests = function () {
       return openEditor(pinned);
     }).then(function (input) {
       assert(input && input.value === 'Saved label', 'label editor did not open under the theme');
-      assert(list.getAttribute('data-layout') === '1', 'editing changed the layout');
       assert(!nativeTextShown(pinned), 'editing showed the masked original');
       f.native.press('Escape'); return settle();
     }).then(function () {
@@ -1892,7 +1879,6 @@ window.runPreviewTests = function () {
       return openMenu(b);
     }).then(function () {
       var menu = menuOf(b), box = menu.getBoundingClientRect();
-      assert(list.getAttribute('data-layout') === '1', 'menu changed the layout');
       assert(boxes() === before, 'clips moved when the menu opened');
       assert(b.row.getAttribute('data-winv-index') === '2', 'shortcut number changed');
       assert(getComputedStyle(menu).position === 'fixed' && getComputedStyle(menu).visibility !== 'hidden', 'menu is not floating');
@@ -1993,6 +1979,7 @@ window.runPreviewTests = function () {
     var pinnedText = f.add('mark-pinned','Pinned plain text', true);
     f.storage.setItem(storageKey(label.item.id), 'Work email');
     windowsWrappers(f);
+    clearAll(f);
     script(command());
     return settle().then(function () {
       var header = f.host.querySelector('.category-header-container');
@@ -2246,7 +2233,7 @@ window.runPreviewTests = function () {
       return settle();
     }).then(function () {
       viewKept('Command');
-      assert(document.body.classList.contains('winv-theme-on') && pinned.row.parentNode.getAttribute('data-layout') === '1', 'Command did not take over');
+      assert(document.body.classList.contains('winv-theme-on'), 'Command did not take over');
       assert(f.host.querySelector('.winv-pinned-on') && !f.host.querySelector('.winv-theme-all.winv-tab-on'), 'Command did not show the Pinned tab as active');
       var row = pinned.row.getBoundingClientRect(), footer = document.querySelector('.winv-theme-footer');
       var expected = Math.ceil(32 + row.bottom + 4 * row.height + footer.offsetHeight + 4);
@@ -2265,7 +2252,7 @@ window.runPreviewTests = function () {
       return settle();
     }).then(function () {
       viewKept('Command again');
-      ['.winv-theme-more', '.winv-theme-all', '.winv-theme-footer', '#winv-theme-style'].forEach(function (sel) {
+      ['.winv-theme-all', '.winv-theme-footer', '#winv-theme-style'].forEach(function (sel) {
         assert(document.querySelectorAll(sel).length === 1, 'switching twice duplicated ' + sel);
       });
       script(scalingAssets.restore);
@@ -2325,20 +2312,21 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('opening the panel under Command resets the search, closes theme settings and honors the pinned shortcut', function (f) {
+  test('opening the panel under Command resets the search, closes the header menu and honors the pinned shortcut', function (f) {
     var loose = f.add('po-loose', 'Loose clip', false), pinned = f.add('po-pin', 'Pinned clip');
-    function open(pinnedOnly) { window.eval(scalingAssets.panelOpen + pinnedOnly + ')'); return settle(); }
+    function open(pinnedOnly) { window.eval(scalingAssets.panelOpen + pinnedOnly + ',false)'); return settle(); }
+    clearAll(f);
     script(command());
     return settle().then(function () {
       return typeSearch(f, 'loose');
     }).then(function () {
       assert(getComputedStyle(pinned.row).display === 'none', 'search did not filter');
       var more = f.host.querySelector('.winv-theme-more');
-      more.click(); var items = document.querySelectorAll('.winv-theme-menu button'); items[items.length - 1].click();
-      assert(document.querySelector('.winv-theme-dialog'), 'theme settings did not open');
+      more.click();
+      assert(document.querySelector('.winv-theme-menu'), 'the header menu did not open');
       return open(true);
     }).then(function () {
-      assert(!document.querySelector('.winv-theme-dialog'), 'opening the panel left theme settings open');
+      assert(!document.querySelector('.winv-theme-menu') && !f.host.querySelector('.winv-theme-more'), 'opening Pinned left a menu for Clear all');
       assert(searchInput(f).value === '' && getComputedStyle(pinned.row).display !== 'none', 'opening the panel kept the old search');
       assert(f.host.querySelector('.winv-pinned-on') && getComputedStyle(loose.row).display === 'none', 'the pinned shortcut did not open Pinned');
       assert(pinned.row.getAttribute('data-winv-index') === '1', 'Pinned numbering is wrong after opening');
@@ -2382,17 +2370,29 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command with the System appearance follows Windows light and dark mode', function (f) {
+  test('Command follows Windows light and dark mode, also when it changes between opens, and ignores saved theme options', function (f) {
     f.add('appearance', 'Text', false);
-    script(command({themeOptions:'0.1', lightTheme:true}));
+    function back() { return getComputedStyle(document.body).backgroundColor; }
+    function open(light) { window.eval(scalingAssets.panelOpen + 'false,' + light + ')'); return settle(); }
+    // An earlier build's saved choices: OLED, translucent, custom accent.
+    script(command({themeOptions:'2.4.2.3.3.3.4.ff0000', lightTheme:true}));
     return settle().then(function () {
-      assert(getComputedStyle(document.body).backgroundColor === 'rgb(244, 245, 251)', 'System did not use the light palette: ' + getComputedStyle(document.body).backgroundColor);
-      script(command({themeOptions:'0.1', lightTheme:false}));
+      assert(back() === 'rgb(244, 245, 251)', 'light mode did not use the light colors: ' + back());
+      return open(false);
+    }).then(function () {
+      assert(back() === 'rgb(21, 25, 38)', 'the next open kept the light colors: ' + back());
+      return open(true);
+    }).then(function () {
+      assert(back() === 'rgb(244, 245, 251)', 'the next open kept the dark colors: ' + back());
+      script(command({lightTheme:false}));
       return settle();
     }).then(function () {
-      assert(getComputedStyle(document.body).backgroundColor === 'rgb(21, 25, 38)', 'System did not use the dark palette: ' + getComputedStyle(document.body).backgroundColor);
+      assert(back() === 'rgb(21, 25, 38)', 'dark mode did not use the dark colors: ' + back());
       var css = document.getElementById('winv-theme-style').textContent;
       assert(css.indexOf('@media (-ms-high-contrast:active)') >= 0, 'high contrast colors are missing');
+      assert(css.indexOf('winv-enter') < 0 && css.indexOf('winv-pop 140ms') < 0, 'the theme fades with animations turned off');
+      script(command({animations:true}));
+      assert(document.getElementById('winv-theme-style').textContent.indexOf('winv-enter') >= 0, 'the theme does not fade in');
     });
   });
 
@@ -2480,6 +2480,7 @@ window.runPreviewTests = function () {
     addPinAction(entry);
     // The panel fitted to one labeled clip: 150 px of list under the tabs.
     var scroller = panelScroller(f, 360, 150);
+    clearAll(f);
     script(command({clipboardSearch:false, minItems:1, maxItems:1}));
     function menuOf() { return entry.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view'); }
     return settle().then(function () { return openMenu(entry); }).then(function () {
@@ -2505,17 +2506,6 @@ window.runPreviewTests = function () {
       f.native.press('ArrowUp');
       inside(document.activeElement, menu, 'the last header menu item is not in view');
       visibleButtons(menu).forEach(function (b) { reachable(b, scroller, 'header menu item ' + b.textContent); });
-      visibleButtons(menu).pop().click();
-      var dialog = document.querySelector('.winv-theme-dialog');
-      assert(dialog, 'theme settings did not open');
-      var view = { left: scroller.getBoundingClientRect().left, right: scroller.getBoundingClientRect().right, top: 0, bottom: scroller.getBoundingClientRect().bottom };
-      inside(dialog, view, 'theme settings leave the panel');
-      assert(dialog.scrollHeight > dialog.clientHeight + 1, 'theme settings fit, so the small panel was not reproduced');
-      visibleButtons(dialog)[0].focus();
-      f.native.press('ArrowUp');
-      assert(document.activeElement.textContent === 'Apply', 'ArrowUp from the first setting did not reach Apply');
-      inside(document.activeElement, dialog, 'Apply is not scrolled into view');
-      visibleButtons(dialog).forEach(function (b) { reachable(b, view, 'setting ' + b.textContent); });
       f.native.press('Escape');
       return settle();
     }).then(function () {
@@ -2540,6 +2530,7 @@ window.runPreviewTests = function () {
     f.storage.setItem(storageKey('sweep-0'), 'First label');
     f.storage.setItem(storageKey('sweep-7'), 'Last label');
     addPinAction(entries[0]); addPinAction(entries[7]);
+    clearAll(f);
     var scroller = panelScroller(f, 360, 332), failures = [], notes = [], combos = [];
     [180, 360].forEach(function (width) {
       [50, 100, 150, 200].forEach(function (size) {
@@ -2555,14 +2546,14 @@ window.runPreviewTests = function () {
     function attempt(name, check) { try { check(); } catch (error) { failures.push(name + ': ' + error.message); } }
     function run(c) {
       var name = c.width + 'px ' + c.size + '% ' + c.height + (c.search ? ' search' : ' no-search') + ' ' + c.end;
-      var entry = c.end === 'first' ? entries[0] : entries[7], view, panel;
+      var entry = c.end === 'first' ? entries[0] : entries[7], view;
       function stage(label, next) {
         return function (value) {
           try { return Promise.resolve(next(value)).then(null, function (error) { failures.push(name + ' ' + label + ': ' + error.message); }); }
           catch (error) { failures.push(name + ' ' + label + ': ' + error.message); }
         };
       }
-      if (S().themeDialog) S().themeDialog();
+      if (S().themeMenu) S().themeMenu();
       scroller.style.height = '332px'; scroller.scrollTop = 0;
       f.host.style.width = c.width + 'px'; scroller.style.width = c.width + 'px';
       script(command({clipboardSearch:c.search, itemScale:c.size}));
@@ -2574,7 +2565,6 @@ window.runPreviewTests = function () {
         window.__winvPanelTweaks.runPassSync();
         var s = scroller.getBoundingClientRect(), footer = document.querySelector('.winv-theme-footer');
         view = { left: s.left, right: s.right, top: s.top, bottom: Math.min(s.bottom, window.innerHeight - footer.offsetHeight) };
-        panel = { left: s.left, right: s.right, top: 0, bottom: s.bottom };
         // Rows, chips and the search field.
         var row = entry.row.getBoundingClientRect(), text = entry.row.querySelector('.winv-preview-label') || entry.row.querySelector('.clipboard-history-items-list-item-text');
         attempt(name + ' row', function () { inside(entry.row, { left: s.left, right: s.right, top: -1e6, bottom: 1e6 }, 'row is wider than the panel'); });
@@ -2612,14 +2602,6 @@ window.runPreviewTests = function () {
           assert(menu, 'header menu did not open');
           inside(menu, view, 'header menu leaves the panel');
           visibleButtons(menu).forEach(function (b) { reachable(b, view, 'header menu item ' + b.textContent); });
-        });
-        if (!menu) return settle();
-        visibleButtons(menu).pop().click();
-        var dialog = document.querySelector('.winv-theme-dialog');
-        attempt(name + ' theme settings', function () {
-          assert(dialog, 'theme settings did not open');
-          inside(dialog, panel, 'theme settings leave the panel');
-          visibleButtons(dialog).forEach(function (b) { reachable(b, panel, 'setting ' + b.textContent); });
         });
         f.native.press('Escape');
         return settle();
@@ -3186,13 +3168,10 @@ window.runPreviewTests = function () {
     }, function (error) { nav.parentNode.removeChild(nav); throw error; });
   });
 
-  test('theme menu clears history and opens settings', function (f) {
+  test('theme menu holds Clear all outside the Pinned view, by mouse and keyboard', function (f) {
     f.add('menu','Original');
     var header = f.host.querySelector('.category-header-container'), cleared = 0;
-    var action = header.appendChild(document.createElement('div'));
-    action.className = 'category-header-action';
-    action.innerHTML = '<button class="category-header-action-content">Clear all</button>';
-    action.firstChild.addEventListener('click', function () { cleared++; });
+    var action = clearAll(f, function () { cleared++; });
     script(command());
     return settle().then(function () {
       var more = header.querySelector('.winv-theme-more');
@@ -3200,50 +3179,26 @@ window.runPreviewTests = function () {
       assert(nativeAcceptsFocus(more),'menu button is not clickable');
       more.click();
       var items = document.querySelectorAll('.winv-theme-menu button');
-      assert(items.length === 2 && items[0].textContent === 'Clear all' && document.activeElement === items[0],'wrong menu');
+      assert(items.length === 1 && items[0].textContent === 'Clear all' && document.activeElement === items[0],'wrong menu');
       f.native.press('Escape');
       assert(!document.querySelector('.winv-theme-menu') && document.activeElement === more,'escape failed');
       assert(f.native.stats.collapses === 0,'Escape in the header menu closed the panel');
       more.click(); document.querySelector('.winv-theme-menu button').click();
       assert(cleared === 1 && !document.querySelector('.winv-theme-menu'),'Clear all not forwarded');
-      more.click(); document.querySelectorAll('.winv-theme-menu button')[1].click();
-      assert(document.querySelector('.winv-theme-dialog'),'settings did not open');
-      script(scalingAssets.restore);
-      assert(!themeArtifacts(),'settings view survived disable');
-    });
-  });
-
-  test('theme draft cancels, retries and applies an appearance', function (f) {
-    var entry = f.add('draft','Original');
-    script(command({clipboardSearch:false}));
-    function click(label) {
-      var b = Array.prototype.filter.call(document.querySelectorAll('.winv-theme-dialog button'),function (el) { return el.textContent === label; })[0];
-      assert(b,'missing ' + label); b.click();
-    }
-    var more, dark;
-    return settle().then(function () {
-      more = f.host.querySelector('.winv-theme-more');
-      dark = getComputedStyle(document.body).backgroundColor;
-      var gear = { click: function () {
-        more.click(); var items = document.querySelectorAll('.winv-theme-menu button'); items[items.length - 1].click();
-      } };
-      assert(nativeAcceptsFocus(more),'menu button is not clickable');
       more.focus(); f.native.press('Enter'); f.native.press('Enter');
-      var first = document.activeElement;
-      f.native.press('Tab');
-      assert(first !== document.activeElement && document.activeElement.textContent.indexOf('Appearance') === 0,'theme tab failed');
-      f.native.press('Enter'); f.native.press('Escape');
-      assert(document.activeElement === more && !document.querySelector('.winv-theme-dialog'),'escape failed');
-      gear.click(); click('Appearance: Dark'); click('Cancel');
-      assert(getComputedStyle(document.body).backgroundColor === dark,'cancel changed the appearance');
-      gear.click(); click('Appearance: Dark'); f.failStore = true; click('Apply'); return settle();
+      assert(cleared === 2 && !document.querySelector('.winv-theme-menu'),'Enter does not reach Clear all');
+      header.querySelector('.winv-pinned-action .category-header-action-content').click();
+      return settle();
     }).then(function () {
-      f.failStore = false; click('Retry save'); return settle();
+      assert(!header.querySelector('.winv-theme-more'),'an empty menu shows in the Pinned view');
+      header.querySelector('.winv-theme-all').click();
+      return settle();
     }).then(function () {
-      assert(!document.querySelector('.winv-theme-dialog'),'dialog still open');
-      assert(getComputedStyle(document.body).backgroundColor === 'rgb(0, 0, 0)','draft lost');
-      assert(entry.row.parentNode.getAttribute('data-layout') === '1','appearance changed the layout');
-      assert(f.storeMessages.some(function (m) { return m.op === 'theme' && m.id === 'command' && m.label === '0.4.0.0.0.0.0'; }),'wrong saved options');
+      var more = header.querySelector('.winv-theme-more');
+      assert(more,'the menu did not come back with All');
+      more.click();
+      script(scalingAssets.restore);
+      assert(!themeArtifacts(),'the open menu survived disable');
     });
   });
 
