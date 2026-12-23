@@ -2193,14 +2193,18 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       var name = config.theme;
       // Each theme's look. defaults lists its choice for each control below
       // (1 is the first choice). palettes holds its light and dark colors; sel
-      // is the selected row. A theme that is not listed keeps the native panel.
+      // is the selected row. rows holds the row height of each density; mark,
+      // gap and margin the width of the type mark, the space after it and the
+      // list's side margin; hints the key hints under the list. A theme that is
+      // not listed keeps the native panel.
       var presets = {
         command: {
           defaults: [1,3,1,1,2,2,2],
           accents: ['#4f5bd5','#a5b4fc'],
           palettes: [{bg:'#f4f5fb',card:'#ffffff',ink:'#1b1e2b',muted:'#5d6380',line:'#dfe2ee',sel:'#e5e8f8'},
                      {bg:'#151926',card:'#1d2233',ink:'#eceef8',muted:'#9aa1bd',line:'#262b3b',sel:'#2a3047'}],
-          footer: true
+          rows: [0,36,48,60], mark: 24, gap: 10, margin: 16,
+          hints: '<span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span><span><kbd>Enter</kbd> Paste</span><span><kbd>Esc</kbd> Close</span>'
         }
       };
       var preset = presets[name];
@@ -2250,7 +2254,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       };
       footer.className = 'winv-theme-footer';
       footer.setAttribute('aria-hidden', 'true');
-      footer.innerHTML = '<span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span><span><kbd>Enter</kbd> Paste</span><span><kbd>Esc</kbd> Close</span>';
+      footer.innerHTML = preset.hints;
 
       function activate(e) {
         if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
@@ -2672,7 +2676,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       // those paint draws, in units of the clip's own scale. Returns undefined
       // while no row is shown, so a filtered list keeps its step.
       function fitLevel() {
-        var rh = [0,36,48,60][effective(options(saved),4)], shown = null;
+        var rh = preset.rows[effective(options(saved),4)], shown = null;
         for (var i = 0; i < rows.length && !shown; i++) if (rows[i].offsetHeight) shown = rows[i];
         if (!shown) return undefined;
         var box = shown.getBoundingClientRect(), k = box.height / rh, w = box.width / k;
@@ -2686,7 +2690,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           rows.forEach(function (row) {
             var img = !!row.querySelector('.clipboard-history-items-list-item-imageframe');
             var index = level === 0 && row.hasAttribute('data-winv-index');
-            var lead = (level >= 2 ? 4 : 10) + (img ? (level >= 2 ? rh - 4 : rh * 1.25 + 10) : (level >= 2 ? 20 : 34));
+            var lead = (level >= 2 ? 4 : 10) + (img ? (level >= 2 ? rh - 4 : rh * 1.25 + 10) : (level >= 2 ? 20 : preset.mark + preset.gap));
             if (level >= 3) lead = 4;
             // Image and file rows show their caption where the pin mark goes.
             var caption = img || row.getAttribute('data-winv-row') === 'file';
@@ -2734,7 +2738,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         var scale = ' * var(--expanded-view-scale-ratio,1) * var(--debug-text-scale-factor,1))';
         var u = function (n) { return 'calc(' + n + 'px' + scale; };
         var r = u(c.radius);
-        var rowHeight = [0,36,48,60][density];
+        var rowHeight = preset.rows[density];
         var pop = on + ' ' + list + ' .clipboard-history-items-list-item ' + kMenu;
         var popBg = c.solid, popInk = c.ink, popMuted = c.muted, popLine = c.line;
         var popHover = c.accent.charAt(0) === '#' ? translucent(c.accent, c.light ? .18 : .28) : c.sel;
@@ -2806,12 +2810,12 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           // edges line up with the search field at any width and scale.
           on + ' .expanded-view-content-lists-item,' + on + ' .expanded-view-content-lists-item-font-size-container{justify-content:flex-start!important}',
           on + ' .expanded-view-content-lists-item-font-size-container{flex:1 1 auto!important;min-width:0}',
-          list + '{flex:1 1 auto!important;box-sizing:border-box;padding:' + u(4) + ' 0!important;margin:0 ' + u(16) + '!important;width:auto!important;min-width:0;max-width:none!important;background:transparent}',
+          list + '{flex:1 1 auto!important;box-sizing:border-box;padding:' + u(4) + ' 0!important;margin:0 ' + u(preset.margin) + '!important;width:auto!important;min-width:0;max-width:none!important;background:transparent}',
           normal + '{box-sizing:border-box;position:relative;background:transparent!important;color:' + c.ink + '!important;border-radius:' + r +
             '!important;margin:0!important;height:' + u(rowHeight) + '!important;min-height:0!important;width:auto!important;min-width:0;box-shadow:none!important;overflow:hidden;outline:none}',
           normal + ':before{display:none!important}',
           content + '{display:flex!important;flex-direction:row;align-items:center;min-width:0;box-sizing:border-box;height:100%;background:transparent!important;border:0!important;box-shadow:none!important;border-radius:inherit!important;padding:0 ' + u(10) + '!important;color:inherit}',
-          content + ':before{content:attr(data-winv-glyph);flex:0 0 auto;width:' + u(24) + ';margin-right:' + u(10) + ';text-align:center;font:' + u(16) + '/1 ' + iconFont + ';color:' + c.muted + '}',
+          content + ':before{content:attr(data-winv-glyph);flex:0 0 auto;width:' + u(preset.mark) + ';margin-right:' + u(preset.gap) + ';text-align:center;font:' + u(16) + '/1 ' + iconFont + ';color:' + c.muted + '}',
           normal + '[data-winv-row="hex"] .clipboard-history-items-list-item-content:before{content:"";height:' + u(20) + ';width:' + u(20) + ';margin-left:' + u(2) + ';margin-right:' + u(12) + ';border-radius:' + u(5) + ';background:var(--winv-swatch)}',
           normal + '[data-winv-row="img"] .clipboard-history-items-list-item-content:before{display:none}',
           text + '{display:block!important;flex:0 1 auto;order:1;min-width:0;height:auto!important;min-height:0!important;max-height:none!important;margin:0!important;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;word-break:normal!important;color:inherit!important;' +
@@ -3147,7 +3151,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           flag(all, 'winv-tab-on', !S.pinnedOnly);
           attr(all, 'aria-pressed', String(!S.pinnedOnly));
         }
-        var footed = active && !!preset.footer;
+        var footed = active;
         if (footed && !footer.parentNode) document.body.appendChild(footer);
         else if (!footed) remove(footer);
         rows = h ? items.filter(function (row) { return row.classList.contains('clipboard-history-items-list-item'); }) : [];
