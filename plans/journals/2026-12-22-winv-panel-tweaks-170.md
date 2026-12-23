@@ -62,7 +62,7 @@ still shows the row on Emoji.
 <!-- changelog:start -->
 
 * New "Clipboard theme" setting with a Command theme: a search bar with a "..." menu, All and Pinned tabs, one line per clip with a type icon or color swatch, outlined Alt 1-9 chips and key hints. Windows default keeps the native panel.
-* New Compact theme: one-line rows about half as high as Command's, with small colored type icons and Alt 1-9 labels. Command and Compact follow Windows' light or dark mode.
+* New Compact theme: one-line rows about half as high as Command's, with small colored type icons and Alt 1-9 labels. Compact is always light; Command follows Windows' light or dark mode.
 * New Terminal theme: green on black in a monospace font, one double frame around the whole panel, a prompt in the title row, three-letter type codes and an inverted selected row.
 * Themes show their own title in the panel's title row: "Clipboard" and Win+V, or "Emoji and more" and Win+. on the other tabs. Terminal shows a prompt.
 * On a narrow panel or at a large clip size, theme rows keep room for the text: the Alt labels are hidden first (Alt+1-9 still paste), then the padding, type icons and thumbnails shrink, then the icons and thumbnails are hidden.
@@ -378,3 +378,19 @@ The release differs from that file in four places:
 - The test samples held a path that looked like a real one, and the picture of
   the Pinned button showed real clips. The path is a made-up one now and the
   picture a test render. Older commits still hold both.
+
+## Compact is always light (2026-12-23)
+
+In the live panel the owner found a scrolled row showing at both sides of
+Compact's header, and that dark Compact looked like Command in another color.
+
+- The header now covers rows as wide as Compact's. Page Up and Page Down focus
+  before they scroll, so the row is revealed again after them.
+- Of two drafts, a neutral dark Windows list and the concept as drawn, the owner
+  chose the concept: one light palette, also while Windows is dark.
+- The whole panel is light, not only the Clipboard view, because Windows' page
+  takes all of its colors from variables. Leaving Emoji dark would have flashed
+  on every tab change.
+- Not yet checked in the live panel: the WebView's background color, the
+  text Windows writes in the two fields, and the first open after sign-in,
+  which can show Windows' dark panel until the script runs.

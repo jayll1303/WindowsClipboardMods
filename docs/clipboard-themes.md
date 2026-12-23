@@ -65,7 +65,7 @@ from fitting, the list scrolls and the focused row stays in view.
 ![Compact concept with nine single-line clips labeled Alt 1 through Alt 9](theme-concepts/compact.png)
 
 Compact is data on the shared engine: an entry in `presets` (`installTheme`)
-with its palettes, row heights, text size and spacing, which `paint` and
+with its palette, row heights, text size and spacing, which `paint` and
 `fitLevel` both read, plus its own touches in `themed`. The
 [test render](../images/winv-theme-compact.png) matches the concept's
 search field and placeholder, bold All tab with a rule under the tabs, rows
@@ -88,9 +88,28 @@ real panel conflict, usability in the panel decides. Known differences:
 - An image Windows has no file name for shows a thumbnail in the icon's place,
   to tell screenshots apart. Pinned clips keep the pin after their name.
 - The background is one color; the concept's gradient is its wallpaper showing
-  through. Dark mode has its own palette, which the concept doesn't show.
-- An eyedropper too close to the background moves toward the text color until
-  it reaches a contrast of 3:1.
+  through.
+- An eyedropper too close to the background moves toward the text color, only
+  until it reaches a contrast of 3:1 on the panel and on the selected row.
+
+Compact is light in Windows' dark mode too, as the concept shows it. An
+earlier dark palette made it look like Command in another color. A preset
+without a `dark` palette is light only, and then the whole panel is:
+
+- Windows' page takes every color, on all of its tabs, from variables it
+  writes on the root for the current mode. `windowsColors` sets the same names
+  on the body, so Emoji, GIF, Kaomoji, Symbols, their search box, tooltips,
+  messages and the scrollbar are light too. Windows keeps updating its own
+  variables, so removing the theme's style is all it takes to give them back.
+  A new variable in a Windows update would keep Windows' color until it is
+  added; the EdgeHTML suite reads the names from the installed Windows and
+  fails then.
+- Windows writes the text of the search and label fields itself, in the colors
+  the page's fields have.
+- The mod gives the WebView's own background the panel's color, because it
+  shows for a moment where the panel grows before the page paints there.
+- High contrast leaves all of these to Windows. Turned on while the theme is
+  in use, it takes the title row back at the next open.
 
 Compact has no key hints. A blank band covers a last row that would be cut,
 and popups may cover the band. A panel fitted to one clip would be too low for
@@ -250,8 +269,9 @@ and how the page measured it. The log has sizes only.
 
 A theme has no settings of its own: the panel showed them in a page of
 controls during development, and the owner chose one good look per theme
-instead. Command and Compact follow Windows' light and dark mode, also when it
-changes between two opens of the panel; Terminal is always green on black.
+instead. Command follows Windows' light and dark mode, also when it changes
+between two opens of the panel; Compact is always light and Terminal always
+green on black.
 High contrast uses Windows' colors, and Command fades in only while Windows'
 animations are on. Choices a development build stored are left in Windhawk's
 storage and never read.
@@ -271,6 +291,9 @@ Before each release, check in the live panel:
 3. Command and Compact: the title lines up with the tabs and the rows, without
    a seam under it, and changes on Emoji. Terminal: the frame meets without a gap or step between the title row and
    the page, at each display scale in use, also on Emoji and in high contrast.
-4. Switching back to Windows default restores the native panel and its title
+4. Compact with Windows dark: opening, changing tabs, searching and closing show
+   no dark flash; Emoji, GIF and Symbols with their search box are readable;
+   the text typed in the search and label fields is dark on light.
+5. Switching back to Windows default restores the native panel and its title
    row without restarting, and Win+. still opens Emoji.
-5. Disabling the mod restores the native panel.
+6. Disabling the mod restores the native panel.
