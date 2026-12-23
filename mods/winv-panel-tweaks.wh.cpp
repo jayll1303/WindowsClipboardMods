@@ -53,12 +53,13 @@ when Windows is in light mode.
 A theme changes how the panel looks, not what it can do. Windows' tabs
 (Emoji, GIF, Symbols and the rest) stay, in the theme's colors, and the tabs
 you hide stay hidden, including the hidden tab row. The "Emoji and more" title
-row takes the theme's color and shows its own title with the shortcut: "Clipboard" and
-Win+V, or "Emoji and more" and Win+. on the other tabs; Terminal writes a
-prompt there. Escape closes the panel. Panel width, position, clip size, pinned
-labels, the pinned view and its shortcut, search and quick-paste work the same. "Maximum visible items" and "Minimum visible items" fit and reserve
-the theme's one-line rows. The text line limits apply only to Windows' cards,
-because a theme's row always shows one line.
+row takes the theme's color and shows its own title with the shortcut:
+"Clipboard" and Win+V, or "Emoji and more" and Win+. on the other tabs;
+Terminal writes a prompt there. Escape closes the panel. Panel width,
+position, clip size, pinned labels, the pinned view and its shortcut, search
+and quick-paste work the same. "Maximum visible items" and "Minimum visible
+items" fit and reserve the theme's one-line rows. The text line limits apply
+only to Windows' cards, because a theme's row always shows one line.
 
 Themes also show what Windows keeps but its rows hide: the name of a copied
 file and the file name of an image copied from a browser. These are read
@@ -175,7 +176,7 @@ so they're easy to reach even when they're far down the list. Click it again
 to show everything. "Clear all" is hidden while only pinned items are shown,
 since it never removes pinned items.
 
-![The Win+V panel with a Pinned button next to Clear all](https://raw.githubusercontent.com/jayll1303/WindowsClipboardMods/main/images/winv-panel-tweaks-pinned-button.png)
+![The Win+V panel with a Pinned button next to Clear all, test render with sample clips](https://raw.githubusercontent.com/jayll1303/WindowsClipboardMods/main/images/winv-panel-tweaks-pinned-button.png)
 
 Win+Alt+V opens the panel with only the pinned items shown; Win+V still opens
 it with everything. The shortcut can be changed or turned off in the settings.
@@ -2961,8 +2962,9 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         ];
         // The concepts' own touches. Command: ruled rows, an accent bar on the
         // selected row and outlined shortcut chips. Compact: a rule under the tabs
-        // instead of the search field, colored type icons and plain Alt labels. Terminal: a double frame,
-        // type codes, square corners and inverted selections.
+        // instead of the search field, colored type icons and plain Alt labels.
+        // Terminal: a double frame, type codes, square corners and inverted
+        // selections.
         var tab = '.winv-theme-header .winv-theme-all', pinTab = '.winv-theme-header .winv-pinned-action .category-header-action-content';
         var mark = ' .clipboard-history-items-list-item-content:before';
         var nav = 'body.winv-theme .expanded-view-navigation .navigation-menu-item';

@@ -1,7 +1,7 @@
 ---
 title: Win+V Panel Tweaks 1.7.0
 date: 2026-12-22
-summary: "Added the theme engine with the Command, Compact and Terminal themes on top of 1.6.0; the native panel is unchanged with Windows default. The owner checked Command on their own panel; Compact and Terminal await that check."
+summary: "Added the theme engine with the Command, Compact and Terminal themes on top of 1.6.0; the native panel is unchanged with Windows default. The owner checked the three themes and the smooth opening on their own panel."
 ---
 
 # Win+V Panel Tweaks 1.7.0
@@ -310,10 +310,8 @@ Command in it, after dropping a trial of the Compact preset. Work is on
 - EdgeHTML blurs borders thinner than one CSS pixel at 1.25 scale, so the
   frame's lines are backgrounds of whole device pixels.
 
-The first build was checked with the quick tests only. The long matrix (every
-popup, width, clip size and failure case that Command goes through) waits for
-the owner's opinion of the look. The live panel has not been seen with
-Terminal.
+The first build was checked with the quick tests only; the long matrix came
+after the owner had accepted the look (see [Final checks](#final-checks-2026-12-23)).
 
 ## Theme settings removed (2026-12-23)
 
@@ -351,3 +349,32 @@ colors, an inset and two texts, and one function in the mod draws them.
   content do. For Compact that moved the tabs and the Alt labels 6 units.
 - Over Windows' other tabs the title says "Emoji and more" and Win+., because
   "Clipboard" would be wrong there.
+
+## Opening without a flash (2026-12-23)
+
+Windows empties the clipboard's list on every open and builds it again when
+the history has been read. The mod drew the new rows from a timer, so a frame
+with Windows' own cards could come first, and it took the theme's key hints
+away while the list was empty. Now a mutation observer draws new rows before
+the page can paint, and the theme stays while the list loads. Hiding the panel
+until it is ready was rejected, because it could stay hidden.
+
+The owner tried this in the real panel (mod blob `0047a115`) and accepted it.
+The release differs from that file in four places:
+
+1. When the list has not come after three seconds with the panel open, the key
+   hints go until the next list. In the tested file they stayed until then.
+2. The tabs keep their place on Emoji and the other tabs. They used to jump 4
+   units (6 in Terminal) lower than in the Clipboard view.
+3. The short label editor in Terminal has less padding, because its field
+   covered the buttons in a panel fitted to one clip at 150% and 200% clip size
+   without search.
+4. Readme text and comments.
+
+## Final checks (2026-12-23)
+
+- The one failure the postponed matrix found in the mod was the Terminal label
+  editor above. All other failures were Terminal's numbers missing in the tests.
+- The test samples held a path that looked like a real one, and the picture of
+  the Pinned button showed real clips. The path is a made-up one now and the
+  picture a test render. Older commits still hold both.

@@ -41,7 +41,7 @@ checks) only while Clipboard is the sole tab and the current view, show it
 when Win+. selects Emoji, restore it on a live settings change and on
 disable, and keep search, the pinned view and Alt+1 working. A size-provider
 case checks that the scale override applies without waiting for a new size.
-A Command theme case hides the tab row, shows it again for Win+. on Emoji,
+One case per theme hides the tab row, shows it again for Win+. on Emoji,
 keeps search and Alt+1 in filtered order, and removes the theme on disable.
 The tests use synthetic items and events. They run
 without starting EdgeHTML or accessing Windhawk or the live clipboard.
@@ -240,7 +240,7 @@ the native operation on the original history item.
   sizes zero, negative, NaN or infinite, or both), make HasKey or Lookup fail,
   or leave out the HasKey symbol, and check that the panel keeps the caret
   placement inside the work area and that the log gives the matching reason.
-  Seventeen more check the theme setting: Command and Compact are offered; Windows
+  Seventeen more check the theme setting: the three themes are offered; Windows
   default, an empty value, the seven presets left out of this release and
   invalid values leave the page configuration exactly as without a theme;
   a theme adds only its name and keeps width, item and line limits, position
@@ -264,7 +264,7 @@ the native operation on the original history item.
   repeat the scale rules (default, wider, fitted and tall panels with and
   without content scaling, including a live change) and the gapless tab row
   removal under it.
-- 210 defined asynchronous preview scenarios. Seventy-seven are theme cases
+- 270 defined asynchronous preview scenarios. About 130 are theme cases
   (see [Clipboard themes](#clipboard-themes)), one checks that Windows default
   gives the panel back to Windows' height once item fitting is off; the others
   retain the original 19 label,
@@ -320,13 +320,14 @@ history. Those behaviors still require live Windhawk testing.
 
 ## Clipboard themes
 
-1.7.0 ships three themes, Command, Compact and Terminal, on one engine. The EdgeHTML theme cases use synthetic items and Windows' installed CSS.
-`eachTheme` runs a case for Command and for Compact; `LOOKS` holds the sizes and colors
-that differ. The two long sweeps below run in full for Command and, to keep
-the suite short, over half of the combinations for Compact: the half that
-still pairs every value with every pair of the others. Set `WINV_TEST_FULL`
-to run all of them. "Command" below stands for either theme, except for the
-concept's details:
+1.7.0 ships three themes, Command, Compact and Terminal, on one engine. The
+EdgeHTML theme cases use synthetic items and Windows' installed CSS.
+`eachTheme` runs a case for each of them; `LOOKS` holds the sizes, colors and
+texts that differ. The two long sweeps below run in full for Command and, to
+keep the suite short, over half of the combinations for Compact and Terminal:
+the half that still pairs every value with every pair of the others. Set
+`WINV_TEST_FULL` to run all of them, as before a release. "Command" below
+stands for any theme, except for the concept's details:
 
 - Compact draws its concept's details: the rule under the tabs, the shorter
   search placeholder (Windows default gets its own back), no key hints, its
@@ -335,7 +336,10 @@ concept's details:
   bar on the selected row only, and nine rows within 312 px of header and list.
 - A Compact panel fitted to one clip requests two rows' height for the label
   editor and shows one clip above the band.
-- Native, Command and Compact, switched in every order while the panel is
+- Terminal draws its concept's details: the double frame at 4 and 8 px, the
+  type codes, brackets on the open tab, its key hints, unboxed Alt labels and
+  the inverted row.
+- Native, Command, Compact and Terminal, switched in every order while the panel is
   open, each look the same as the first time, without leftovers.
 
 - Command draws one-line rows of the same height under the search bar and
@@ -447,12 +451,29 @@ concept's details:
   result arrives after the filter hid it, and it is read once search clears.
 - Windows' tabs stay in the theme's colors, hidden tabs stay hidden, and the
   hidden tab row stays hidden under the theme.
+- When Windows rebuilds the list, no frame shows a native row: after a slow
+  load, reopening before the first list came, and in the Pinned view. A row
+  the theme can't read does not keep the page busy. Clip details stay for
+  clips that are still there.
+- An empty history, and a list that never comes within three seconds while the
+  panel is open, take the key hints away; the next list brings the theme back
+  in its first frame. A panel closed while loading keeps the theme and is ready
+  at the next open.
+- Another theme, Windows default or an unload while the list loads leaves
+  nothing behind, and nothing runs later.
+- Emoji takes the theme's header and key hints away and back again; the tabs
+  don't move and Emoji's list starts at Windows' own height.
+- High contrast, with its rules applied as if it were on, uses Windows' colors,
+  doesn't paint the title row and hides Terminal's frame. Without Windows'
+  animations nothing is animated.
+- Windows default draws a rebuilt list from its timer only, as in 1.6.0, and
+  sends no title.
 - The header "..." menu forwards Clear all, by mouse and by Enter, and Escape
   closes it without closing the panel. It is not there in the Pinned view.
 
 `title-row.test.cpp` builds the panel's title row from real XAML elements in a
-hidden window and runs the production title code on them: each
-theme's title with its texts, colors and insets, Terminal's frame, reopening, elements XAML
+hidden window and runs the production title code on them: each theme's title
+with its texts, colors and insets, Terminal's frame, reopening, elements XAML
 created again, and an exact restore on a theme change, Windows default and
 unload. It never shows a window or takes focus. With a file name as its first
 argument it draws the row into that file instead.
@@ -481,9 +502,9 @@ host resizes the WebView the way the panel does: the requested height minus
 the 32 DIP title row. It opens the panel twice, with the clipboard view out
 of the DOM between opens, prints each open's requested heights, the fit and
 the layout, and frames the WebView with the title row in the color the page
-sent, next to the theme's concept. The title row is drawn by the
-production code on real XAML elements. `-OwnerTheme compact` or `terminal` picks the theme;
-`-OwnerSetup default` or `search` replays the default settings, without and
+sent, next to the theme's concept. The title row is drawn by the production
+code on real XAML elements. `-OwnerTheme compact` or `terminal` picks the
+theme; `-OwnerSetup default` or `search` replays the default settings, without and
 with search; `-OwnerWidth`, `-OwnerItemScale`, `-OwnerLight` and
 `-OwnerLongClips` change one thing each. `-Owner old -Source <file>`
 replays an earlier release, which took the title row out of the request and
@@ -492,7 +513,8 @@ frame is a model of Windows' XAML, built from the owner's measurements;
 Windows' own XAML does not run here.
 
 These tests do not run in the live panel: the title row's paint, the XAML
-sizes the layout log reports, the theme's colors over the real host
-need a live check. The owner checked the 1.7.0 build in the live
-panel with their own setup (about 1.25 display scale, search off, hidden tabs,
-five items) and found it good; other setups are covered by these tests only.
+sizes the layout log reports and the theme's colors over the real host need a
+live check. The owner checked the look of the three themes and the opening in
+the live panel with their own setup (about 1.25 display scale, search off,
+hidden tabs, five items) and found them good; other setups are covered by
+these tests only.

@@ -69,10 +69,9 @@ with its palettes, row heights, text size and spacing, which `paint` and
 `fitLevel` both read, plus its own touches in `themed`. The
 [test render](../images/winv-theme-compact.png) matches the concept's
 search field and placeholder, bold All tab with a rule under the tabs, rows
-wider than the search field, blue
-type icons, terminal icon, eyedropper in the clip's color, ruled rows and full
-height accent bar. Where the concept and the real panel conflict, usability in
-the panel decides. Known differences:
+wider than the search field, blue type icons, terminal icon, eyedropper in the
+clip's color, ruled rows and full height accent bar. Where the concept and the
+real panel conflict, usability in the panel decides. Known differences:
 
 - Rows are 26 units high; the concept's proportions give 28 at 360 px. With
   Windows' title row and tabs, only 26 leaves room for nine rows and the
@@ -180,6 +179,21 @@ short line of plain characters. Its elements have no event handlers and are
 hidden from screen readers, which already get the panel's own name. Windows'
 own contents come back as they were on a theme change and on unload. High
 contrast has no title: the row stays as Windows draws it.
+
+## Opening the panel
+
+Windows empties the clipboard's list and builds it again on every open. A
+theme draws each new row as soon as it is added, before the page can paint it,
+so Windows' own cards never show for a moment. While the list loads, the panel
+keeps the theme's colors, its key hints and what it knows about the clips.
+
+The mod hides nothing while it waits, so the panel can't get stuck blank. If
+the list has not come after three seconds with the panel open, as when Windows
+can't read the history, the key hints go until the next list comes. An empty
+history shows Windows' own message in the theme's colors.
+
+Windows' tabs stay in the same place in the Clipboard view and on Emoji and
+the other tabs.
 
 ## What stays the same
 
