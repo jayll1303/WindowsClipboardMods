@@ -3078,6 +3078,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             // Popups are boxes of the same kind.
             pop + ',.winv-theme-menu{background:' + c.card + '!important;color:' + c.ink + '!important;border:3px double ' + c.line + ';border-radius:0;box-shadow:none;font-family:' + mono + '!important;' +
               '--search-box-border:' + c.line + ';--winv-preview-border:' + c.line + ';--input-stroke-color-secondary:' + c.line + ';--winv-preview-field:transparent;--input-button-fill-color-default:transparent;--input-button-fill-color-hover:' + translucent(c.ink, .2) + ';--input-button-fill-color-pressed:' + translucent(c.ink, .3) + '}',
+            // Its thicker border leaves a short label editor less room for buttons.
+            on + ' ' + list + ' .winv-preview-editing ' + kMenu + '.winv-theme-tight>.winv-preview-edit-cell{padding-top:' + u(2) + '!important;padding-bottom:' + u(2) + '!important}',
             '.winv-theme-menu{font:' + u(14) + ' ' + mono + '}',
             '.winv-theme-menu button{border-radius:0}',
             pop + '>.clipboard-history-items-list-item-action{border-radius:0!important}',
