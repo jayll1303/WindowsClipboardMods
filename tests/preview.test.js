@@ -1725,23 +1725,35 @@ window.runPreviewTests = function () {
   }
   // What a theme test needs to know of each theme: its row and key hint
   // heights, row padding, palette and how its narrow rows step down. frameEdge is the
-  // width of Terminal's frame, which does not follow the panel scale.
+  // width of Terminal's frame, which does not follow the panel scale. grid marks the
+  // themes that show cards in two columns, gap apart; image is the height of an
+  // image row or card that is higher than the others. bracket is how far
+  // before the title's inset the text box of All starts; in Neo Brutalism's block it
+  // starts after it.
   var LOOKS = {
     Command: { name:'command', title:'caps|#eceef8|#262b3b|26|', row:48, hints:32, out:0, tab:0, pad:10, end:58, act:54, font:14, frame:60,
       light:'rgb(244, 245, 251)', dark:'rgb(21, 25, 38)', step180:'2', chipSize:100 },
     Compact: { name:'compact', title:'plain|#0c0f14|#4f5969|22|', row:26, hints:6, out:8, tab:0, pad:10, end:52, act:48, font:13, frame:24,
       light:'rgb(230, 239, 252)', dark:'rgb(230, 239, 252)', step180:'1', chipSize:150 },
     Terminal: { name:'terminal', title:'frame|#58f985|#58f985|22|', text:'C:\\> clipboard', cursor:'\u2588', other:'C:\\>', bracket:3, edge:3, frameEdge:9, row:38, hints:45, out:0, tab:0, pad:10, end:58, act:54, font:14, frame:46,
-      light:'rgb(1, 15, 11)', dark:'rgb(1, 15, 11)', step180:'1', chipSize:100 }
+      light:'rgb(1, 15, 11)', dark:'rgb(1, 15, 11)', step180:'1', chipSize:100 },
+    OLED: { name:'oled', title:'plain|#ffffff|#a3a3a3|26|', row:42, image:56, hints:8, out:8, tab:0, pad:18, end:66, act:62, font:15, frame:66,
+      light:'rgb(0, 0, 0)', dark:'rgb(0, 0, 0)', step180:'2', chipSize:100 },
+    Paper: { name:'paper', title:'plain|#2b2118|#6b5a4b|22|', grid:true, row:74, image:92, gap:8, edge:12, hints:8, out:0, tab:0, font:14,
+      light:'rgb(248, 240, 231)', dark:'rgb(248, 240, 231)', step180:null },
+    'Neo Brutalism': { name:'neo', title:'caps|#111111|#111111|22|', grid:true, row:76, image:106, gap:11, edge:14, hints:8, out:0, tab:0, bracket:-8, font:14,
+      light:'rgb(253, 246, 234)', dark:'rgb(253, 246, 234)', step180:null }
   };
   var look = LOOKS.Command;
   // One scenario per theme; Command in the name stands for the theme.
-  function eachTheme(name, callback) {
-    Object.keys(LOOKS).forEach(function (key) {
+  function eachTheme(name, callback, only) {
+    Object.keys(LOOKS).filter(only || Boolean).forEach(function (key) {
       test(name.replace(/Command/g, key), function (f) { look = LOOKS[key]; return callback(f); });
     });
   }
-  // The long sweeps run in full for Command. Compact and Terminal, on its engine,
+  // The cases about one-line rows. The cards have the Grid cases instead.
+  function eachList(name, callback) { eachTheme(name, callback, function (key) { return !LOOKS[key].grid; }); }
+  // The long sweeps run in full for Command. The other themes, on its engine,
   // take the half that still pairs every value with every pair of other values;
   // WINV_TEST_FULL runs all of it.
   function sweep(combos) {
@@ -1768,7 +1780,7 @@ window.runPreviewTests = function () {
   }
   function rowBox(entry) { var r = entry.row.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(); }
 
-  eachTheme('Command draws one-line typed rows under a search bar and restores the native list', function (f) {
+  eachTheme('Command draws typed clips under a search bar and restores the native list', function (f) {
     document.getElementById('viewmodel-css-variables').textContent = ':root{--expanded-view-scale-ratio:1;--debug-text-scale-factor:1}';
     var a = f.add('theme-a','Hidden original'), b = f.add('theme-b','Second\n  line');
     var hex = f.add('theme-hex','#E97752',false), url = f.add('theme-url','github.com/jayll1303',false);
@@ -1790,7 +1802,9 @@ window.runPreviewTests = function () {
       // Command draws the color as a swatch. Compact's eyedropper has it, darkened
       // just enough (3:1) to show on the light panel.
       var swatch = hex.row.style.getPropertyValue('--winv-swatch').toLowerCase();
-      if (look !== LOOKS.Compact) assert(swatch === '#e97752','missing swatch');
+      // OLED's drop is an outline in the text's color.
+      if (look === LOOKS.OLED) assert(getComputedStyle(hex.row.querySelector('.clipboard-history-items-list-item-content'), ':before').borderTopColor === 'rgb(255, 255, 255)','the drop is not white');
+      else if (look !== LOOKS.Compact) assert(swatch === '#e97752','missing swatch');
       else {
         var rgb = [1,3,5].map(function (i) { return parseInt(swatch.substr(i,2),16); });
         var ratio = contrast(rgb, look.light.match(/\d+/g).map(Number));
@@ -1810,10 +1824,10 @@ window.runPreviewTests = function () {
           if (getComputedStyle(text).display === 'none') return;
           var box = text.getBoundingClientRect();
           assert(box.top >= row.top - 1 && box.bottom <= row.bottom + 1,'text clipped by its row: ' + entry.item.id);
-          assert(getComputedStyle(text).whiteSpace === 'nowrap','row text wraps');
+          assert(look.grid || getComputedStyle(text).whiteSpace === 'nowrap','row text wraps');
         });
       });
-      assert(height < 50 && rowBox(long) !== nativeBox,'Command rows are not one line');
+      assert(near(height, look.row, 1.5) && rowBox(long) !== nativeBox,'Command clips are ' + height + ' px high');
       assert(document.querySelector('.winv-theme-footer'),'missing key hints');
       assert(document.body.classList.contains('winv-theme-on'),'theme surface is off');
       script(scalingAssets.restore);
@@ -1836,7 +1850,7 @@ window.runPreviewTests = function () {
     return settle().then(function () {
       before = snapshot();
       assert(!themeArtifacts(),'native install drew a theme');
-      ['studio','paper','oled','Command','Compact','Terminal','',null,'<x>'].forEach(function (name) {
+      ['studio','shelf','glass','Command','Paper','OLED','',null,'<x>'].forEach(function (name) {
         script(Object.assign({}, config, {theme:name}));
         assert(!themeArtifacts(),'unknown theme drew a theme: ' + name);
         assert(snapshot() === before,'unknown theme changed the native panel: ' + name);
@@ -1969,7 +1983,7 @@ window.runPreviewTests = function () {
     });
   });
 
-  eachTheme('Command fits visible items by its one-line rows and the key hints', function (f) {
+  eachList('Command fits visible items by its one-line rows and the key hints', function (f) {
     var entries = [f.add('fit-a','One', false), f.add('fit-b','Two', false), f.add('fit-c','Three', false)];
     var settings = themed({maxItems:3, minItems:5, clipboardSearch:false});
     script(settings);
@@ -2015,8 +2029,10 @@ window.runPreviewTests = function () {
           var search = dom.header.querySelector('.winv-search-wrap').getBoundingClientRect();
           var tab = dom.header.querySelector('.winv-theme-all').getBoundingClientRect();
           var host = f.host.getBoundingClientRect(), inset = (look.edge || 16) * ratio + (look.frameEdge || 0);
-          entries.forEach(function (entry) {
-            var row = entry.row.getBoundingClientRect();
+          var boxes = entries.map(function (entry) { return entry.row.getBoundingClientRect(); });
+          entries.forEach(function (entry, i) {
+            // Cards share the width: the outer edges of the grid line up.
+            var row = look.grid ? { left: Math.min.apply(null, boxes.map(function (b) { return b.left; })), right: Math.max.apply(null, boxes.map(function (b) { return b.right; })) } : boxes[i];
             if (Math.abs(row.left - search.left + look.out * ratio) > 1 || Math.abs(row.right - search.right - look.out * ratio) > 1 || Math.abs(tab.left - search.left - look.tab * ratio) > 1)
               failures.push(width + '@' + ratio + ' ' + entry.item.id + ' row ' + Math.round(row.left) + '-' + Math.round(row.right) +
                 ' search ' + Math.round(search.left) + '-' + Math.round(search.right) + ' tab ' + Math.round(tab.left));
@@ -2078,7 +2094,7 @@ window.runPreviewTests = function () {
     });
   });
 
-  eachTheme('Command key hints start below the last whole row when the panel opens', function (f) {
+  eachList('Command key hints start below the last whole row when the panel opens', function (f) {
     var entries = [];
     for (var i = 0; i < 30; i++) entries.push(f.add('cut-' + i, 'Clip ' + i, false));
     script(themed({maxItems:0}));
@@ -2423,7 +2439,7 @@ window.runPreviewTests = function () {
       assert(getComputedStyle(nav).display === 'none' && nav.getBoundingClientRect().height === 0, 'the hidden tab row came back under Command');
       var rows = entries.map(function (e) { return e.row.getBoundingClientRect(); }), step = rows[1].top - rows[0].top;
       // The theme's default density sets the row height, times the panel scale and the clip size.
-      assert(Math.abs(step - look.row * 1.5 * 1.5) < 2, 'rows ignore the scale or the clip size: ' + step);
+      assert(Math.abs(step - (look.row * 1.5 + (look.gap || 0)) * 1.5) < 2, 'rows ignore the scale or the clip size: ' + step);
       var footer = document.querySelector('.winv-theme-footer');
       assert(Math.abs(footer.offsetHeight - ((look.hints - (look.frameEdge || 0)) * 1.5 + (look.frameEdge || 0))) < 2, 'key hints ignore the panel scale: ' + footer.offsetHeight);
       var expected = Math.ceil(32 + rows[1].bottom + 3 * step + footer.offsetHeight + 4), sent = lastHeight(f);
@@ -2432,7 +2448,7 @@ window.runPreviewTests = function () {
       return settle();
     }).then(function () {
       var rows = entries.map(function (e) { return e.row.getBoundingClientRect(); }), step = rows[1].top - rows[0].top;
-      assert(Math.abs(step - look.row * 1.5) < 2, 'a live clip size change did not resize the rows: ' + step);
+      assert(Math.abs(step - (look.row + (look.gap || 0)) * 1.5) < 2, 'a live clip size change did not resize the rows: ' + step);
       var footer = document.querySelector('.winv-theme-footer');
       var expected = Math.ceil(32 + rows[1].bottom + 3 * step + footer.offsetHeight + 4);
       assert(Math.abs(lastHeight(f) - expected) <= 1, 'fitted height did not follow the live clip size change');
@@ -2530,7 +2546,8 @@ window.runPreviewTests = function () {
       assert(document.body.classList.contains('winv-theme-on'), 'Command did not take over');
       assert(f.host.querySelector('.winv-pinned-on') && !f.host.querySelector('.winv-theme-all.winv-tab-on'), 'Command did not show the Pinned tab as active');
       var row = pinned.row.getBoundingClientRect(), footer = document.querySelector('.winv-theme-footer');
-      var expected = Math.ceil(32 + row.bottom + 4 * row.height + footer.offsetHeight + 4);
+      // Four more rows, or two more lines of cards for five clips.
+      var expected = Math.ceil(32 + row.bottom + (look.grid ? 2 * (row.height + look.gap) : 4 * row.height) + footer.offsetHeight + 4);
       assert(Math.abs(lastHeight(f) - expected) <= 1, 'Command did not refit: ' + lastHeight(f) + ' instead of ' + expected);
       altDigit(f, 1);
       assert(pinned.item.selected === 1 && loose.item.selected === 0, 'Alt+1 under Command pasted the wrong clip');
@@ -2554,14 +2571,14 @@ window.runPreviewTests = function () {
     });
   });
 
-  eachTheme('Command shows image and no-preview clips as rows of the same height', function (f) {
+  eachTheme('Command shows image and no-preview clips as numbered rows of the right height', function (f) {
     var image = f.add('ic-image', 'Image', false, 'image'), none = f.add('ic-none', 'Unused', false, 'none'), text = f.add('ic-text', 'Text', false);
     script(themed());
     return settle().then(function () {
       assert(image.row.getAttribute('data-winv-row') === 'img', 'image clip is not an image row');
-      var height = text.row.getBoundingClientRect().height;
-      [image, none].forEach(function (entry) {
-        assert(Math.abs(entry.row.getBoundingClientRect().height - height) < 1.5, 'row height differs: ' + entry.item.id);
+      // Cards side by side are as high as the higher one.
+      [[text, look.row], [image, look.image || look.row], [none, look.grid ? look.image : look.row]].forEach(function (one) {
+        assert(near(one[0].row.getBoundingClientRect().height, one[1], 1.5), one[0].item.id + ' is ' + one[0].row.getBoundingClientRect().height + ' px high');
       });
       var row = image.row.getBoundingClientRect(), frame = image.row.querySelector('.clipboard-history-items-list-item-imageframe').getBoundingClientRect();
       assert(frame.width > 0 && frame.top >= row.top - 1 && frame.bottom <= row.bottom + 1, 'thumbnail does not fit its row');
@@ -2936,7 +2953,8 @@ window.runPreviewTests = function () {
       var t = (entry.row.querySelector('.winv-preview-label') || entry.row.querySelector('.clipboard-history-items-list-item-text')).getBoundingClientRect();
       left = t.left; right = t.right;
     }
-    if (selected) right = Math.min(right, entry.row.querySelector('.clipboard-history-items-list-item-actions-primary-view').getBoundingClientRect().left);
+    var bar = entry.row.querySelector('.clipboard-history-items-list-item-actions-primary-view').getBoundingClientRect();
+    if (selected && (!t || t.top < bar.bottom && t.bottom > bar.top)) right = Math.min(right, bar.left);
     return Math.max(0, right - left);
   }
   function fitEntries(f) {
@@ -2964,10 +2982,12 @@ window.runPreviewTests = function () {
           [false, true].forEach(function (selected) {
             if (selected) e.row.focus(); else if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
             if (selected && document.activeElement !== e.row) failures.push(size + '% ' + e.item.id + ' did not take focus');
-            var w = textRoom(e, selected), key = size + '% ' + e.item.id + (selected ? ' selected' : '');
+            // The picture fills its card, so there is no caption to measure.
+            var w = look.grid && e === entries[2] ? Infinity : textRoom(e, selected), key = size + '% ' + e.item.id + (selected ? ' selected' : '');
             widths[key] = Math.round(w) + ' px, ' + (w / em).toFixed(1) + ' em';
             if (w < (selected ? 2 * em : min) - 0.5) failures.push(key + ' text is ' + widths[key]);
             // The ... button and Pin stay on top inside the focused row.
+            if (selected && look.grid) e.row.scrollIntoView();
             if (selected) Array.prototype.forEach.call(e.row.querySelectorAll('.clipboard-history-items-list-item-actions-primary-view>li'), function (a) {
               var r = a.getBoundingClientRect(), row = e.row.getBoundingClientRect(), hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
               if (!(r.width > 0 && r.left >= row.left - 1 && r.right <= row.right + 1 && hit && (hit === a || a.contains(hit)))) failures.push(key + ' has an action out of reach');
@@ -2994,7 +3014,7 @@ window.runPreviewTests = function () {
     });
   });
 
-  eachTheme('Command shortens the Alt chips to their digit on narrow rows, clear of the text and the actions', function (f) {
+  eachList('Command shortens the Alt chips to their digit on narrow rows, clear of the text and the actions', function (f) {
     var entries = [f.add('alt-a', 'First clip text that runs on past the end of a narrow row', false),
       f.add('alt-b', 'Second clip text that runs on past the end of a narrow row', false), f.add('alt-c', 'Image', false, 'image')];
     entries.forEach(addPinAction);
@@ -3027,7 +3047,7 @@ window.runPreviewTests = function () {
     }, function (error) { document.body.dir = ''; throw error; });
   });
 
-  eachTheme('Command rows keep their look at the default panel width', function (f) {
+  eachList('Command rows keep their look at the default panel width', function (f) {
     var entries = fitEntries(f), failures = [], chain = settle();
     windowsWrappers(f); f.host.style.width = '360px';
     // From 150% a focused image row's actions can leave its caption too
@@ -4210,11 +4230,23 @@ window.runPreviewTests = function () {
     var page = pageOf(f);
     return page.size(300).then(function () { return callback(page); }).then(page.restore, function (error) { page.restore(); throw error; });
   }
+  // How many clips stand side by side: one, but for a theme's grid.
+  function columnsOf(entries) { return +entries[0].row.parentNode.getAttribute('data-winv-columns') || 1; }
+  // How many more lines of clips the minimum reserves.
+  function missingLines(entries, minimum) {
+    var columns = columnsOf(entries);
+    return Math.max(0, Math.ceil(minimum / columns) - Math.ceil(entries.length / columns));
+  }
+  // Clips side by side are as high as the highest of them.
+  function besides(entries, heights) {
+    var tops = entries.map(function (e) { return Math.round(e.row.getBoundingClientRect().top); });
+    return heights.map(function (h, i) { return Math.max.apply(null, heights.filter(function (_, n) { return tops[n] === tops[i]; })); });
+  }
   // Whole clips the asked height shows, and the room it keeps below the last.
   function fitted(f, entries) {
     var limit = lastHeight(f) - 32 - baseHintHeight(), rows = visibleRows(entries).map(function (e) { return e.row.getBoundingClientRect(); });
     var count = rows.filter(function (r) { return r.bottom <= limit + 1; }).length;
-    return { count: count, spare: rows.length ? limit - rows[rows.length - 1].bottom : limit, step: rows.length > 1 ? rows[1].top - rows[0].top : 0 };
+    return { count: count, spare: rows.length ? limit - rows[rows.length - 1].bottom : limit, step: rows.reduce(function (step, r) { return step || Math.max(0, Math.round((r.top - rows[0].top) * 100) / 100); }, 0) };
   }
 
   contract('item limits count whole clips and 0 keeps the height Windows gives the panel', function (f, set) {
@@ -4232,7 +4264,7 @@ window.runPreviewTests = function () {
         script(set({ minItems: one.items[0], maxItems: one.items[1], itemScale: one.size, clipboardSearch: !!one.search,
           hidden: one.tabs ? ALL_TABS : [], hideTabRow: !!one.tabs }));
         return page.fit().then(function () {
-          var fit = fitted(f, entries), want = Math.min(12, one.items[1]), missing = Math.max(0, one.items[0] - 12);
+          var fit = fitted(f, entries), want = Math.min(12, one.items[1]), missing = missingLines(entries, one.items[0]);
           check(fit.count === want, 'asks for a height that shows ' + fit.count + ' clips instead of ' + want);
           check(page.whole(entries) === want, 'shows ' + page.whole(entries) + ' whole clips instead of ' + want);
           if (missing) check(fit.spare >= missing * fit.step - 1 && fit.spare < (missing + 1) * fit.step, 'keeps ' + fit.spare + ' px for ' + missing + ' missing clips of ' + fit.step);
@@ -4244,12 +4276,17 @@ window.runPreviewTests = function () {
   });
 
   contract('text line limits reserve the minimum and wrap up to the maximum', function (f, set, theme) {
-    var counts = [1, 2, 4, 12], clips = counts.map(function (n) { return f.add('lines-' + n, manyLines(n), false); });
-    var paragraph = f.add('paragraph', new Array(60).join('Wrapped words '), false);
-    var label = f.add('masked', manyLines(6)), image = f.add('image', 'Image', false, 'image'), file = f.add('file', 'File', false, 'none');
-    f.storage.setItem(storageKey(label.item.id), 'Work email');
+    // Every type of clip that shows text, short and long; a label is text too.
+    var texts = [manyLines(1), manyLines(2), manyLines(4), manyLines(12), new Array(60).join('Wrapped words '), 'https://example.com/' + new Array(40).join('path/'),
+      'git status\ngit log\ngit diff\ngit add .', 'git commit -m "' + new Array(30).join('wrapped words ') + '"', '/srv/' + new Array(30).join('sample/'), '#E97752'];
+    var clips = texts.map(function (text, i) { return f.add('lines-' + i, text, false); });
+    var labels = ['Work email', new Array(12).join('A long label ')].map(function (text, i) {
+      var entry = f.add('masked-' + i, manyLines(6)); f.storage.setItem(storageKey(entry.item.id), text); return entry;
+    });
+    var image = f.add('image', 'Image', false, 'image'), file = f.add('file', 'File', false, 'none');
     var one = {}, still = {}, cases = [];
-    [[1,1],[1,3],[2,2],[2,5],[3,4],[1,2],[5,5],[4,9]].forEach(function (lines) {
+    function textOf(entry) { return entry.row.querySelector('.winv-preview-label') || entry.row.querySelector('.clipboard-history-items-list-item-text'); }
+    [[1,1],[1,3],[2,2],[2,5],[3,3],[3,4],[3,8],[1,2],[5,5],[4,9]].forEach(function (lines) {
       [100, 150].forEach(function (size) { cases.push({ lines: lines, size: size }); });
     });
     function measure(size) {
@@ -4260,25 +4297,29 @@ window.runPreviewTests = function () {
       return eachCase(cases, function (c, check) {
         script(set({ itemScale: c.size, minLines: c.lines[0], maxLines: c.lines[1] }));
         return settle().then(function () {
+          var all = clips.concat(labels), line = 20 * c.size / 100;
+          // What a text would take without a maximum.
+          var full = all.map(function (e) { return Math.max(1, Math.round(textOf(e).scrollHeight / line)); });
           function shown(n) { return Math.min(c.lines[1], Math.max(c.lines[0], n)); }
-          var line = 20 * c.size / 100;
-          clips.concat(paragraph).forEach(function (entry, i) {
-            var n = i < counts.length ? counts[i] : 99, want = one[c.size] + (shown(n) - 1) * line;
-            check(near(heightOf(entry), want, 1.5), 'a clip of ' + n + ' lines is ' + heightOf(entry) + ' px high instead of ' + want);
-            var text = entry.row.querySelector('.clipboard-history-items-list-item-text').getBoundingClientRect().height;
-            check(text >= Math.min(n, c.lines[1]) * line - 1, 'a clip of ' + n + ' lines shows ' + text + ' px of text');
+          var wants = besides(all, full.map(function (n) { return one[c.size] + (shown(n) - 1) * line; }));
+          all.forEach(function (entry, i) {
+            var name = entry.item.id + ' of ' + full[i] + ' lines', text = textOf(entry), row = entry.row.getBoundingClientRect(), box = text.getBoundingClientRect();
+            check(near(heightOf(entry), wants[i], 1.5), name + ' is ' + heightOf(entry) + ' px high instead of ' + wants[i]);
+            check(box.height >= Math.min(full[i], c.lines[1]) * line - 1, name + ' shows ' + box.height + ' px of text');
+            check(near(box.height / line, Math.round(box.height / line), .06), name + ' cuts a line in half');
+            check(box.top >= row.top - 1 && box.bottom <= row.bottom + 1 && box.right <= row.right + 1, name + ' runs out of its row');
           });
-          check(!nativeTextShown(label), 'the text a label masks shows');
-          check(near(heightOf(label), one[c.size] + (c.lines[0] - 1) * line, 1.5), 'a labeled clip is ' + heightOf(label) + ' px high');
+          check(full[1] === Math.max(2, theme ? 0 : c.lines[0]) && full[3] === 12 && full[4] > 9 && full[5] > 3 && full[11] > 1, 'the clips have ' + full.join() + ' lines');
+          check(!nativeTextShown(labels[0]) && !nativeTextShown(labels[1]), 'the text a label masks shows');
           check(near(heightOf(image), still[c.size][0]) && near(heightOf(file), still[c.size][1]), 'the limits changed an image or file clip');
         });
       });
     }).then(function () {
-      // The defaults describe Windows' three-line card; a theme has its own row.
-      script(set()); return settle();
+      // Automatic limits are Windows' three-line card, or a theme's own row.
+      script(set({ minLines: 0, maxLines: 0 })); return settle();
     }).then(function () {
-      clips.concat(paragraph, label).forEach(function (entry) {
-        assert(near(heightOf(entry), one[100] + (theme ? 0 : 40)), 'the default limits give a row of ' + heightOf(entry) + ' px');
+      clips.concat(labels).forEach(function (entry) {
+        assert(near(heightOf(entry), one[100] + (theme ? 0 : 40)), 'automatic limits give a row of ' + heightOf(entry) + ' px');
       });
     });
   });
@@ -4286,7 +4327,7 @@ window.runPreviewTests = function () {
   contract('item limits count whole clips of any number of text lines', function (f, set) {
     var entries = [1, 1, 3, 9, 1, 2, 7].map(function (n, i) { return f.add('mix-' + i, manyLines(n), false); }), cases = [];
     entries.push(f.add('mix-image', 'Image', false, 'image'));
-    [[1,1],[1,3],[2,5],[5,5]].forEach(function (lines) {
+    [[1,1],[1,3],[2,5],[3,3],[5,5]].forEach(function (lines) {
       [[1,1],[1,3],[1,4],[2,8],[10,12]].forEach(function (items) {
         [100, 150].forEach(function (size) { cases.push({ lines: lines, items: items, size: size }); });
       });
@@ -4295,7 +4336,7 @@ window.runPreviewTests = function () {
       return eachCase(cases, function (one, check) {
         script(set({ minLines: one.lines[0], maxLines: one.lines[1], minItems: one.items[0], maxItems: one.items[1], itemScale: one.size }));
         return page.fit().then(function () {
-          var fit = fitted(f, entries), want = Math.min(entries.length, one.items[1]), missing = Math.max(0, one.items[0] - entries.length);
+          var fit = fitted(f, entries), want = Math.min(entries.length, one.items[1]), missing = missingLines(entries, one.items[0]);
           check(fit.count === want && page.whole(entries) === want, 'asks for ' + fit.count + ' and shows ' + page.whole(entries) + ' whole clips instead of ' + want);
           // A missing clip is as high as one with the minimum number of lines.
           if (missing) check(fit.spare >= missing * fit.step - 1 && fit.spare < (missing + 1) * fit.step, 'keeps ' + fit.spare + ' px for ' + missing + ' missing clips of ' + fit.step);
@@ -4305,7 +4346,8 @@ window.runPreviewTests = function () {
   });
 
   contract('the clip size and the panel scale size the clips, never their width or the header', function (f, set) {
-    var clip = f.add('size-text', 'One line', false), image = f.add('size-image', 'Image', false, 'image');
+    // In a grid the image does not stand beside the text it is compared with.
+    var clip = f.add('size-text', 'One line', false), beside = f.add('size-beside', 'Beside', false), image = f.add('size-image', 'Image', false, 'image');
     var header = f.host.querySelector('.category-header-container'), base, cases = [];
     [1, 1.5, 2].forEach(function (scale) { [50, 80, 100, 150, 200].forEach(function (size) { cases.push({ scale: scale, size: size }); }); });
     // "Scale content with the panel" off keeps the page's scale at 1 in a wider panel.
@@ -4854,6 +4896,22 @@ window.runPreviewTests = function () {
       });
     }).then(function () { window.setTimeout = later; f.storeRule = f.onStoreReply = null; }, function (error) { window.setTimeout = later; throw error; });
   }); });
+  contract('switching Show original off hides the text before the next line of the script', function (f, set) {
+    var entries = [f.add('again-long', 'secret original token with words for more than one line of a card, whatever its width'), f.add('again-short', 'secret note here')];
+    entries.forEach(function (e) { f.storage.setItem(storageKey(e.item.id), 'Safe'); });
+    script(set({ clipboardSearch: false }));
+    return entries.reduce(function (chain, e) {
+      return chain.then(function () { return openMenu(e); }).then(function () { revealCell(e).click(); return settle(); }).then(function () {
+        assert(nativeTextShown(e), 'Show original shows nothing for ' + e.item.id);
+        return openMenu(e);
+      }).then(function () {
+        revealCell(e).click();
+        assert(!nativeTextShown(e), 'the text of ' + e.item.id + ' still shows when its label is back on');
+        return settle();
+      });
+    }, settle());
+  });
+
   contract('one clip whose name fails does not stop the others from being given back', function (f, set) {
     var secret = 'PRIVATE-EXAMPLE', entries = [0, 1, 2, 3].map(function (n) { return f.add('fail-' + n, secret + n); });
     f.enableNativeTemplate(entries[0]);
@@ -4998,6 +5056,270 @@ window.runPreviewTests = function () {
   });
 
   // A focused row taller than the list shows its top right under the header.
+  // Themes that show the clips as cards in a grid.
+  var GRIDS = (function () {
+    var source = scalingAssets.script, start = source.indexOf('var presets = {');
+    return CONTRACT_LOOKS.filter(function (name) {
+      var at = source.indexOf('\n        ' + name + ': {', start), end = source.indexOf('\n        }', at);
+      return name && source.substring(at, end).indexOf(' grid: {') >= 0;
+    });
+  })();
+  function eachGrid(name, callback) {
+    GRIDS.forEach(function (theme) {
+      test('Grid, ' + theme + ': ' + name, function (f) {
+        return callback(f, function (settings) { return Object.assign({}, themed(settings), {theme:theme}); }, theme);
+      });
+    });
+  }
+  // Windows' own keyboard and scroll handlers, whole, over the test's rows.
+  function windowsKeys(f, scroller) {
+    var refuse = function (error) { throw error; }, Fault = function (what, why) { return new Error(what + ': ' + why); };
+    var layout = new Function('n', 'o', scalingAssets.nativeDom + ';return r;')({ YT: { getDomNodeDescription: function (n) { return n && (n.id || n.className); }, logCaughtError: refuse }, iK: Fault }, ['ltr', 'rtl', 'auto']);
+    var scope = { Dom: { J: layout }, Telemetry: { iK: Fault }, SuggestionUi: { WE: [], pI: { EscapeKey: 0 }, Kj: { CustomClickableAttribute: scalingAssets.nativeClickableAttribute } },
+      ScrollConstants: { lineScrollDeltaPx: 32 }, MathHelper: { clamp: function (v, range) { return Math.min(Math.max(range.min, v), range.max); } },
+      Velocity: { u: { instance: { isEnabled: function () { return false; } } } }, FeatureGroup: { m: {} }, FlyoutFocusBound: { instance: { onEscapeKeyUp: function () { return false; } } },
+      KeyboardFocusInEvent: function () { return new Event('keyboardfocusin'); } };
+    var names = Object.keys(scope), values = names.map(function (n) { return scope[n]; });
+    var Scroll = Function.apply(null, names.concat(scalingAssets.nativeScrollHandler + ';return ScrollHandler;')).apply(null, values);
+    var Keys = Function.apply(null, names.concat(scalingAssets.nativeKeyboardHandler + ';return KeyboardEventHandler;')).apply(null, values);
+    var scroll = new Scroll(), working = false;
+    scroller.classList.add('js-scroll-root'); scroller.classList.add('paging-vertical');
+    f.host.classList.add('js-category-container'); f.host.classList.add('js-tabstop-container');
+    f.native.model.keyboardEventHandler = new Keys(function () { return true; }, {}, scroll, function () { return false; }, function () { return false; },
+      function (on) { if (on !== undefined) working = on; return working; });
+    return { scroll: scroll, press: function (key) {
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: key, bubbles: true, cancelable: true }));
+      return turn();
+    } };
+  }
+
+  eachGrid('every navigation key goes to the clip that stands there and keeps it in view', function (f, set) {
+    var entries = [], keys;
+    for (var i = 0; i < 13; i++) {
+      entries.push(f.add('grid-' + i, i === 5 ? 'Image' : (i % 3 ? 'Odd clip ' : 'Kept clip ') + i, i % 2 === 0, i === 5 ? 'image' : 'text'));
+      entries[i].row.setAttribute(scalingAssets.nativeClickableAttribute, 'true');
+      entries[i].row.setAttribute('aria-posinset', i + 1);
+    }
+    // The lines of the clips shown, by where they stand.
+    function lines() {
+      var all = [];
+      visibleRows(entries).forEach(function (e) {
+        var top = Math.round(e.row.getBoundingClientRect().top), line = all[all.length - 1];
+        if (!line || line.top !== top) all.push(line = { top: top, rows: [] });
+        line.rows.push(e.row);
+      });
+      return all.map(function (l) { return l.rows; });
+    }
+    function name(row) { var i = entries.map(function (e) { return e.row; }).indexOf(row); return i < 0 ? 'nothing' : 'clip ' + i; }
+    return withPage(f, function (page) {
+      keys = windowsKeys(f, page.scroller);
+      var cases = [];
+      [{}, {pinned:true}, {query:'kept'}].forEach(function (view) { [[0,100],[5,100],[4,100],[5,150],[1,100]].forEach(function (c) {
+        cases.push(Object.assign({ items: c[0], size: c[1], width: 360 }, view));
+      }); });
+      cases.push({ items: 5, size: 100, width: 180 }, { items: 0, size: 200, width: 180, query: 'kept' }, { items: 5, size: 100, width: 360, rtl: true });
+      return eachCase(cases, function (one, check) {
+        page.scroller.style.width = f.host.style.width = one.width + 'px';
+        document.body.dir = one.rtl ? 'rtl' : 'ltr';
+        script(set({ maxItems: one.items, itemScale: one.size }));
+        openPanel(!!one.pinned);
+        // The keys start in the list, not in the search box an open panel focuses.
+        window.__winvPanelTweaks.focusSearch = false;
+        window.__winvPanelTweaks.query = one.query || '';
+        window.__winvPanelTweaks.runPassSync();
+        page.scroller.scrollTop = 0;
+        return (one.items ? page.fit() : page.size(368)).then(function () {
+          var grid = lines(), flat = [].concat.apply([], grid);
+          check(flat.length === (one.pinned ? 7 : one.query ? 5 : 13), 'shows ' + flat.length + ' clips');
+          check(grid[0].length === (one.width === 180 || one.items === 1 ? 1 : 2), 'the first line holds ' + grid[0].length);
+          function at(row) { for (var l = 0; l < grid.length; l++) if (grid[l].indexOf(row) >= 0) return { line: l, column: grid[l].indexOf(row) }; }
+          function press(key, wanted) {
+            var from = document.activeElement;
+            return keys.press(key).then(function () {
+              var now = document.activeElement, r = now.getBoundingClientRect(), footer = document.querySelector('.winv-theme-footer').getBoundingClientRect();
+              var top = document.querySelector('.winv-theme-header-host').getBoundingClientRect().bottom, bottom = Math.min(footer.top, page.real);
+              check(wanted ? wanted.indexOf(now) >= 0 : flat.indexOf(now) >= 0, key + ' from ' + name(from) + ' went to ' + name(now) + ' instead of ' + (wanted || []).map(name));
+              check(r.height > bottom - top ? r.top >= top - 1 && r.top <= top + 1.5 : r.top >= top - 1 && r.bottom <= bottom + 1, key + ' left ' + name(now) + ' at ' + Math.round(r.top) + '-' + Math.round(r.bottom) + ' in ' + Math.round(top) + '-' + Math.round(bottom));
+            });
+          }
+          function run(steps) { return steps.reduce(function (chain, step) { return chain.then(step); }, Promise.resolve()); }
+          function vertical(key) { return function () {
+            var p = at(document.activeElement);
+            if (!p) { check(false, key + ' starts at ' + name(document.activeElement)); return; }
+            var next = grid[p.line + (key === 'ArrowDown' ? 1 : -1)];
+            // Below or above; a clip across both columns has two above it.
+            return press(key, next ? grid[p.line].length === 1 || next.length === 1 ? next : [next[p.column]] : [document.activeElement]);
+          }; }
+          var there = [], back = [], order = [], reverse = [];
+          flat.forEach(function (row, i) {
+            order.push(function () { return press(one.rtl ? 'ArrowLeft' : 'ArrowRight', [flat[(i + 1) % flat.length]]); });
+            reverse.push(function () { return press(one.rtl ? 'ArrowRight' : 'ArrowLeft', [flat[(flat.length * 2 - i - 1) % flat.length]]); });
+          });
+          for (var l = 1; l < grid.length; l++) { there.push(vertical('ArrowDown')); back.push(vertical('ArrowUp')); }
+          flat[0].focus();
+          return run(order).then(function () { return run(reverse); }).then(function () { return run(there); }).then(function () {
+            check(grid[grid.length - 1].indexOf(document.activeElement) >= 0, 'Down did not reach the last line');
+            return run(back);
+          }).then(function () { return press('End', [flat[flat.length - 1]]); }).then(function () { return press('Home', [flat[0]]); }).then(function () {
+            // Down and up the second column too.
+            if (grid[0].length < 2) return;
+            grid[0][1].focus();
+            return run(there).then(function () { return run(back); });
+          }).then(function () {
+            flat[0].focus();
+            var pages = [];
+            for (var n = 0; n < flat.length; n++) pages.push(function () { return press('PageDown'); });
+            return run(pages);
+          }).then(function () {
+            check(grid[grid.length - 1].indexOf(document.activeElement) >= 0, 'Page Down ends at ' + name(document.activeElement));
+            var pages = [];
+            for (var n = 0; n < flat.length; n++) pages.push(function () { return press('PageUp'); });
+            return run(pages);
+          }).then(function () {
+            check(grid[0].indexOf(document.activeElement) >= 0, 'Page Up ends at ' + name(document.activeElement));
+            var entry = entries[entries.map(function (e) { return e.row; }).indexOf(flat[2] || flat[0])], before = entry.item.selected;
+            entry.row.focus();
+            return keys.press('Enter').then(function () { check(entry.item.selected === before + 1, 'Enter did not paste the focused clip'); });
+          });
+        });
+      });
+    }).then(function () { document.body.dir = 'ltr'; }, function (error) { document.body.dir = 'ltr'; throw error; });
+  });
+
+  eachGrid('deleting a clip focuses the next one, in view and at the deleted place', function (f, set) {
+    var entries = [], keys;
+    for (var i = 0; i < 9; i++) {
+      entries.push(f.add('gone-' + i, 'Clip ' + i, false));
+      entries[i].row.setAttribute(scalingAssets.nativeClickableAttribute, 'true');
+    }
+    return withPage(f, function (page) {
+      keys = windowsKeys(f, page.scroller);
+      script(set({ clipboardSearch: false, maxItems: 5 }));
+      function remove(i) {
+        var entry = entries[i];
+        // Windows moves the focus to a sibling, then takes the clip away.
+        entry.row.focus();
+        assert(keys.scroll.tryMoveFocusToSibling(entry.row), 'Windows found no clip to focus');
+        entry.row.parentNode.removeChild(entry.row);
+        f.list.items.remove(entry.item); entries.splice(i, 1);
+        return page.fit().then(function () {
+          var next = entries[Math.min(i, entries.length - 1)].row, r = next.getBoundingClientRect();
+          assert(document.activeElement === next, 'the focus is not on the clip that took the place of clip ' + i);
+          assert(r.top >= document.querySelector('.winv-theme-header-host').getBoundingClientRect().bottom - 1 &&
+            r.bottom <= document.querySelector('.winv-theme-footer').getBoundingClientRect().top + 1, 'the focused clip is out of view');
+          assert(entries.every(function (e, n) { return e.row.hasAttribute('data-winv-wide') === (n === 4); }), 'the fifth clip does not take the whole width');
+          assert(fitted(f, entries).count === Math.min(5, entries.length), 'the panel fits ' + fitted(f, entries).count + ' of ' + entries.length + ' clips');
+        });
+      }
+      return page.fit().then(function () { return remove(0); }).then(function () { return remove(3); }).then(function () { return remove(4); }).then(function () { return remove(5); })
+        .then(function () { return remove(4); }).then(function () { return remove(1); });
+    });
+  });
+
+  var CHIPS = { paper: { at: 6, line: 18, pad: 6, border: 0, font: 11 }, neo: { at: 7, line: 15, pad: 5, border: 2, font: 12, top: true } };
+  eachGrid('the parts of a card stay clear of each other at every clip size and width', function (f, set, theme) {
+    var kinds = { url:'github.com/jayll1303', cmd:'git log --oneline --graph --decorate --all', hex:'#E97752', note:'Meet at 10 tomorrow by the lake', mail:'someone@example.com',
+      txt:'A longer text that goes on over more than the two lines of a card, whatever its width', path:'/srv/projects/sample-app/releases/summary-final.json' };
+    var entries = Object.keys(kinds).map(function (k, i) { return f.add('part-' + k, kinds[k], i === 1); }), cases = [];
+    entries.push(f.add('part-image', 'Image', false, 'image'), f.add('part-label', 'Hidden original'));
+    f.storage.setItem(storageKey(entries[8].item.id), 'Work email');
+    entries.forEach(addPinAction);
+    windowsWrappers(f);
+    [180, 250, 360, 540].forEach(function (width) { [50, 100, 150, 200].forEach(function (size) { cases.push({ width: width, size: size }); }); });
+    return eachCase(cases, function (one, check) {
+      f.host.style.width = one.width + 'px';
+      script(set({ itemScale: one.size, maxItems: 0 }));
+      return settle().then(function () { window.__winvPanelTweaks.runPassSync(); }).then(function () {
+        entries.forEach(function (e) {
+          var name = e.item.id, row = e.row.getBoundingClientRect(), s = getComputedStyle(e.row, ':after');
+          // EdgeHTML gives neither place nor size of a generated box: the label's
+          // corner, spacing and font are those each theme draws it with.
+          var look = CHIPS[theme], k = one.size / 100, edge = (theme === 'neo' ? 2 : 0) * k, pen = document.createElement('canvas').getContext('2d');
+          pen.font = s.fontWeight + ' ' + look.font * k + 'px "Segoe UI"';
+          var mark = (e.row.parentNode.hasAttribute('data-winv-narrow') ? '' : 'Alt ') + e.row.getAttribute('data-winv-index');
+          var high = (look.line + 2 * look.border) * k, wide = pen.measureText(mark).width + 2 * (look.pad + look.border) * k;
+          var right = row.right - edge - look.at * k, top = look.top ? row.top + edge + look.at * k : row.bottom - edge - look.at * k - high;
+          var chip = { left: right - wide, right: right, top: top, bottom: top + high };
+          check(high > 5 && wide > 5 && chip.top >= row.top && chip.bottom <= row.bottom, name + ' has its Alt label at ' + JSON.stringify(chip));
+          function apart(node, what) {
+            var r = node.getBoundingClientRect();
+            if (!r.width) return;
+            check(r.right <= chip.left + 1 || r.left >= chip.right - 1 || r.bottom <= chip.top + 1.5 || r.top >= chip.bottom - 1.5, name + ' has its ' + what + ' under the Alt label: ' + [r.left, r.right, r.top, r.bottom].map(Math.round) + ' and ' + [chip.left, chip.right, chip.top, chip.bottom].map(Math.round));
+            check(r.left >= row.left - 1 && r.right <= row.right + 1 && r.top >= row.top - 1 && r.bottom <= row.bottom + 1, name + ' has its ' + what + ' outside the card');
+          }
+          var text = e.row.querySelector('.winv-preview-label') || e.row.querySelector('.clipboard-history-items-list-item-text');
+          if (text) apart(text, 'text');
+          each(e.row.querySelectorAll('.clipboard-history-items-list-item-actions-primary-view .clipboard-history-items-list-item-action'), function (a) { apart(a, 'actions'); });
+          // One line holds a link, a command and a path, so no word breaks in two.
+          if (/url|cmd|path/.test(name)) check(near(text.getBoundingClientRect().height, 20 * one.size / 100, 3 * one.size / 100), name + ' breaks over lines');
+        });
+      });
+    });
+  });
+
+  contract('the text of a selected clip is never under its buttons and does not move', function (f, set, theme) {
+    var texts = { short: 'git status', cmd: 'git status --short --branch --untracked-files', note: 'Meet at 10 tomorrow by the lake', url: 'https://github.com/jayll1303/projects/list', hex: '#E97752', mail: 'someone.else@example.com',
+      txt: 'A longer text that goes on over more than the two lines of a card, whatever its width', path: '/srv/projects/sample-app/releases/summary-final.json' };
+    var entries = [], cases = [];
+    [false, true].forEach(function (pinned) { Object.keys(texts).forEach(function (k) { entries.push(f.add((pinned ? 'pinned-' : '') + k, texts[k], pinned)); }); });
+    ['Work email', 'Work email for the night shift and the weekend'].forEach(function (label, i) { var e = f.add('label-' + i, 'Hidden original ' + i); f.storage.setItem(storageKey(e.item.id), label); entries.push(e); });
+    var image = f.add('image', 'Image', false, 'image'); entries.push(image);
+    entries.forEach(addPinAction);
+    windowsWrappers(f); f.host.style.width = '360px';
+    [[0,0],[1,1]].forEach(function (lines) { [100, 150].forEach(function (size) { [true, false].forEach(function (marks) { cases.push({ lines: lines, size: size, marks: marks }); }); }); });
+    return eachCase(cases, function (one, check) {
+      document.activeElement && document.activeElement.blur();
+      script(set({ itemScale: one.size, minLines: one.lines[0] || (theme ? 0 : 3), maxLines: one.lines[1] || (theme ? 0 : 3), quickPaste: one.marks, maxItems: 0 }));
+      return settle().then(function () { window.__winvPanelTweaks.runPassSync(); }).then(function () {
+        entries.forEach(function (e) {
+          var k = one.size / 100, name = e.item.id, bar = e.row.querySelector('.clipboard-history-items-list-item-actions-primary-view');
+          var text = e.row.querySelector('.winv-preview-label') || e.row.querySelector('.clipboard-history-items-list-item-text');
+          function place() { var row = e.row.getBoundingClientRect(), r = text ? text.getBoundingClientRect() : { left: row.left, top: row.top, height: 0 }; return [r.left - row.left, r.top - row.top, r.height, row.height]; }
+          var before = place(), content = e.row.querySelector('.clipboard-history-items-list-item-content');
+          [e.row, bar.querySelector('.clipboard-history-items-list-item-action,.native-more') || bar.lastElementChild].forEach(function (target, i) {
+            if (i && !target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+            target.focus();
+            var what = name + (i ? ' with a button focused' : ' selected'), b = bar.getBoundingClientRect(), row = e.row.getBoundingClientRect(), after = place();
+            check(document.activeElement === target, what + ' has no focus');
+            check(after.every(function (v, n) { return near(v, before[n]); }), what + ' moves its text from ' + before + ' to ' + after);
+            check(b.left >= row.left && b.right <= row.right && b.top >= row.top - 1 && b.bottom <= row.bottom + 1, what + ' has its buttons outside the clip');
+            if (!text) {
+              // A list draws an image's name beside it, up to the padding.
+              if (theme && GRIDS.indexOf(theme) < 0) check(content.getBoundingClientRect().right - parseFloat(getComputedStyle(content).paddingRight) <= b.left + 1, what + ' has its name under the buttons');
+              return;
+            }
+            var t = text.getBoundingClientRect();
+            check(t.right <= b.left + 1 || t.bottom <= b.top + 1.5 * k || t.top >= b.bottom - 1.5 * k, what + ' has its text at ' + [t.left, t.right, t.top, t.bottom].map(Math.round) + ' and its buttons at ' + [b.left, b.right, b.top, b.bottom].map(Math.round));
+            check(t.width >= 2 * 13 * k, what + ' shows ' + t.width + ' px of its text');
+            if (text.scrollWidth > text.clientWidth + 1) check(getComputedStyle(text).textOverflow === 'ellipsis', what + ' cuts its text without an ellipsis');
+          });
+        });
+      });
+    });
+  });
+
+  contract('ordinary text and file names are not taken for commands or links', function (f, set, theme) {
+    if (!theme) return settle();
+    var kinds = {
+      cmd: ['git status', 'git commit -m "Fix the build"', 'npm install', 'npm run build', 'docker compose up -d', 'cargo build', 'go test ./...', 'make -j8', 'make install', 'python main.py',
+        'node server.js', 'cd src', 'cd ..', 'ls -la', 'cat notes.txt', 'curl https://example.com', 'code .', 'echo $HOME', 'set PATH=C:\\Tools', 'export NAME=value', 'dir /b', 'sudo reboot', 'mkdir build',
+        '$ deploy now', '> npm test', 'PS C:\\Work> Get-ChildItem', '#!/bin/sh\necho hi', 'winget upgrade', 'kubectl get pods'],
+      url: ['https://example.com/a?b=c', 'http://localhost:3000', 'www.example.org', 'github.com/jayll1303', 'docs.example.com', 'example.co.uk/page', 'example.io:8080/x', 'EXAMPLE.COM'],
+      text: ['Make sure to call back', 'make sure to call', 'Set up the meeting', 'set the table for six', 'Code review at 3', 'code review at three', 'Go to the shop', 'go home early', 'Start with the summary',
+        'start again on Monday', 'Export the report', 'Echo is loud', 'Cat food and milk', 'Node 5 is down', 'Python is a snake', 'Yarn for the scarf', 'Docker is down again', 'git is hard to learn', 'type your name here',
+        'curl your hair', 'cmd', 'notes.txt', 'index.html', 'main.py', 'readme.md', 'setup.exe', 'photo.jpeg', 'app.js', 'e.g. this one', '3.14', 'v1.7.0', '> 5 people', 'end.Then']
+    }, entries = [];
+    Object.keys(kinds).forEach(function (kind) { kinds[kind].forEach(function (text) { entries.push({ kind: kind, text: text, entry: f.add('kind-' + entries.length, text, false) }); }); });
+    script(set({ maxItems: 0 }));
+    return settle().then(function () {
+      var wrong = entries.filter(function (e) {
+        var got = e.entry.row.getAttribute('data-winv-row');
+        return e.kind === 'text' ? got !== 'note' && got !== 'txt' : got !== e.kind;
+      });
+      assert(!wrong.length, wrong.map(function (e) { return e.text + ' is ' + e.entry.row.getAttribute('data-winv-row'); }).join(' | '));
+    });
+  });
+
   eachTheme('Command shows the top of a clip taller than the list when a key focuses it', function (f) {
     var lines = [1, 14, 1, 14, 1, 1, 14], entries = lines.map(function (n, i) { return f.add('high-' + i, n > 1 ? manyLines(n) : 'Clip ' + i, false); });
     var rows = entries.map(function (e) { return e.row; }), cases = [], tall = 0;
@@ -5049,6 +5371,8 @@ window.runPreviewTests = function () {
   eachTheme('Command does not move a clip taller than the list away from a mouse button', function (f) {
     var short = f.add('press-a', 'Short', false), long = f.add('press-b', manyLines(14), false);
     return withPage(f, function (page) {
+      // One column, so the long card stands under the short one.
+      if (look.grid) page.scroller.style.width = f.host.style.width = '280px';
       script(themed({ minItems: 1, maxItems: 0, minLines: 1, maxLines: 10, clipboardSearch: false }));
       return page.size(200).then(function () {
         short.row.focus();
@@ -5062,7 +5386,7 @@ window.runPreviewTests = function () {
     });
   });
 
-  eachTheme('Command keeps its marks in line in rows of several text lines and a label on one line', function (f) {
+  eachList('Command keeps its marks in line in rows of several text lines and wraps a long label like a text', function (f) {
     var short = f.add('tall-short', 'Short', false), long = f.add('tall-long', manyLines(9)), code = f.add('tall-cmd', 'git status\ngit log', false);
     var label = f.add('tall-label', manyLines(9)), image = f.add('tall-image', 'Image', false, 'image'), link = f.add('tall-link', 'https://example.com/' + new Array(40).join('path/'), false);
     var entries = [short, long, code, label, image, link], masked = 'A long label ' + new Array(20).join('that keeps going ');
@@ -5070,7 +5394,7 @@ window.runPreviewTests = function () {
     entries.forEach(addPinAction);
     windowsWrappers(f);
     var cases = [];
-    [[1,3],[2,5],[5,5]].forEach(function (lines) { [100, 150].forEach(function (size) { cases.push({ lines: lines, size: size }); }); });
+    [[1,3],[2,5],[3,3],[5,5]].forEach(function (lines) { [100, 150].forEach(function (size) { cases.push({ lines: lines, size: size }); }); });
     function middle(node) { var r = node.getBoundingClientRect(); return (r.top + r.bottom) / 2; }
     return eachCase(cases, function (one, check) {
       script(themed({minLines:one.lines[0], maxLines:one.lines[1], itemScale:one.size}));
@@ -5088,11 +5412,19 @@ window.runPreviewTests = function () {
           check(getComputedStyle(content).alignItems === 'center' && near(middle(content), center, 1.5) && near(content.getBoundingClientRect().height, heightOf(e), 1.5), name + ' has icons off the middle');
           check(getComputedStyle(e.row, ':after').top === '50%', name + ' has its Alt label at ' + getComputedStyle(e.row, ':after').top);
         });
+        // The actions of the selected clip hide no part of a line.
+        check(one.size > 100 || label.row.parentNode.hasAttribute('data-winv-roomy'), 'no room is kept for the actions');
+        if (label.row.parentNode.hasAttribute('data-winv-roomy')) [long, code, label, link].forEach(function (e) {
+          var words = (e.row.querySelector('.winv-preview-label') || e.row.querySelector('.clipboard-history-items-list-item-text')).getBoundingClientRect();
+          var bar = e.row.querySelector('.clipboard-history-items-list-item-actions-primary-view').getBoundingClientRect();
+          check(words.right <= bar.left + 1 && (e === long || e === code || words.right > bar.left - 34 * k), e.item.id + ' has text from ' + words.left + ' to ' + words.right + ' and actions from ' + bar.left);
+        });
         var text = label.row.querySelector('.winv-preview-label');
-        check(near(text.getBoundingClientRect().height, 20 * k) && getComputedStyle(text).whiteSpace !== 'pre-wrap', 'a label takes more than one line');
-        check(!nativeTextShown(label) && near(heightOf(label), (look.row + 20 * (one.lines[0] - 1)) * k, 1.5), 'a labeled clip shows its text or its length');
+        var shown = Math.min(one.lines[1], Math.round(text.scrollHeight / 20 / k));
+        check(shown > 1 && near(text.getBoundingClientRect().height, 20 * k * shown), 'a long label shows ' + text.getBoundingClientRect().height + ' px instead of ' + shown + ' lines');
+        check(!nativeTextShown(label) && near(heightOf(label), (look.row + 20 * (Math.max(one.lines[0], shown) - 1)) * k, 1.5), 'a labeled clip shows its text or its length');
         check(link.row.scrollWidth <= link.row.clientWidth + 1, 'a long link runs out of its row');
-        check(near(heightOf(image), look.row * k, 1.5), 'an image row is ' + heightOf(image) + ' px high');
+        check(near(heightOf(image), (look.image || look.row) * k, 1.5), 'an image row is ' + heightOf(image) + ' px high');
       });
     });
   });
@@ -5107,6 +5439,321 @@ window.runPreviewTests = function () {
         assert(footer.height <= baseHintHeight() + look.row + 1, 'the key hints cover ' + footer.height + ' px of a clip that does not fit');
       });
     });
+  });
+
+  // Windows' own animation manager over the test's rows: it puts the classes on
+  // them, counts the ends of the animations it waits for and gives up after two
+  // seconds, which no case here may need.
+  function windowsMotion(f, off) {
+    var gaveUp = [];
+    function Wait(ms, _, options) { this.ms = ms; this.options = options || {}; }
+    Wait.prototype.startAsync = function () {
+      var self = this;
+      this.promise = this.promise || new Promise(function (done) { self.done = done; });
+      this.timer = this.timer || setTimeout(function () { gaveUp.push(1); self.options.timeoutResultFunction && self.options.timeoutResultFunction(); self.done(); }, this.ms);
+      return this.promise;
+    };
+    Wait.prototype.resolve = function (value) { clearTimeout(this.timer); if (this.done) this.done(value); };
+    function nothing() {}
+    var scope = { ko: ko, TimeoutPromise: Wait, Types: { H6: Object.keys }, NativeBridgeEnums: { gF: {}, $2: {} },
+      Telemetry: { YT: { reportProductAndServicePerformance: nothing, reportSoftwareSetupAndInventory: nothing }, rP: {}, MJ: {}, JJ: {}, iK: Error },
+      VersionCheckedNativeBridge: { N_: function () { return { animationsEnabled: !off }; }, bW: nothing, Ke: nothing, c1: nothing },
+      Resources: { E: { instance: { documentBodyDirectionAttributeValue: function () { return document.body.dir; } } } },
+      requestAnimationFrameAsync: function (callback) { return new Promise(function (done) { requestAnimationFrame(function () { done(callback()); }); }); } };
+    var names = Object.keys(scope);
+    var native = Function.apply(null, names.concat(scalingAssets.nativeAnimationManager + ';return { Manager: AnimationManager, Name: AnimationName };')).apply(null, names.map(function (n) { return scope[n]; }));
+    var manager = new native.Manager(), end = manager.onAnimationEnd.bind(manager), watches = [], prefix = 'clipboard-history-items-list-item-';
+    f.host.addEventListener('animationend', end);
+    if (off) document.body.classList.add('animations-disabled');
+    f.entries().forEach(function (entry) {
+      var item = entry.item, row = entry.row;
+      item.itemAnimationDelaySeconds = ko.observable(0); item.clearAllShiftAnimationTranslateDistancePx = ko.observable(0);
+      item.isClearAllApplicable = function () { return !item.isPinned(); };
+      item.getRenderedItemDimensionsForLayout = function () { var r = row.getBoundingClientRect(); return { startInLayout: r.top, endInLayout: r.bottom, sizeInLayout: r.height }; };
+      item.motion = ko.observable('');
+      // The row's bindings in Windows' template.
+      watches.push(ko.computed(function () {
+        row.style.animationDelay = item.itemAnimationDelaySeconds() + 's';
+        row.style.setProperty('--clear-all-shift-animation-translate-distance', item.clearAllShiftAnimationTranslateDistancePx() + 'px');
+        var on = { 'clear-all-items': !item.isPinned() && manager.isAnimatingClipboardHistoryClearAll(), 'clear-all-items-shift-not-cleared': item.isPinned() && manager.isAnimatingClipboardHistoryClearAllShiftNotCleared(),
+          'remove-item-target-item': item.isItemBeingRemovedFromList() && manager.isAnimatingClipboardHistoryRemoveItemTargetItem(),
+          'remove-item-move-up-subsequent-item': item.isItemSubsequentToItemBeingRemovedFromList() && manager.isAnimatingClipboardHistoryRemoveItemMoveUpSubsequentItems(),
+          'slide-in-secondary-view': item.motion() === 'in', 'slide-out-secondary-view': item.motion() === 'out' };
+        Object.keys(on).forEach(function (name) { row.classList[on[name] ? 'add' : 'remove'](prefix + name); });
+      }));
+      item.hideSecondaryViewAsync = function () {
+        if (!item.secondaryShown() || item.motion() === 'out') return Promise.resolve();
+        item.motion('out');
+        return manager.startAnimationAsync(native.Name.clipboardHistorySecondaryViewHorizontallySlideOut).then(function () {
+          item.motion(''); item.secondaryShown(false);
+        });
+      };
+      item.showSecondaryViewAsync = function () {
+        f.entries().forEach(function (other) { if (other !== entry) other.item.hideSecondaryViewAsync(); });
+        item.motion('in'); item.secondaryShown(true);
+        return manager.startAnimationAsync(native.Name.clipboardHistorySecondaryViewHorizontallySlideIn).then(function () {
+          if (item.motion() === 'in') item.motion('');
+          entry.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view>.clipboard-history-items-list-item-action').focus();
+        });
+      };
+      entry.row.querySelector('.native-more').onclick = function (event) { event.stopPropagation(); item.opening = item.showSecondaryViewAsync(); };
+    });
+    var list = { items: f.list.items, isHorizontalLayout: function () { return false; } };
+    return { gaveUp: gaveUp, remove: function (i) { return manager.animateClipboardHistoryRemoveItemAsync(i, list); }, clear: function () { return manager.animateClipboardHistoryClearAllAsync(list); },
+      dispose: function () { watches.forEach(function (w) { w.dispose(); }); f.host.removeEventListener('animationend', end); document.body.classList.remove('animations-disabled'); } };
+  }
+  // What each frame shows until the promise is done and for some time after.
+  function frames(read, promise, after) {
+    var seen = [], going = true, started = Date.now();
+    function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+    (function frame() { if (!going) return; seen.push({ at: Date.now() - started, value: read() }); requestAnimationFrame(frame); })();
+    return Promise.resolve(promise).then(function () { return wait(after || 0); }).then(function () { going = false; seen.push({ at: Date.now() - started, value: read() }); return seen; });
+  }
+  function motion(name, callback) {
+    CONTRACT_LOOKS.slice(1).forEach(function (theme) {
+      [true, false].forEach(function (on) {
+        test('Motion, ' + theme + (on ? '' : ', animation effects off') + ': ' + name, function (f) {
+          var windows;
+          return callback(f, function (settings) { return Object.assign({}, themed(Object.assign({ clipboardSearch: false, animations: on }, settings)), { theme: theme }); },
+            function () { return windows = windowsMotion(f, !on); }, theme, on).then(function () {
+            assert(!windows.gaveUp.length, 'Windows waited in vain for the end of ' + windows.gaveUp.length + ' animations');
+          }).then(function () { windows.dispose(); }, function (error) { if (windows) windows.dispose(); throw error; });
+        });
+      });
+    });
+  }
+  function placesOf(entries) {
+    var from = entries[0].row.parentNode.getBoundingClientRect();
+    return entries.map(function (e) { var r = e.row.getBoundingClientRect(); return [r.left - from.left, r.top - from.top]; });
+  }
+  // The largest distance between two lists of places.
+  function drift(a, b) {
+    return a.reduce(function (most, one, i) { return Math.max(most, Math.abs(one[0] - b[i][0]), Math.abs(one[1] - b[i][1])); }, 0);
+  }
+  function motionClips(f, count) {
+    var entries = [];
+    for (var i = 0; i < count; i++) entries.push(f.add('move-' + i, i === 1 ? 'Image' : i === 3 ? 'git status' : i === 4 ? '#E97752' : 'Clip ' + i, i % 4 === 2, i === 1 ? 'image' : 'text'));
+    return entries;
+  }
+
+  motion('a clip and its parts stand still while its menu opens, closes and gives way to another', function (f, set, start, theme, on) {
+    var entries = motionClips(f, 9);
+    // Everything a clip shows, except its menu.
+    function still() {
+      var all = [];
+      entries.forEach(function (e) {
+        each(e.row.querySelectorAll('.clipboard-history-items-list-item-content,.clipboard-history-items-list-item-text,.clipboard-history-items-list-item-imageframe,.native-more'), function (n) {
+          var r = n.getBoundingClientRect(); all.push([r.left, r.top]);
+        });
+        var r = e.row.getBoundingClientRect(); all.push([r.left, r.top]);
+      });
+      return all;
+    }
+    function menuOf(e) { return e.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view'); }
+    function watch(e) { return function () { var m = menuOf(e), r = m && m.getBoundingClientRect(); return { still: still(), menu: m && [r.left, r.top, r.right, r.bottom], opacity: m && +getComputedStyle(m).opacity, row: document.activeElement === e.row }; }; }
+    return withPage(f, function (page) {
+      var windows = start();
+      script(set({ maxItems: 5 }));
+      return page.fit().then(function () {
+        return eachCase([0, 1, 2, 4, 8], function (i, check) {
+          var e = entries[i], next = entries[i > 3 ? i - 1 : i + 1], more = e.row.querySelector('.native-more'), before;
+          function steady(seen, what) {
+            var most = seen.reduce(function (most, one) { return Math.max(most, drift(one.value.still, before)); }, 0);
+            check(most <= 1, 'the clips move ' + Math.round(most) + ' px while ' + what);
+            check(seen.length > 3, 'only ' + seen.length + ' frames were seen while ' + what);
+          }
+          // From the keyboard the page clicks the button that has the focus.
+          e.row.focus(); if (i % 2) more.focus();
+          e.row.scrollIntoView(false);
+          return settle().then(function () {
+            before = still(); more.click();
+            return frames(watch(e), e.item.opening, 220);
+          }).then(function (seen) {
+            steady(seen, 'the menu opens');
+            var last = seen[seen.length - 1].value, box = f.host.getBoundingClientRect(), shown = seen.filter(function (one) { return one.value.menu; });
+            check(last.menu && last.menu[0] >= box.left && last.menu[2] <= box.right && last.menu[1] >= 0 && last.menu[3] <= page.real + 1, 'the menu ends at ' + last.menu);
+            check(last.opacity === 1, 'the menu stays at an opacity of ' + last.opacity);
+            // A popup starts a few pixels from its place at most.
+            shown.slice(1).forEach(function (one) { check(Math.abs(one.value.menu[0] - last.menu[0]) < 8 && Math.abs(one.value.menu[1] - last.menu[1]) < 8, 'the menu flies in from ' + one.value.menu); });
+            if (!on || theme === 'terminal') check(shown.slice(1).every(function (one) { return one.value.opacity === 1 && Math.abs(one.value.menu[1] - last.menu[1]) < .5; }), 'the menu moves');
+            check(menuOf(e).contains(document.activeElement), 'the focus is not in the menu');
+            next.row.querySelector('.native-more').click();
+            return frames(watch(next), next.item.opening, 220);
+          }).then(function (seen) {
+            steady(seen, 'another menu opens');
+            check(!menuOf(e) && menuOf(next) && menuOf(next).contains(document.activeElement), 'the first menu stays or the second has no focus');
+            document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true, cancelable: true }));
+            return frames(watch(next), null, 220);
+          }).then(function (seen) {
+            steady(seen, 'the menu closes');
+            check(!menuOf(next) && document.activeElement === next.row, 'the menu did not close or the focus did not return to its clip');
+          });
+        }).then(function () {
+          var before; document.body.dir = 'rtl';
+          return settle().then(function () { before = still(); entries[2].row.querySelector('.native-more').click(); return frames(watch(entries[2]), entries[2].item.opening, 60); }).then(function (seen) {
+            assert(seen.every(function (one) { return drift(one.value.still, before) <= 1; }) && menuOf(entries[2]).contains(document.activeElement), 'a menu in a right-to-left page moves the clips');
+            return entries[2].item.hideSecondaryViewAsync();
+          }).then(function () { document.body.dir = 'ltr'; }, function (error) { document.body.dir = 'ltr'; throw error; });
+        });
+      });
+    });
+  });
+
+  motion('the clips after a deleted one move straight to where they then stand', function (f, set, start, theme, on) {
+    var entries = motionClips(f, 10), windows, complete;
+    script(set({ maxItems: 5 }));
+    return settle().then(function () {
+      windows = start();
+      return eachCase([{ i: 0 }, { i: 3 }, { i: 1, query: 'clip' }, { i: 5 }], function (one, check) {
+        var e = entries[one.i], stay, before, last;
+        window.__winvPanelTweaks.query = one.query || '';
+        script(set({ maxItems: 5, clipboardSearch: !!one.query }));
+        window.__winvPanelTweaks.focusSearch = false;
+        return settle().then(function () { e.row.querySelector('.native-more').click(); return e.item.opening; }).then(settle).then(function () {
+          stay = entries.filter(function (other) { return other !== e && other.row.offsetHeight; });
+          before = placesOf(stay);
+          return frames(function () { return placesOf(stay); }, windows.remove(entries.indexOf(e)).then(function (running) { complete = running; }), 0);
+        }).then(function (seen) {
+          last = placesOf(stay);
+          if (!on) check(drift(before, last) <= 1, 'the clips move without animation effects');
+          entries.splice(entries.indexOf(e), 1);
+          e.row.parentNode.removeChild(e.row); f.list.items.remove(e.item);
+          // Windows' classes stay on the rows for a while.
+          return frames(function () { return placesOf(stay); }, null, 160).then(function (after) {
+            var end = after[after.length - 1].value;
+            if (on) check(drift(last, end) <= 1.5, 'the clips end ' + drift(last, end) + ' px from their place');
+            check(after.slice(1).every(function (now) { return drift(now.value, end) <= 1.5; }), 'the clips jump after the deletion');
+            check(drift(before, end) > 5, 'no clip had to move');
+            // Between the two places, never beyond.
+            seen.forEach(function (now) { now.value.forEach(function (p, i) { [0, 1].forEach(function (axis) {
+              check(p[axis] >= Math.min(before[i][axis], end[i][axis]) - 1.5 && p[axis] <= Math.max(before[i][axis], end[i][axis]) + 1.5, 'clip ' + i + ' strays to ' + p + ' between ' + before[i] + ' and ' + end[i]);
+            }); }); });
+            // The next menu opens while they are still there.
+            entries[4].row.querySelector('.native-more').click();
+            return entries[4].item.opening.then(function () {
+              check(drift(placesOf(stay), end) <= 1.5, 'the next menu moves the clips again');
+              complete(false);
+              return entries[4].item.hideSecondaryViewAsync();
+            }).then(function () { return new Promise(function (resolve) { setTimeout(resolve, 130); }); });
+          });
+        });
+      });
+    }).then(function () { window.__winvPanelTweaks.query = ''; }, function (error) { window.__winvPanelTweaks.query = ''; throw error; });
+  });
+
+  // Windows takes its classes off the rows half a second after a clip is gone,
+  // which can be before, during or after the next deletion.
+  [[150], [350], [540], [700], [150, 'clip'], [350, 'clip']].forEach(function (one) {
+    var gap = one[0], query = one[1] || '';
+    motion('three clips deleted ' + gap + ' ms apart go without a wait' + (query ? ', also while search hides some' : ''), function (f, set, start, theme, on) {
+      var entries = motionClips(f, 12), windows, times = [], picked = [], problems = [];
+      function wait(ms) { return new Promise(function (done) { setTimeout(done, Math.max(0, ms)); }); }
+      function shown() { return entries.filter(function (e) { return !e.row.hasAttribute('data-winv-hidden'); }); }
+      script(set({ maxItems: 5, clipboardSearch: !!query }));
+      window.__winvPanelTweaks.focusSearch = false;
+      window.__winvPanelTweaks.query = query;
+      window.__winvPanelTweaks.runPassSync();
+      // Deletes the clip, and focuses the next one as Windows does.
+      function remove(i, gone) {
+        var e = shown()[i], stay = shown().filter(function (other) { return other !== e; }), from;
+        return wait(gone ? gap - 130 - (Date.now() - gone) : 0).then(function () { e.row.querySelector('.native-more').click(); return e.item.opening; }).then(function () {
+          return wait(gone ? gap - (Date.now() - gone) : 60);
+        }).then(function () {
+          if (!e.row.contains(document.activeElement)) problems.push('the menu of ' + e.item.id + ' has no focus');
+          from = Date.now(); return windows.remove(entries.indexOf(e));
+        }).then(function (complete) {
+          times.push(Date.now() - from); picked.push(e.item.id);
+          var last = placesOf(stay.slice(0, 7));
+          entries.splice(entries.indexOf(e), 1); e.row.parentNode.removeChild(e.row); f.list.items.remove(e.item); stay[i].row.focus();
+          // Its menu went with it.
+          e.item.secondaryShown(false);
+          var at = Date.now();
+          setTimeout(function () { complete(false); }, 500);
+          return turn().then(function () {
+            var now = placesOf(stay.slice(0, 7));
+            if (on && drift(last, now) > 1.5) problems.push('after ' + picked.length + ' the clips end ' + drift(last, now) + ' px from their place');
+            if (document.activeElement !== stay[i].row) problems.push('the next clip has no focus');
+            return at;
+          });
+        });
+      }
+      return settle().then(function () { windows = start(); return remove(1); }).then(function (at) { return remove(1, at); }).then(function (at) { return remove(2, at); }).then(function () {
+        var end = placesOf(shown());
+        return wait(600).then(function () {
+          samples.push({ name: 'deletions', theme: theme, gap: gap, query: query, on: on, ms: times });
+          assert(drift(end, placesOf(shown())) <= 1.5, 'the clips jump when Windows takes its classes off');
+          assert(picked.join() === (query ? 'move-2,move-5,move-7' : 'move-1,move-2,move-4') && f.host.querySelectorAll('li[ux-test-class]').length === 9, 'wrong clips went: ' + picked);
+          assert(!f.host.querySelector('[data-winv-moving]'), 'a clip is still marked as moving');
+          assert(!problems.length, problems.join('; '));
+          // Windows' own times: a third of a second and .033 for each clip down.
+          assert(Math.max.apply(null, times) < 1100, 'the deletions took ' + times.join(', ') + ' ms');
+        });
+      });
+    });
+  });
+  motion('Clear all right after a deletion goes without a wait and leaves the pinned clips in place', function (f, set, start, theme, on) {
+    var entries = motionClips(f, 10), windows, done, from, keep, last;
+    clearAll(f, function () { done = windows.clear(); });
+    script(set({ maxItems: 5 }));
+    return settle().then(function () {
+      windows = start();
+      entries[1].row.querySelector('.native-more').click(); return entries[1].item.opening;
+    }).then(function () { return windows.remove(1); }).then(function (complete) {
+      var e = entries.splice(1, 1)[0]; e.row.parentNode.removeChild(e.row); f.list.items.remove(e.item); e.item.secondaryShown(false);
+      setTimeout(function () { complete(false); }, 500);
+      return settle();
+    }).then(function () {
+      keep = entries.filter(function (e) { return e.item.isPinned(); });
+      f.host.querySelector('.winv-theme-more').click();
+      from = Date.now(); document.querySelector('.winv-theme-menu button').click();
+      return done;
+    }).then(function () {
+      assert(Date.now() - from < 1100, 'Clear all took ' + (Date.now() - from) + ' ms');
+      last = placesOf(keep);
+      entries.forEach(function (e) { if (keep.indexOf(e) < 0) { e.row.parentNode.removeChild(e.row); f.list.items.remove(e.item); } });
+      return frames(function () { return placesOf(keep); }, null, 600);
+    }).then(function (after) {
+      var end = after[after.length - 1].value;
+      if (on) assert(drift(last, end) <= 1.5, 'the pinned clips end ' + drift(last, end) + ' px from their place');
+      assert(after.slice(1).every(function (now) { return drift(now.value, end) <= 1.5; }), 'the pinned clips jump afterwards');
+    });
+  });
+
+  motion('pinned clips move straight to their places when Clear all takes the others', function (f, set, start, theme, on) {
+    var entries = motionClips(f, 10), windows, done, keep;
+    clearAll(f, function () { done = windows.clear(); });
+    script(set({ maxItems: 5 }));
+    return settle().then(function () {
+      windows = start();
+      keep = entries.filter(function (e) { return e.item.isPinned(); });
+      f.host.querySelector('.winv-theme-more').click();
+      document.querySelector('.winv-theme-menu button').click();
+      return done;
+    }).then(function () {
+      var last = placesOf(keep);
+      entries.forEach(function (e) { if (keep.indexOf(e) < 0) { e.row.parentNode.removeChild(e.row); f.list.items.remove(e.item); } });
+      return frames(function () { return placesOf(keep); }, null, 160).then(function (after) {
+        var end = after[after.length - 1].value;
+        if (on) assert(drift(last, end) <= 1.5, 'the pinned clips end ' + drift(last, end) + ' px from their place');
+        assert(after.slice(1).every(function (now) { return drift(now.value, end) <= 1.5; }), 'the pinned clips jump afterwards');
+      });
+    });
+  });
+
+  test('Motion, Windows default: a clip slides aside for its menu, as Windows does it', function (f) {
+    var entries = motionClips(f, 3), windows = windowsMotion(f), content = entries[0].row.querySelector('.clipboard-history-items-list-item-content');
+    script(Object.assign({}, themed({ clipboardSearch: false, animations: true }), { theme: undefined }));
+    return settle().then(function () {
+      entries[0].row.querySelector('.native-more').click();
+      var css = getComputedStyle(content);
+      assert(css.animationName === 'clipboardHistorySecondaryViewHorizontallySlideIn' && css.animationDuration === '0.333s', 'the native animation is ' + css.animationName + ' ' + css.animationDuration);
+      return frames(function () { return content.getBoundingClientRect().left; }, entries[0].item.opening, 0);
+    }).then(function (seen) {
+      assert(Math.max.apply(null, seen.map(function (s) { return s.value; })) - seen[seen.length - 1].value > 20, 'the native clip does not slide');
+      return entries[0].item.hideSecondaryViewAsync();
+    }).then(function () { return windows.remove(0); }).then(function () {
+      assert(getComputedStyle(entries[1].row).animationName === 'clipboardHistoryRemoveItemMoveUpSubsequentItems' && !windows.gaveUp.length, 'the native deletion does not move the next clip');
+    }).then(windows.dispose, function (error) { windows.dispose(); throw error; });
   });
 
   return sequence.then(function () {

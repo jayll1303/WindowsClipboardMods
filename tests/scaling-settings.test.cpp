@@ -22,8 +22,8 @@ struct TestSettings {
     int itemScale = 100;
     bool scaleContent = false;
     int minItems = 1;
-    int minLines = 3;
-    int maxLines = 3;
+    int minLines = 0;
+    int maxLines = 0;
     bool hideAllTabs = false;
     PCWSTR position = L"default";
     int hideOneTab = -1;
@@ -32,14 +32,19 @@ struct TestSettings {
     bool quickPaste = false;
     bool privateBrowsers = false;
     PCWSTR hotkey = L"";
+    // The settings of versions up to 1.7, which may still be stored.
+    int oldMinLines = 0;
+    int oldMaxLines = 0;
 } settings;
 
 int TestGetIntSetting(PCWSTR name, ...) {
     if (wcscmp(name, L"panelWidth") == 0) return settings.width;
     if (wcscmp(name, L"minimumVisibleItems") == 0) return settings.minItems;
     if (wcscmp(name, L"maximumVisibleItems") == 0) return settings.maxItems;
-    if (wcscmp(name, L"minimumTextLines") == 0) return settings.minLines;
-    if (wcscmp(name, L"maximumTextLines") == 0) return settings.maxLines;
+    if (wcscmp(name, L"textLinesMinimum") == 0) return settings.minLines;
+    if (wcscmp(name, L"textLinesMaximum") == 0) return settings.maxLines;
+    if (wcscmp(name, L"minimumTextLines") == 0) return settings.oldMinLines;
+    if (wcscmp(name, L"maximumTextLines") == 0) return settings.oldMaxLines;
     if (wcscmp(name, L"clipboardItemScale") == 0) return settings.itemScale;
     if (wcscmp(name, L"scaleContent") == 0) return settings.scaleContent;
     if (wcscmp(name, L"pinnedView.button") == 0) return settings.pinnedButton;
@@ -61,6 +66,20 @@ PCWSTR TestGetStringSetting(PCWSTR name, ...) {
 }
 void TestFreeStringSetting(PCWSTR) {}
 
+// The mod's own values, which Windhawk keeps between runs.
+std::map<std::wstring, int> storedValues;
+bool storageFails = false;
+int TestGetIntValue(PCWSTR name, int defaultValue) {
+    auto found = storedValues.find(name);
+    return storageFails || found == storedValues.end() ? defaultValue : found->second;
+}
+BOOL TestSetIntValue(PCWSTR name, int value) {
+    if (!storageFails) storedValues[name] = value;
+    return !storageFails;
+}
+
+#define Wh_GetIntValue TestGetIntValue
+#define Wh_SetIntValue TestSetIntValue
 #define Wh_GetIntSetting TestGetIntSetting
 #define Wh_GetStringSetting TestGetStringSetting
 #define Wh_FreeStringSetting TestFreeStringSetting
@@ -197,14 +216,15 @@ int main(int argc, char** argv) {
     if (argc != 2) return 2;
     try {
         int checks = 0;
-        // This release offers Command, Compact and Terminal; other saved values keep the native panel.
-        Check(std::size(kThemes) == 3 && kThemes[0] == L"command" && kThemes[1] == L"compact" &&
-                  kThemes[2] == L"terminal", "Unexpected theme list");
+        // Values this release does not offer keep the native panel.
+        Check(std::size(kThemes) == 6 && kThemes[0] == L"command" && kThemes[1] == L"compact" &&
+                  kThemes[2] == L"terminal" && kThemes[3] == L"oled" && kThemes[4] == L"paper" &&
+                  kThemes[5] == L"neo", "Unexpected theme list");
         themeSetting = L"";
         LoadSettings();
         std::wstring nativeConfig = g_pageConfig;
-        for (auto value : {L"native", L"", L"paper", L"studio", L"shelf", L"oled", L"Terminal",
-                           L"glass", L"neo", L"Compact", L"Command", L"oops'bad"}) {
+        for (auto value : {L"native", L"", L"Paper", L"studio", L"shelf", L"OLED", L"Terminal",
+                           L"glass", L"neo-brutalism", L"Compact", L"Command", L"oops'bad"}) {
             themeSetting = value;
             LoadSettings();
             Check(g_pageConfig == nativeConfig && g_theme.empty(),
@@ -216,7 +236,8 @@ int main(int argc, char** argv) {
         themeSetting = L"";
         LoadSettings();
         nativeConfig = g_pageConfig;
-        for (std::wstring name : {L"command", L"compact", L"terminal"}) {
+        for (auto offered : kThemes) {
+            std::wstring name(offered);
             themeSetting = name.c_str();
             LoadSettings();
             Check(g_theme == name && g_pageConfig == nativeConfig.substr(0, nativeConfig.find(L",pinnedView:")) +
@@ -343,7 +364,11 @@ int main(int argc, char** argv) {
                          PCWSTR expected; };
         for (auto c : {
                  FitCase{1, 0, 3, 3, L"minItems:1,maxItems:0,minLines:3,maxLines:3,"},
-                 {0, -5, 0, 0, L"minItems:1,maxItems:0,minLines:1,maxLines:1,"},
+                 {0, -5, 0, 0, L"minItems:1,maxItems:0,minLines:0,maxLines:0,"},
+                 {1, 5, 0, 2, L"minItems:1,maxItems:5,minLines:1,maxLines:2,"},
+                 {1, 5, 0, 8, L"minItems:1,maxItems:5,minLines:1,maxLines:8,"},
+                 {1, 5, 2, 0, L"minItems:1,maxItems:5,minLines:2,maxLines:3,"},
+                 {1, 5, 6, -1, L"minItems:1,maxItems:5,minLines:6,maxLines:6,"},
                  {5, 2, 4, 2, L"minItems:5,maxItems:5,minLines:4,maxLines:4,"},
                  {3, 8, 2, 6, L"minItems:3,maxItems:8,minLines:2,maxLines:6,"},
                  {200, 300, 200, 300, L"minItems:100,maxItems:100,minLines:100,maxLines:100,"}}) {
@@ -357,6 +382,51 @@ int main(int argc, char** argv) {
                   "Wrong item or line limits in the generated script config");
             checks++;
         }
+        settings = {};
+
+        // What an update finds: Windhawk keeps the settings of an older version
+        // and stores defaults like any other value. Each step is a new load with
+        // the values the mod stored before.
+        struct LinesStep { int minLines, maxLines, oldMinLines, oldMaxLines; PCWSTR expected; };
+        PCWSTR automatic = L",minLines:0,maxLines:0,";
+        std::vector<std::vector<LinesStep>> histories = {
+            // A new installation, then numbers, then automatic again.
+            {{0, 0, 0, 0, automatic}, {3, 3, 0, 0, L",minLines:3,maxLines:3,"}, {0, 0, 0, 0, automatic}},
+            // The old defaults were stored, whether the user chose them or not.
+            {{0, 0, 3, 3, automatic}, {3, 3, 3, 3, L",minLines:3,maxLines:3,"}, {0, 0, 3, 3, automatic}},
+            // An old choice holds until a number is entered, and never comes back.
+            {{0, 0, 1, 5, L",minLines:1,maxLines:5,"}, {0, 0, 1, 5, L",minLines:1,maxLines:5,"},
+             {2, 4, 1, 5, L",minLines:2,maxLines:4,"}, {0, 0, 1, 5, automatic}},
+            {{0, 0, 5, 2, L",minLines:5,maxLines:5,"}, {0, 6, 5, 2, L",minLines:1,maxLines:6,"}, {0, 0, 5, 2, automatic}},
+            {{0, 0, 3, 5, L",minLines:3,maxLines:5,"}, {0, 0, 200, 300, L",minLines:100,maxLines:100,"}},
+            // Settings saved as YAML drop the names the mod no longer has.
+            {{0, 0, 2, 4, L",minLines:2,maxLines:4,"}, {0, 0, 0, 0, automatic}},
+            // Half a pair, or a value nobody could have entered.
+            {{0, 0, 2, 0, automatic}, {0, 0, 0, 4, automatic}, {0, 0, -7, 4, automatic}, {-1, -9, 0, 0, automatic}}};
+        for (bool fails : {false, true}) {
+            for (auto const& steps : histories) {
+                for (PCWSTR theme : {L"", L"command", L"neo"}) {
+                    storedValues.clear();
+                    storageFails = fails;
+                    themeSetting = theme;
+                    for (auto const& step : steps) {
+                        settings = {};
+                        settings.minLines = step.minLines;
+                        settings.maxLines = step.maxLines;
+                        settings.oldMinLines = step.oldMinLines;
+                        settings.oldMaxLines = step.oldMaxLines;
+                        LoadSettings();
+                        // Without storage the mod can only forget that a number was entered.
+                        Check(fails || g_pageConfig.find(step.expected) != std::wstring::npos,
+                              "Wrong text lines after an update");
+                        checks++;
+                    }
+                }
+            }
+        }
+        storageFails = false;
+        storedValues.clear();
+        themeSetting = L"";
         settings = {};
 
         // Panel position: only "center" turns the panel's default caret

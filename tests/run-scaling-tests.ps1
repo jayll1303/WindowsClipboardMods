@@ -14,7 +14,7 @@ param(
     [ValidateSet('new', 'old')][string]$Owner,
     # With -Owner: the theme, Windows' mode, and the settings: 'owner' is the
     # owner's, 'default' the mod's defaults and 'search' those with search on.
-    [ValidateSet('command', 'compact', 'terminal')][string]$OwnerTheme = 'command',
+    [ValidateSet('command', 'compact', 'terminal', 'oled', 'paper', 'neo')][string]$OwnerTheme = 'command',
     [ValidateSet('owner', 'default', 'search')][string]$OwnerSetup = 'owner',
     [ValidateRange(50, 300)][int]$OwnerWidth = 100,
     [ValidateRange(50, 200)][int]$OwnerItemScale = 100,
@@ -151,6 +151,25 @@ if ($delegationStart -lt 0 -or $delegationEnd -lt 0 -or $keyboardStart -lt 0 -or
 $nativeDelegationModel = $windowsJs.Substring($delegationStart, $delegationEnd - $delegationStart)
 $nativeKeyboardHandler = $windowsJs.Substring($keyboardStart, $windowsJs.IndexOf(';', $keyboardEnd) + 1 - $keyboardStart)
 
+# How the page moves the focus between clips needs its scroll handler and offsets.
+$domStart = $windowsJs.IndexOf('class r{static isHtmlLayoutDirectionType(')
+$domEnd = $windowsJs.IndexOf('class a{constructor(e,t,i,n){this.width', [Math]::Max(0, $domStart))
+$scrollStart = $windowsJs.IndexOf('class ScrollHandler{')
+$scrollEnd = $windowsJs.IndexOf('class ClipboardHistoryItemsListClearAllAction{', [Math]::Max(0, $scrollStart))
+if ($domStart -lt 0 -or $domEnd -lt 0 -or $scrollStart -lt 0 -or $scrollEnd -lt 0) {
+    throw 'Windows scroll handler extraction needs updating for this package.'
+}
+$nativeDom = $windowsJs.Substring($domStart, $domEnd - $domStart)
+$nativeScrollHandler = $windowsJs.Substring($scrollStart, $scrollEnd - $scrollStart)
+
+# The class that starts the page's animations and waits for their ends, with the
+# enumeration of their names in front of it.
+$motionClass = $windowsJs.IndexOf('class AnimationManager{')
+$motionStart = $windowsJs.LastIndexOf('!function(', [Math]::Max(0, $motionClass))
+$motionEnd = $windowsJs.IndexOf('class TooltipViewModel{', [Math]::Max(0, $motionClass))
+if ($motionClass -lt 0 -or $motionStart -lt 0 -or $motionEnd -lt 0) { throw 'Windows animation manager extraction needs updating for this package.' }
+$nativeAnimationManager = 'var AnimationName;' + $windowsJs.Substring($motionStart, $motionEnd - $motionStart)
+
 # Windows recognizes custom controls through its own clickable/focus marker,
 # not through tabindex alone. Keep the installed focus predicate in the tests.
 $clickableAttribute = [regex]::Match($windowsJs, 'CustomClickableAttribute="([^"]+)"')
@@ -198,6 +217,8 @@ $assets = @{ script = $scriptMatch.Groups[1].Value; panelOpen = $openMatch.Group
     nativeUpdateViewListBinding = $nativeUpdateViewListBinding; nativeCreateMessageView = $nativeCreateMessageView;
     nativeUpdateViewListBindingWithoutLayoutManager = $nativeUpdateViewListBindingWithoutLayoutManager;
     nativeDelegationModel = $nativeDelegationModel; nativeKeyboardHandler = $nativeKeyboardHandler;
+    nativeDom = $nativeDom; nativeScrollHandler = $nativeScrollHandler;
+    nativeAnimationManager = $nativeAnimationManager;
     nativeClickableAttribute = $clickableAttribute.Groups[1].Value; nativeFocusPredicate = $nativeFocusPredicate;
     nativeNotifyReplacement = $nativeNotifyReplacement; nativeGetDiff = $nativeGetDiff; nativeApplyDiff = $nativeApplyDiff;
     nativeHistoryItemDiffMethods = $nativeHistoryItemDiffMethods; nativeHistoryItemName = $nativeHistoryItemName }
@@ -215,7 +236,7 @@ if ($Owner) {
     $null = New-Item -ItemType Directory -Path $GalleryOut -Force
     # The configuration from the owner's log, search off and three tabs hidden.
     $ownerConfig = [ordered]@{ hidden = @('gif', 'kaomoji', 'symbol'); keepScale = $true; contentWidth = 360; contentHeight = 368
-        itemScale = 100; minItems = 1; maxItems = 5; minLines = 3; maxLines = 3; hideTabRow = $false; theme = $OwnerTheme
+        itemScale = 100; minItems = 1; maxItems = 5; minLines = 0; maxLines = 0; hideTabRow = $false; theme = $OwnerTheme
         pinnedView = $true; pinnedButton = $true; clipboardSearch = $false; quickPaste = $true }
     if ($OwnerSetup -ne 'owner') {
         $ownerConfig.hidden = @('gif', 'kaomoji')
@@ -455,24 +476,31 @@ $exe = Join-Path $artifacts 'scaling-webview-host.exe'
 & $Compiler @compilerFlags -municode `
     (Join-Path $PSScriptRoot 'scaling-webview-host.cpp') -o $exe -lole32 -loleaut32 -lruntimeobject -luser32
 if ($LASTEXITCODE -ne 0) { throw "Test host compilation failed ($LASTEXITCODE)" }
-# The scenarios mostly wait for timers and frames, so six hosts share them:
-# the label editor sweep at each panel width, the settings contract with the
-# table of label requests apart, the other cases of Compact and Terminal, and
-# everything else.
+# The scenarios mostly wait for timers and frames, so several hosts share them,
+# four at a time: more would slow each other past the host's time limit. The
+# motion cases sample every frame, so their host runs before the others.
 $sweep = 'keeps the label editor and its draft while Tab'
-$contract = '^Setting contract, '
 $table = 'the mask of a clip comes off only once'
-$themes = '^(Compact|Terminal) '
+$first = '^(Command|Compact|Terminal) '
+$newer = '^(OLED|Paper|Neo Brutalism) '
+$contract = '^Setting contract, (Windows default|command|compact|terminal): '
+$contractNewer = '^Setting contract, (?!Windows default|command|compact|terminal)'
 $shards = @(if ($env:WINV_TEST_ONLY) { , @([string]$env:WINV_TEST_ONLY, '') } else {
-    @('', "$sweep|$contract|$themes"), @($themes, $sweep), @($contract, $table), @($table, ''), @("$sweep.* 180 px", ''), @("$sweep.* 360 px", '')
+    @('^Motion, ', ''), @('', "$sweep|$first|$newer|^Setting contract, |^Motion, "),
+    @('^Command ', $sweep), @('^(Compact|Terminal) ', $sweep), @($newer, $sweep),
+    @($contract, $table), @($contractNewer, $table), @("$contract$table", ''), @("$contractNewer.*$table", ''),
+    @("$first$sweep.* 180 px", ''), @("$first$sweep.* 360 px", ''), @("$newer$sweep.* 180 px", ''), @("$newer$sweep.* 360 px", '')
 })
+$running = @()
 $hosts = for ($i = 0; $i -lt $shards.Count; $i++) {
+    while (@($running | Where-Object { -not $_.HasExited }).Count -ge $(if ($i -eq 1) { 1 } else { 4 })) { Start-Sleep -Milliseconds 500 }
     $fixture = Join-Path $artifacts "fixture-$i.html"
     $page = $html.Replace("/*only*/''", (ConvertTo-Json $shards[$i][0])).Replace("/*skip*/''", (ConvertTo-Json $shards[$i][1]))
     [IO.File]::WriteAllText($fixture, $page, $utf8)
     $bitmap = if ($i -eq 0) { $preview } else { Join-Path $artifacts "preview-$i.bmp" }
     $process = Start-Process -FilePath $exe -NoNewWindow -PassThru -ArgumentList @("`"$fixture`"", "`"$(Join-Path $artifacts "results-$i.json")`"", "`"$bitmap`"")
     $null = $process.Handle # Keeps the exit code readable.
+    $running += $process
     $process
 }
 $hosts | Wait-Process

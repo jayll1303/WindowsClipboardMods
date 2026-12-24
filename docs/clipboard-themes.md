@@ -1,7 +1,8 @@
 # Win+V clipboard themes
 
-Win+V Panel Tweaks 1.7.0 ships the theme engine with three themes,
-**Command**, **Compact** and **Terminal**. The [mod's embedded readme](../mods/winv-panel-tweaks.wh.cpp)
+Win+V Panel Tweaks 1.8.0 has six themes on one engine: **Command**, **Compact**
+and **Terminal**, which came with 1.7.0, and **OLED**, **Paper** and **Neo
+Brutalism**, new in 1.8.0. The [mod's embedded readme](../mods/winv-panel-tweaks.wh.cpp)
 describes the shipped behavior and settings. This page records the target
 design and how the release keeps the native panel and its settings intact.
 
@@ -9,9 +10,9 @@ design and how the release keeps the native panel and its settings intact.
 has with Windows default.** Where a concept and a setting conflict, the setting
 wins. See [The settings contract](#the-settings-contract).
 
-The other six presets (Paper, Studio, Shelf, OLED, Liquid Glass and Neo
-Brutalism) and the Grid, Shelf and Split layouts stay on the
-`feat/theme-concept-parity` branch until each passes its own release checks.
+The other three presets (Studio, Shelf and Liquid Glass) and the Shelf and
+Split layouts stay on the `feat/theme-concept-parity` branch until each passes
+its own release checks.
 
 ## Command
 
@@ -23,7 +24,7 @@ overflow menu.
 ![Command concept with six compact rows and keyboard hints](theme-concepts/command.png)
 
 The concept image is the acceptance target. The repository's
-[test render](../images/winv-theme-command.png) is drawn in EdgeHTML with
+[test render](../images/winv-180-theme-command.png) is drawn in EdgeHTML with
 Windows' clipboard styles and synthetic clips; it is not a screenshot of the
 live panel.
 
@@ -72,7 +73,7 @@ from fitting, the list scrolls and the focused row stays in view.
 Compact is data on the shared engine: an entry in `presets` (`installTheme`)
 with its palette, row heights, text size and spacing, which `paint` and
 `fitLevel` both read, plus its own touches in `themed`. The
-[test render](../images/winv-theme-compact.png) matches the concept's
+[test render](../images/winv-180-theme-compact.png) matches the concept's
 search field and placeholder, bold All tab with a rule under the tabs, rows
 wider than the search field, blue type icons, terminal icon, eyedropper in the
 clip's color, ruled rows and full height accent bar. Where the concept and the
@@ -127,7 +128,7 @@ selected row is a solid green block with dark text.
 
 ![Terminal concept with a double frame, type codes and an inverted row](theme-concepts/terminal.png)
 
-The [test render](../images/winv-theme-terminal.png) is the page in EdgeHTML
+The [test render](../images/winv-180-theme-terminal.png) is the page in EdgeHTML
 under the title row as the mod draws it on real XAML elements, with synthetic
 clips; it is not a screenshot of the live panel.
 
@@ -159,6 +160,61 @@ Known differences from the concept:
   address counts as TXT.
 - The background is flat.
 
+## OLED
+
+White on true black in both Windows modes, without rules between the clips. The
+selected row is a solid white block with round corners, wider than the search
+field; the pointer only fills a row with dark gray. Text and icons are larger
+than in the other lists, and an image row is higher than the rest (`imageRow`).
+
+![OLED concept with a white selected row on black](theme-concepts/oled.png)
+
+Known differences between the concept and the
+[test render](../images/winv-180-theme-oled.png): the panel has Windows' border instead of the concept's thin
+outline, the "..." menu is in the search field, and a label's icon is a pin
+without an envelope, because the mod cannot know that a label is about email.
+
+## Paper and Neo Brutalism
+
+Both show the clips as cards in two columns and share one grid: the `grid`
+sizes in the preset, the `cards` rules in `paint`, and `fitGrid`. Each adds only
+its own look in `themed`.
+
+![Paper concept with six cards in two columns](theme-concepts/paper.png)
+
+![Neo Brutalism concept with six colored tiles in two columns](theme-concepts/neo.png)
+
+Test renders: [Paper](../images/winv-180-theme-paper.png) and
+[Neo Brutalism](../images/winv-180-theme-neo.png).
+
+- **Cards.** A card holds two lines of text. Links, commands and paths stay on one
+  line and end in "...", so no word breaks in the middle. The Alt label has a
+  corner of its own, and "..." and Pin show beside it, in the strip no text reaches. A card with an image
+  is higher, and so is the card beside it.
+- **Maximum visible items** counts clips. With an odd maximum the last of them
+  would leave room for one more beside it, so that clip takes both columns.
+  **Minimum visible items** reserves whole lines of cards: a minimum of 3 keeps
+  the room of 4.
+- **Panel width.** A panel too narrow for the text of two cards, under about 95%
+  of Windows' width, shows one column. The clip size never changes the number of
+  columns; large text in a card drops the icon beside it and shortens the Alt
+  label to its number.
+- **Text lines.** Limits the user enters work as in the lists. Cards side by
+  side are as high as the higher one, and the mark above a link or a label stands
+  in the space over the text, so it adds no height.
+- **Keys.** Up, Down, Page Up and Page Down are Windows' own and go by where the
+  cards stand. Left, Right, Home and End are the mod's in a grid: Windows counts
+  the clips that search or Pinned hide too, and stops at one. Left and Right follow
+  the clips' order from line to line, and from the last clip to the first, as in
+  Windows' list.
+- **Default height.** A line of cards the panel cuts stays in view, because a band
+  over it would leave a third of the panel empty.
+
+Both are light in Windows' dark mode too, [as Compact is](#compact). Known
+differences from the concepts: website logos are not drawn, a color's text is
+dark or white, whichever shows better on it, the panel has Windows' border, and
+the "..." menu is in the header.
+
 ## Popups in a short panel
 
 Every control of the three popups (clip menu, label editor, header menu) stays inside the panel and can be focused and clicked at every valid
@@ -185,14 +241,17 @@ scroll keeps the position the user scrolled to.
 ## Title row
 
 Windows keeps 32 DIP above the page for its "Emoji and more" title. A theme
-collapses Windows' contents there and shows its own title, so the space above
-the tabs is not an empty band:
+takes Windows' title away there and shows its own, so the space above the tabs
+is not an empty band. Windows' close button stays in its place, drawn for a
+light or dark panel, and the shortcut ends before it:
 
 | Theme | Left | Right |
 | --- | --- | --- |
 | Command | Clipboard, semibold | Win and V as key caps |
 | Compact | Clipboard, small | Win+V, small and muted |
 | Terminal | `C:\> clipboard` in the frame | Win+V |
+| OLED, Paper | as Compact | as Compact |
+| Neo Brutalism | as Command | as Command |
 
 On Windows' other tabs Command and Compact show "Emoji and more" and the
 shortcut becomes Win+., which opens them. Below 240 DIP of width the shortcut
@@ -204,7 +263,8 @@ The page sends the style, colors, inset and texts; the mod accepts only a
 short line of plain characters. Its elements have no event handlers and are
 hidden from screen readers, which already get the panel's own name. Windows'
 own contents come back as they were on a theme change and on unload. High
-contrast has no title: the row stays as Windows draws it.
+contrast has no title: the row keeps Windows' color and close button, and is
+empty beside it.
 
 ## Opening the panel
 
@@ -240,7 +300,7 @@ the other tabs.
   GIF, Kaomoji and Symbols tabs stay, in the theme's colors.
 - While a theme is active the native "Emoji and more" title row keeps its
   32 DIP, takes the theme's background color and shows the theme's
-  [title](#title-row) instead of its contents; Escape closes the panel. Windows sizes the WebView to the panel
+  [title](#title-row) beside Windows' close button. Windows sizes the WebView to the panel
   minus that row whether it shows or not, so taking the row out left an
   unthemed strip above and below the page. Windows default, disabling or
   unloading the mod restore it. Win+. still opens Emoji.
@@ -253,21 +313,37 @@ share is decided as follows:
 | Setting | With a theme |
 | --- | --- |
 | Panel width, position, private browser copies, pinned shortcut | Handled outside the page; a theme never sees them |
-| Maximum and minimum visible items | Count whole theme rows; 0 keeps Windows' height |
-| Minimum and maximum text lines | 3 and 3: the theme's one-line row. Any other values: reserve the minimum, wrap up to the maximum |
+| Maximum and minimum visible items | Count whole clips, [in a grid too](#paper-and-neo-brutalism); 0 keeps Windows' height |
+| Minimum and maximum text lines | 0 and 0 (automatic): the theme's own row. Any number: reserve the minimum, wrap up to the maximum, 3 and 3 included |
 | Scale content with the panel, Clipboard item size | Scale the rows as they scale Windows' cards; the width stays |
 | Hidden tabs | Each hides its tab; all five hide the row |
 | Pinned button | Off: no Pinned tab. The shortcut still opens the pinned clips |
 | Search box, quick-paste | Off: no search field, no Alt labels. On: the first nine visible clips are always marked |
 
-The default line limits of 3 describe Windows' own card, and the mod cannot
-tell a chosen 3 and 3 from the default. With both at 3 a theme therefore keeps
-its one-line row, the look the owner approved, and rows of exactly three lines
-are the one combination a theme can't show. With other limits a row is the
+Automatic line limits keep the look the owner approved for a theme, and
+Windows' three-line card in Windows default. One automatic value beside a number
+becomes 1 (minimum) or the larger of 3 and the minimum (maximum); a maximum
+below the minimum is raised to it. With numbers a row is the
 one-line row plus 20 units for each further line, as in Windows' cards. The
 icon, pin mark, buttons, Alt label and accent bar stay centered on it. Image and file
-rows keep their height, as Windows' do. A labeled clip reserves the minimum
-too, but its label is one line and its row never tells how long the text is.
+rows keep their height, as Windows' do. A labeled clip follows the limits with
+its label, as in Windows default, so its row never tells how long the text is.
+With a maximum over one line the text ends before the "..." and Pin buttons, so a
+selected clip shows every line whole. Where that would leave less than about 16
+characters, in a narrow panel or at a large clip size, they cover the ends of the
+lines. A one-line row uses its whole width until it is selected; then its text ends
+with an ellipsis before the buttons and nothing else in the row moves.
+
+The limits are stored as `textLinesMinimum` and `textLinesMaximum`. Up to 1.7
+they were `minimumTextLines` and `maximumTextLines` with a default of 3, which
+Windhawk wrote to its storage at install, so a stored 3 and 3 cannot be told from
+a choice. The mod still reads that old pair while both new settings are 0 and no
+number was ever entered in them: 3 and 3, a missing or an invalid value mean
+automatic, any other pair stays in use. The first number entered in a new setting
+sets a flag in the mod's own storage, and the old pair is ignored from then on.
+Windhawk reads a stored setting by its name, whether the mod still declares it or
+not; saving the settings as YAML may drop the old pair, which then means automatic.
+
 Screen readers get the label as the row's name, never the text, with every look.
 A focused clip taller than the list shows its top, right under the header.
 
@@ -313,14 +389,37 @@ and how the page measured it. The log has sizes only.
 A theme has no settings of its own: the panel showed them in a page of
 controls during development, and the owner chose one good look per theme
 instead. Command follows Windows' light and dark mode, also when it changes
-between two opens of the panel; Compact is always light and Terminal always
-green on black.
+between two opens of the panel; Compact, Paper and Neo Brutalism are always
+light, OLED and Terminal always dark.
 High contrast uses Windows' colors, and Command fades in only while Windows'
 animations are on. Choices a development build stored are left in Windhawk's
 storage and never read.
 
 The header's "..." menu holds Clear all. It is not shown in the Pinned view,
 where Windows offers no Clear all either.
+
+### Motion
+
+Windows slides a clip to the left when its menu opens, moves the clips under a
+deleted one up by the height of its own card, and slides all clips out sideways on
+Clear all. Those movements belong to Windows' list of equal cards. Under a theme:
+
+| Moment | Lists | Paper, Neo Brutalism | Terminal |
+| --- | --- | --- | --- |
+| "..." opens, closes, or gives way to another clip's | The clip stands still; the menu fades in, in Command and Compact a little from above | The same: Paper from below, Neo Brutalism with a short step toward its place, without fading | No motion |
+| A clip is deleted | It shrinks and fades as in Windows; the others move to where they then stand | The same, all at once | No motion |
+| Clear all | Clips slide out as in Windows; pinned clips move to their places | Clips fade where they are | No motion |
+
+Search, Pinned, pinning, the label editor, hover and selection have no movement.
+With Windows' animation effects off nothing moves, and in Windows default all of
+Windows' animations stay.
+
+Windows waits for the end of its own animations before it moves the focus or
+removes a menu or a clip, up to two seconds. The themes therefore replace what
+those animations draw and keep their names and events, also for clips that search
+or Pinned hides. Windows takes its classes off the rows only half a second after a
+deletion, so the rows move by the mod's own `data-winv-moving`, set as each deletion
+or Clear all starts. That way the next deletion can start before then.
 
 ## Release verification
 
@@ -341,3 +440,7 @@ Before each release, check in the live panel:
 5. Switching back to Windows default restores the native panel and its title
    row without restarting, and Win+. still opens Emoji.
 6. Disabling the mod restores the native panel.
+7. Paper and Neo Brutalism: arrow keys, Home, End, Page Up and Page Down, also
+   while searching; deleting a clip; an odd and an even maximum.
+8. The close button shows and closes the panel in every theme. OLED's thumbnails
+   are gray, which the test renders can't show.

@@ -17,7 +17,7 @@ The runner also builds and runs `preview-storage.test.cpp`,
 `-Compiler`, `-Package` and `-Source` can override the detected paths. Set
 `WINV_TEST_ONLY` to a pattern to run only the preview scenarios whose names
 match it, while iterating; the full run leaves it unset and shares the
-scenarios among six hidden hosts, because one would pass the host's 10-minute
+scenarios among thirteen hidden hosts, four at a time, because one would pass the host's 10-minute
 limit. The merged results (`results.json`), the generated HTML fixtures and a
 screenshot are saved in a unique directory
 under `%LOCALAPPDATA%\Temp\opencode`. The runner closes its own WebView process.
@@ -226,7 +226,7 @@ the native operation on the original history item.
 
 ## Coverage
 
-- 283 native settings cases include the production C++ source with in-memory
+- 527 native settings cases include the production C++ source with in-memory
   settings. They check input limits/defaults, visible item and text line
   limits, `scaleContent` to `keepScale` mapping (panel width or fitted items),
   independence of panel width and item size, the tab row flag, and the panel
@@ -270,8 +270,8 @@ the native operation on the original history item.
   repeat the scale rules (default, wider, fitted and tall panels with and
   without content scaling, including a live change) and the gapless tab row
   removal under it.
-- 384 defined asynchronous preview scenarios. 88 hold the settings contract
-  and about 155 are theme cases
+- The asynchronous preview scenarios. 25 for Windows default and for each theme
+  hold the settings contract, and many more are theme cases
   (see [Clipboard themes](#clipboard-themes)), one checks that Windows default
   gives the panel back to Windows' height once item fitting is off; the others
   retain the original 19 label,
@@ -327,7 +327,7 @@ history. Those behaviors still require live Windhawk testing.
 
 ## Clipboard themes
 
-**The settings contract.** A theme changes only the look, so 22 scenarios run
+**The settings contract.** A theme changes only the look, so 25 scenarios run
 once for Windows default and once for every entry the script has in `presets`;
 a new theme is covered without being listed. Expected values come from what a
 setting promises. They check:
@@ -336,8 +336,14 @@ setting promises. They check:
   maximum items from 1 to 20, fewer clips than the minimum, 100% to 200% clip
   size, search and the hidden tab row, that the height stands still at 1.25x,
   1.5x and 1.75x display scale, and that 0 asks for no height;
-- row height and shown text for eight pairs of text line limits at 100% and
-  150%, with masked labels, images and files, and the default pair;
+- row height and shown lines for ten pairs of text line limits, 3 and 3 included,
+  at 100% and 150%, for short, wrapping and multi-line texts, links, commands, a
+  path, a color, short and long labels, images and files. No line may be cut in
+  half, and automatic limits give the theme's own row;
+- the text of a selected clip stands clear of its "..." and Pin buttons at automatic
+  limits and at 1 and 1, at 100% and 150%, with and without Alt labels, for every
+  type of clip and for labels, also while a button has the focus. The text does not
+  move, the clip keeps its height, and what does not fit ends with an ellipsis;
 - item limits and text line limits together, with rows of mixed height;
 - clip size and panel scale: rows scale, their width and the header do not;
 - the quick-paste marks on the first nine visible clips at 16 widths and sizes,
@@ -352,6 +358,7 @@ setting promises. They check:
   announced on focus: after a refresh, a new list, removal, a new label and a
   settings change. "Show original", removing the label, unpinning and unloading
   give back exactly the name Windows builds;
+- that switching "Show original" off hides the text before the script's next line runs;
 - that no `aria-label` with the text of a labeled clip is ever written, and no
   frame shows it. The scenarios record every `setAttribute` as it happens, since
   an observer only sees the last name. They apply settings and themes in the same
@@ -375,12 +382,50 @@ for each theme, a clip taller than the list shows its top right under the header
 when Up, Down, Page Up, Page Down, Home or End focuses it, with search on and
 off, one and three items, and 100% and 150% clip size.
 
-1.7.0 ships three themes, Command, Compact and Terminal, on one engine. The
-EdgeHTML theme cases use synthetic items and Windows' installed CSS.
-`eachTheme` runs a case for each of them; `LOOKS` holds the sizes, colors and
-texts that differ. The two long sweeps below run in full for Command and, to
-keep the suite short, over half of the combinations for Compact and Terminal:
-the half that still pairs every value with every pair of the others. Set
+The settings contract also runs for OLED, Paper and Neo Brutalism. In a grid it
+expects clips side by side to be as high as the higher one and missing clips to
+take whole lines. The `Grid, ` cases run for every theme with a `grid`:
+
+- Left, Right, Up, Down, Home, End, Page Up, Page Down and Enter go to the clip
+  that stands there and keep it in view, with and without search, Pinned, a
+  maximum, a larger clip size, one column and a right-to-left page. The key and
+  scroll handlers are Windows' own, taken from the installed page.
+- Deleting clips one by one focuses the clip that took the place, in view, with
+  the panel fitted and the wide card in its place.
+- Text, Alt label and actions of each type of card stay clear of each other at
+  50% to 200% clip size and 180 to 540 px width.
+
+The `Motion, ` cases run for every theme with Windows' animation effects on and
+off. They bind Windows' own animation manager, taken from the installed page, and
+sample positions in every frame while its animations run:
+
+- A clip and its parts stand still while its menu opens and closes, by mouse and
+  by keyboard, and while another clip's menu takes over. The menu stays within a
+  few pixels of its place and inside the panel, and the focus returns to the clip.
+  First and last clip, both columns, and a right-to-left page.
+- After a deletion the other clips move once, to where they then stand, and
+  Windows' animation ends in time although search hides some clips.
+- Three clips deleted 150, 350, 540 and 700 ms apart go without Windows' two-second
+  wait, at the two short gaps also while search hides some. The right clips go, the
+  next one has the focus, and the others stand where they stay.
+- Pinned clips move straight to their places when Clear all takes the others, also
+  right after a deletion.
+- In Windows default a clip still slides aside for its menu, as Windows does it.
+
+The native settings cases follow the text line limits through what Windhawk can
+have stored: a new install, an old 3 and 3, an old custom pair, that pair followed
+by a number and by 0 and 0 again, one automatic value, half and invalid pairs, old
+values dropped by a YAML edit, and a storage that fails.
+
+Every theme takes the same examples of ordinary text, file names, commands and
+links for what they are.
+
+All six themes run on one engine. The EdgeHTML theme cases use synthetic items
+and Windows' installed CSS. `eachTheme` runs a case for each theme and `eachList`,
+for the cases about one-line rows, for each theme but the two with cards, which
+have the `Grid, ` cases instead. `LOOKS` holds the sizes, colors and texts that
+differ. The two long sweeps below run in full for Command and, to keep the suite
+short, over half of the combinations for the others: the half that still pairs every value with every pair of the others. Set
 `WINV_TEST_FULL` to run all of them, as before a release. "Command" below
 stands for any theme, except for the concept's details:
 
@@ -423,9 +468,9 @@ stands for any theme, except for the concept's details:
 - With Maximum visible items 3 and Minimum visible items 5, the fitted height
   covers three Command rows, two missing rows measured as Command rows (not
   Windows cards), the key hints and the title row.
-- With text line limits other than 3 and 3, the text, label, thumbnail, "..."
-  and Pin of every row are centered on it, a long label stays on one line, and
-  a long link wraps inside its row. Without item limits, a clip too long for the
+- With text line limits set, 3 and 3 included, the text, label, thumbnail, "..."
+  and Pin of every row are centered on it, and a long label and a long link
+  wrap inside their rows. Without item limits, a clip too long for the
   panel stays in view under a short one.
 - Inside Windows' list wrappers, the rows' left and right edges line up with
   the search field and the tabs at 280, 360 and 540 px and at 1x and 1.5x
@@ -542,8 +587,10 @@ stands for any theme, except for the concept's details:
 hidden window and runs the production title code on them: each theme's title
 with its texts, colors and insets, Terminal's frame, reopening, elements XAML
 created again, and an exact restore on a theme change, Windows default and
-unload, and that high contrast gets the row's colors back. The WebView's
-background under Compact is checked on a stand-in, because a WebView does not
+unload, and that high contrast gets the row's colors back. Windows' close button
+keeps its place, takes the pointer and is drawn for a light or dark row, and the
+shortcut ends before it. The WebView's
+background under the light themes is checked on a stand-in, because a WebView does not
 work in that window. A second panel on another XAML thread checks that the first
 panel's elements keep every reference there, because only their own thread may
 release them, and that the new panel's row is themed and given back. It never shows a window or takes focus. With a file name as its first
@@ -574,8 +621,8 @@ the 32 DIP title row. It opens the panel twice, with the clipboard view out
 of the DOM between opens, prints each open's requested heights, the fit and
 the layout, and frames the WebView with the title row in the color the page
 sent, next to the theme's concept. The title row is drawn by the production
-code on real XAML elements. `-OwnerTheme compact` or `terminal` picks the
-theme; `-OwnerSetup default` or `search` replays the default settings, without and
+code on real XAML elements. `-OwnerTheme compact`, `terminal`, `oled`, `paper` or `neo`
+picks the theme; `-OwnerSetup default` or `search` replays the default settings, without and
 with search; `-OwnerWidth`, `-OwnerItemScale`, `-OwnerLight` and
 `-OwnerLongClips` change one thing each. `-Owner old -Source <file>`
 replays an earlier release, which took the title row out of the request and
