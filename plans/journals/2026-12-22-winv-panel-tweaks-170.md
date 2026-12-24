@@ -440,5 +440,17 @@ and for every theme in the script, so this can't slip again unnoticed.
 - A clip taller than the list was not scrolled when a key focused it. Its top now
   goes right under the header. A press of a mouse button does not move it.
 
+A second review found the mask of a labeled clip open for a moment whenever
+settings were applied: the wrapper around Windows' method went with the old run
+of the script and came back with the first pass of the new one.
+
+- The wrapper now stays for the life of the page and asks the latest run. It is
+  put on new items before Knockout draws them, so the first list is covered too.
+- The same recording test found more of this kind: a label still being saved was
+  unknown to the new run until the store answered; rows drawn masked and unloaded
+  in the same turn kept the label as their name; and the class that hides the
+  text is one Windows overwrites, so an attribute hides it now.
+- A clip whose name fails no longer stops the unload halfway.
+
 Closing the panel, or scrolling the editor away, still drops a draft that no
 settings change has kept.
