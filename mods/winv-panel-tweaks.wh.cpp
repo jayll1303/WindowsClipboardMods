@@ -3513,10 +3513,11 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         var pick = function (selector) { return selector + ':hover,' + selector + ':focus'; };
         // Rows that start further out than the header, or draw a shadow or a ring
         // around themselves, are covered there too as they scroll behind it, the
-        // height of its rule included.
+        // height of its rule included, up to the panel's edge.
+        var beside = grid ? preset.margin : 16;
         var cover = [
-          '.winv-theme-header-host:before,.winv-theme-header-host:after{content:"";position:absolute;top:-2px;bottom:-1px;left:' + u(-16) + ';width:' + u(16) + ';background:inherit}',
-          '.winv-theme-header-host:after{left:auto;right:' + u(-16) + '}'
+          '.winv-theme-header-host:before,.winv-theme-header-host:after{content:"";position:absolute;top:-2px;bottom:-1px;left:' + u(-beside) + ';width:' + u(beside) + ';background:inherit}',
+          '.winv-theme-header-host:after{left:auto;right:' + u(-beside) + '}'
         ];
         // EdgeHTML takes no calc() in a box shadow, so theirs are plain pixels.
         // The cards both grid themes share. A card holds up to two lines of text
