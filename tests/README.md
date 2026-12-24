@@ -17,7 +17,7 @@ The runner also builds and runs `preview-storage.test.cpp`,
 `-Compiler`, `-Package` and `-Source` can override the detected paths. Set
 `WINV_TEST_ONLY` to a pattern to run only the preview scenarios whose names
 match it, while iterating; the full run leaves it unset and shares the
-scenarios among six hidden hosts, because one would pass the host's 10-minute
+scenarios among nine hidden hosts, because one would pass the host's 10-minute
 limit. The merged results (`results.json`), the generated HTML fixtures and a
 screenshot are saved in a unique directory
 under `%LOCALAPPDATA%\Temp\opencode`. The runner closes its own WebView process.
@@ -270,7 +270,7 @@ the native operation on the original history item.
   repeat the scale rules (default, wider, fitted and tall panels with and
   without content scaling, including a live change) and the gapless tab row
   removal under it.
-- The asynchronous preview scenarios. 23 for Windows default and for each theme
+- The asynchronous preview scenarios. 24 for Windows default and for each theme
   hold the settings contract, and many more are theme cases
   (see [Clipboard themes](#clipboard-themes)), one checks that Windows default
   gives the panel back to Windows' height once item fitting is off; the others
@@ -327,7 +327,7 @@ history. Those behaviors still require live Windhawk testing.
 
 ## Clipboard themes
 
-**The settings contract.** A theme changes only the look, so 23 scenarios run
+**The settings contract.** A theme changes only the look, so 24 scenarios run
 once for Windows default and once for every entry the script has in `presets`;
 a new theme is covered without being listed. Expected values come from what a
 setting promises. They check:
@@ -340,6 +340,10 @@ setting promises. They check:
   at 100% and 150%, for short, wrapping and multi-line texts, links, commands, a
   path, a color, short and long labels, images and files. No line may be cut in
   half, and automatic limits give the theme's own row;
+- the text of a selected clip stands clear of its "..." and Pin buttons at automatic
+  limits and at 1 and 1, at 100% and 150%, with and without Alt labels, for every
+  type of clip and for labels, also while a button has the focus. The text does not
+  move, the clip keeps its height, and what does not fit ends with an ellipsis;
 - item limits and text line limits together, with rows of mixed height;
 - clip size and panel scale: rows scale, their width and the header do not;
 - the quick-paste marks on the first nine visible clips at 16 widths and sizes,

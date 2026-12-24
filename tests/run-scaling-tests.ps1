@@ -476,16 +476,18 @@ $exe = Join-Path $artifacts 'scaling-webview-host.exe'
 & $Compiler @compilerFlags -municode `
     (Join-Path $PSScriptRoot 'scaling-webview-host.cpp') -o $exe -lole32 -loleaut32 -lruntimeobject -luser32
 if ($LASTEXITCODE -ne 0) { throw "Test host compilation failed ($LASTEXITCODE)" }
-# The scenarios mostly wait for timers and frames, so six hosts share them:
-# the label editor sweep at each panel width, the settings contract with the
-# table of label requests apart, the other cases of Compact and Terminal, and
-# everything else.
+# The scenarios mostly wait for timers and frames, so nine hosts share them:
+# the label editor sweep at each panel width in two parts, the settings contract with the
+# table of label requests apart, the other cases of Compact and Terminal, those of
+# OLED, Paper and Neo Brutalism, and everything else.
 $sweep = 'keeps the label editor and its draft while Tab'
 $contract = '^Setting contract, '
 $table = 'the mask of a clip comes off only once'
 $themes = '^(Compact|Terminal) '
+$first = '^(Command|Compact|Terminal) '
+$newer = '^(OLED|Paper|Neo Brutalism) '
 $shards = @(if ($env:WINV_TEST_ONLY) { , @([string]$env:WINV_TEST_ONLY, '') } else {
-    @('', "$sweep|$contract|$themes"), @($themes, $sweep), @($contract, $table), @($table, ''), @("$sweep.* 180 px", ''), @("$sweep.* 360 px", '')
+    @('', "$sweep|$contract|$themes|$newer"), @($themes, $sweep), @($newer, $sweep), @($contract, $table), @($table, ''), @("$first$sweep.* 180 px", ''), @("$first$sweep.* 360 px", ''), @("$newer$sweep.* 180 px", ''), @("$newer$sweep.* 360 px", '')
 })
 $hosts = for ($i = 0; $i -lt $shards.Count; $i++) {
     $fixture = Join-Path $artifacts "fixture-$i.html"

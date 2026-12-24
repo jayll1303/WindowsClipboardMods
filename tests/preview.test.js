@@ -1725,23 +1725,35 @@ window.runPreviewTests = function () {
   }
   // What a theme test needs to know of each theme: its row and key hint
   // heights, row padding, palette and how its narrow rows step down. frameEdge is the
-  // width of Terminal's frame, which does not follow the panel scale.
+  // width of Terminal's frame, which does not follow the panel scale. grid marks the
+  // themes that show cards in two columns, gap apart; image is the height of an
+  // image row or card that is higher than the others. bracket is how far
+  // before the title's inset the text box of All starts; in Neo Brutalism's block it
+  // starts after it.
   var LOOKS = {
     Command: { name:'command', title:'caps|#eceef8|#262b3b|26|', row:48, hints:32, out:0, tab:0, pad:10, end:58, act:54, font:14, frame:60,
       light:'rgb(244, 245, 251)', dark:'rgb(21, 25, 38)', step180:'2', chipSize:100 },
     Compact: { name:'compact', title:'plain|#0c0f14|#4f5969|22|', row:26, hints:6, out:8, tab:0, pad:10, end:52, act:48, font:13, frame:24,
       light:'rgb(230, 239, 252)', dark:'rgb(230, 239, 252)', step180:'1', chipSize:150 },
     Terminal: { name:'terminal', title:'frame|#58f985|#58f985|22|', text:'C:\\> clipboard', cursor:'\u2588', other:'C:\\>', bracket:3, edge:3, frameEdge:9, row:38, hints:45, out:0, tab:0, pad:10, end:58, act:54, font:14, frame:46,
-      light:'rgb(1, 15, 11)', dark:'rgb(1, 15, 11)', step180:'1', chipSize:100 }
+      light:'rgb(1, 15, 11)', dark:'rgb(1, 15, 11)', step180:'1', chipSize:100 },
+    OLED: { name:'oled', title:'plain|#ffffff|#a3a3a3|26|', row:42, image:56, hints:8, out:8, tab:0, pad:18, end:66, act:62, font:15, frame:66,
+      light:'rgb(0, 0, 0)', dark:'rgb(0, 0, 0)', step180:'2', chipSize:100 },
+    Paper: { name:'paper', title:'plain|#2b2118|#6b5a4b|22|', grid:true, row:74, image:92, gap:8, edge:12, hints:8, out:0, tab:0, font:14,
+      light:'rgb(248, 240, 231)', dark:'rgb(248, 240, 231)', step180:null },
+    'Neo Brutalism': { name:'neo', title:'caps|#111111|#111111|22|', grid:true, row:76, image:106, gap:11, edge:14, hints:8, out:0, tab:0, bracket:-8, font:14,
+      light:'rgb(253, 246, 234)', dark:'rgb(253, 246, 234)', step180:null }
   };
   var look = LOOKS.Command;
   // One scenario per theme; Command in the name stands for the theme.
-  function eachTheme(name, callback) {
-    Object.keys(LOOKS).forEach(function (key) {
+  function eachTheme(name, callback, only) {
+    Object.keys(LOOKS).filter(only || Boolean).forEach(function (key) {
       test(name.replace(/Command/g, key), function (f) { look = LOOKS[key]; return callback(f); });
     });
   }
-  // The long sweeps run in full for Command. Compact and Terminal, on its engine,
+  // The cases about one-line rows. The cards have the Grid cases instead.
+  function eachList(name, callback) { eachTheme(name, callback, function (key) { return !LOOKS[key].grid; }); }
+  // The long sweeps run in full for Command. The other themes, on its engine,
   // take the half that still pairs every value with every pair of other values;
   // WINV_TEST_FULL runs all of it.
   function sweep(combos) {
@@ -1768,7 +1780,7 @@ window.runPreviewTests = function () {
   }
   function rowBox(entry) { var r = entry.row.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(); }
 
-  eachTheme('Command draws one-line typed rows under a search bar and restores the native list', function (f) {
+  eachTheme('Command draws typed clips under a search bar and restores the native list', function (f) {
     document.getElementById('viewmodel-css-variables').textContent = ':root{--expanded-view-scale-ratio:1;--debug-text-scale-factor:1}';
     var a = f.add('theme-a','Hidden original'), b = f.add('theme-b','Second\n  line');
     var hex = f.add('theme-hex','#E97752',false), url = f.add('theme-url','github.com/jayll1303',false);
@@ -1790,7 +1802,9 @@ window.runPreviewTests = function () {
       // Command draws the color as a swatch. Compact's eyedropper has it, darkened
       // just enough (3:1) to show on the light panel.
       var swatch = hex.row.style.getPropertyValue('--winv-swatch').toLowerCase();
-      if (look !== LOOKS.Compact) assert(swatch === '#e97752','missing swatch');
+      // OLED's drop is an outline in the text's color.
+      if (look === LOOKS.OLED) assert(getComputedStyle(hex.row.querySelector('.clipboard-history-items-list-item-content'), ':before').borderTopColor === 'rgb(255, 255, 255)','the drop is not white');
+      else if (look !== LOOKS.Compact) assert(swatch === '#e97752','missing swatch');
       else {
         var rgb = [1,3,5].map(function (i) { return parseInt(swatch.substr(i,2),16); });
         var ratio = contrast(rgb, look.light.match(/\d+/g).map(Number));
@@ -1810,10 +1824,10 @@ window.runPreviewTests = function () {
           if (getComputedStyle(text).display === 'none') return;
           var box = text.getBoundingClientRect();
           assert(box.top >= row.top - 1 && box.bottom <= row.bottom + 1,'text clipped by its row: ' + entry.item.id);
-          assert(getComputedStyle(text).whiteSpace === 'nowrap','row text wraps');
+          assert(look.grid || getComputedStyle(text).whiteSpace === 'nowrap','row text wraps');
         });
       });
-      assert(height < 50 && rowBox(long) !== nativeBox,'Command rows are not one line');
+      assert(near(height, look.row, 1.5) && rowBox(long) !== nativeBox,'Command clips are ' + height + ' px high');
       assert(document.querySelector('.winv-theme-footer'),'missing key hints');
       assert(document.body.classList.contains('winv-theme-on'),'theme surface is off');
       script(scalingAssets.restore);
@@ -1969,7 +1983,7 @@ window.runPreviewTests = function () {
     });
   });
 
-  eachTheme('Command fits visible items by its one-line rows and the key hints', function (f) {
+  eachList('Command fits visible items by its one-line rows and the key hints', function (f) {
     var entries = [f.add('fit-a','One', false), f.add('fit-b','Two', false), f.add('fit-c','Three', false)];
     var settings = themed({maxItems:3, minItems:5, clipboardSearch:false});
     script(settings);
@@ -2015,8 +2029,10 @@ window.runPreviewTests = function () {
           var search = dom.header.querySelector('.winv-search-wrap').getBoundingClientRect();
           var tab = dom.header.querySelector('.winv-theme-all').getBoundingClientRect();
           var host = f.host.getBoundingClientRect(), inset = (look.edge || 16) * ratio + (look.frameEdge || 0);
-          entries.forEach(function (entry) {
-            var row = entry.row.getBoundingClientRect();
+          var boxes = entries.map(function (entry) { return entry.row.getBoundingClientRect(); });
+          entries.forEach(function (entry, i) {
+            // Cards share the width: the outer edges of the grid line up.
+            var row = look.grid ? { left: Math.min.apply(null, boxes.map(function (b) { return b.left; })), right: Math.max.apply(null, boxes.map(function (b) { return b.right; })) } : boxes[i];
             if (Math.abs(row.left - search.left + look.out * ratio) > 1 || Math.abs(row.right - search.right - look.out * ratio) > 1 || Math.abs(tab.left - search.left - look.tab * ratio) > 1)
               failures.push(width + '@' + ratio + ' ' + entry.item.id + ' row ' + Math.round(row.left) + '-' + Math.round(row.right) +
                 ' search ' + Math.round(search.left) + '-' + Math.round(search.right) + ' tab ' + Math.round(tab.left));
@@ -2078,7 +2094,7 @@ window.runPreviewTests = function () {
     });
   });
 
-  eachTheme('Command key hints start below the last whole row when the panel opens', function (f) {
+  eachList('Command key hints start below the last whole row when the panel opens', function (f) {
     var entries = [];
     for (var i = 0; i < 30; i++) entries.push(f.add('cut-' + i, 'Clip ' + i, false));
     script(themed({maxItems:0}));
@@ -2423,7 +2439,7 @@ window.runPreviewTests = function () {
       assert(getComputedStyle(nav).display === 'none' && nav.getBoundingClientRect().height === 0, 'the hidden tab row came back under Command');
       var rows = entries.map(function (e) { return e.row.getBoundingClientRect(); }), step = rows[1].top - rows[0].top;
       // The theme's default density sets the row height, times the panel scale and the clip size.
-      assert(Math.abs(step - look.row * 1.5 * 1.5) < 2, 'rows ignore the scale or the clip size: ' + step);
+      assert(Math.abs(step - (look.row * 1.5 + (look.gap || 0)) * 1.5) < 2, 'rows ignore the scale or the clip size: ' + step);
       var footer = document.querySelector('.winv-theme-footer');
       assert(Math.abs(footer.offsetHeight - ((look.hints - (look.frameEdge || 0)) * 1.5 + (look.frameEdge || 0))) < 2, 'key hints ignore the panel scale: ' + footer.offsetHeight);
       var expected = Math.ceil(32 + rows[1].bottom + 3 * step + footer.offsetHeight + 4), sent = lastHeight(f);
@@ -2432,7 +2448,7 @@ window.runPreviewTests = function () {
       return settle();
     }).then(function () {
       var rows = entries.map(function (e) { return e.row.getBoundingClientRect(); }), step = rows[1].top - rows[0].top;
-      assert(Math.abs(step - look.row * 1.5) < 2, 'a live clip size change did not resize the rows: ' + step);
+      assert(Math.abs(step - (look.row + (look.gap || 0)) * 1.5) < 2, 'a live clip size change did not resize the rows: ' + step);
       var footer = document.querySelector('.winv-theme-footer');
       var expected = Math.ceil(32 + rows[1].bottom + 3 * step + footer.offsetHeight + 4);
       assert(Math.abs(lastHeight(f) - expected) <= 1, 'fitted height did not follow the live clip size change');
@@ -2530,7 +2546,8 @@ window.runPreviewTests = function () {
       assert(document.body.classList.contains('winv-theme-on'), 'Command did not take over');
       assert(f.host.querySelector('.winv-pinned-on') && !f.host.querySelector('.winv-theme-all.winv-tab-on'), 'Command did not show the Pinned tab as active');
       var row = pinned.row.getBoundingClientRect(), footer = document.querySelector('.winv-theme-footer');
-      var expected = Math.ceil(32 + row.bottom + 4 * row.height + footer.offsetHeight + 4);
+      // Four more rows, or two more lines of cards for five clips.
+      var expected = Math.ceil(32 + row.bottom + (look.grid ? 2 * (row.height + look.gap) : 4 * row.height) + footer.offsetHeight + 4);
       assert(Math.abs(lastHeight(f) - expected) <= 1, 'Command did not refit: ' + lastHeight(f) + ' instead of ' + expected);
       altDigit(f, 1);
       assert(pinned.item.selected === 1 && loose.item.selected === 0, 'Alt+1 under Command pasted the wrong clip');
@@ -2554,14 +2571,14 @@ window.runPreviewTests = function () {
     });
   });
 
-  eachTheme('Command shows image and no-preview clips as rows of the same height', function (f) {
+  eachTheme('Command shows image and no-preview clips as numbered rows of the right height', function (f) {
     var image = f.add('ic-image', 'Image', false, 'image'), none = f.add('ic-none', 'Unused', false, 'none'), text = f.add('ic-text', 'Text', false);
     script(themed());
     return settle().then(function () {
       assert(image.row.getAttribute('data-winv-row') === 'img', 'image clip is not an image row');
-      var height = text.row.getBoundingClientRect().height;
-      [image, none].forEach(function (entry) {
-        assert(Math.abs(entry.row.getBoundingClientRect().height - height) < 1.5, 'row height differs: ' + entry.item.id);
+      // Cards side by side are as high as the higher one.
+      [[text, look.row], [image, look.image || look.row], [none, look.grid ? look.image : look.row]].forEach(function (one) {
+        assert(near(one[0].row.getBoundingClientRect().height, one[1], 1.5), one[0].item.id + ' is ' + one[0].row.getBoundingClientRect().height + ' px high');
       });
       var row = image.row.getBoundingClientRect(), frame = image.row.querySelector('.clipboard-history-items-list-item-imageframe').getBoundingClientRect();
       assert(frame.width > 0 && frame.top >= row.top - 1 && frame.bottom <= row.bottom + 1, 'thumbnail does not fit its row');
@@ -2936,7 +2953,8 @@ window.runPreviewTests = function () {
       var t = (entry.row.querySelector('.winv-preview-label') || entry.row.querySelector('.clipboard-history-items-list-item-text')).getBoundingClientRect();
       left = t.left; right = t.right;
     }
-    if (selected) right = Math.min(right, entry.row.querySelector('.clipboard-history-items-list-item-actions-primary-view').getBoundingClientRect().left);
+    var bar = entry.row.querySelector('.clipboard-history-items-list-item-actions-primary-view').getBoundingClientRect();
+    if (selected && (!t || t.top < bar.bottom && t.bottom > bar.top)) right = Math.min(right, bar.left);
     return Math.max(0, right - left);
   }
   function fitEntries(f) {
@@ -2964,10 +2982,12 @@ window.runPreviewTests = function () {
           [false, true].forEach(function (selected) {
             if (selected) e.row.focus(); else if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
             if (selected && document.activeElement !== e.row) failures.push(size + '% ' + e.item.id + ' did not take focus');
-            var w = textRoom(e, selected), key = size + '% ' + e.item.id + (selected ? ' selected' : '');
+            // The picture fills its card, so there is no caption to measure.
+            var w = look.grid && e === entries[2] ? Infinity : textRoom(e, selected), key = size + '% ' + e.item.id + (selected ? ' selected' : '');
             widths[key] = Math.round(w) + ' px, ' + (w / em).toFixed(1) + ' em';
             if (w < (selected ? 2 * em : min) - 0.5) failures.push(key + ' text is ' + widths[key]);
             // The ... button and Pin stay on top inside the focused row.
+            if (selected && look.grid) e.row.scrollIntoView();
             if (selected) Array.prototype.forEach.call(e.row.querySelectorAll('.clipboard-history-items-list-item-actions-primary-view>li'), function (a) {
               var r = a.getBoundingClientRect(), row = e.row.getBoundingClientRect(), hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
               if (!(r.width > 0 && r.left >= row.left - 1 && r.right <= row.right + 1 && hit && (hit === a || a.contains(hit)))) failures.push(key + ' has an action out of reach');
@@ -2994,7 +3014,7 @@ window.runPreviewTests = function () {
     });
   });
 
-  eachTheme('Command shortens the Alt chips to their digit on narrow rows, clear of the text and the actions', function (f) {
+  eachList('Command shortens the Alt chips to their digit on narrow rows, clear of the text and the actions', function (f) {
     var entries = [f.add('alt-a', 'First clip text that runs on past the end of a narrow row', false),
       f.add('alt-b', 'Second clip text that runs on past the end of a narrow row', false), f.add('alt-c', 'Image', false, 'image')];
     entries.forEach(addPinAction);
@@ -3027,7 +3047,7 @@ window.runPreviewTests = function () {
     }, function (error) { document.body.dir = ''; throw error; });
   });
 
-  eachTheme('Command rows keep their look at the default panel width', function (f) {
+  eachList('Command rows keep their look at the default panel width', function (f) {
     var entries = fitEntries(f), failures = [], chain = settle();
     windowsWrappers(f); f.host.style.width = '360px';
     // From 150% a focused image row's actions can leave its caption too
@@ -5221,6 +5241,47 @@ window.runPreviewTests = function () {
     });
   });
 
+  contract('the text of a selected clip is never under its buttons and does not move', function (f, set, theme) {
+    var texts = { short: 'git status', cmd: 'git status --short --branch --untracked-files', note: 'Meet at 10 tomorrow by the lake', url: 'https://github.com/jayll1303/projects/list', hex: '#E97752', mail: 'someone.else@example.com',
+      txt: 'A longer text that goes on over more than the two lines of a card, whatever its width', path: '/srv/projects/sample-app/releases/summary-final.json' };
+    var entries = [], cases = [];
+    [false, true].forEach(function (pinned) { Object.keys(texts).forEach(function (k) { entries.push(f.add((pinned ? 'pinned-' : '') + k, texts[k], pinned)); }); });
+    ['Work email', 'Work email for the night shift and the weekend'].forEach(function (label, i) { var e = f.add('label-' + i, 'Hidden original ' + i); f.storage.setItem(storageKey(e.item.id), label); entries.push(e); });
+    var image = f.add('image', 'Image', false, 'image'); entries.push(image);
+    entries.forEach(addPinAction);
+    windowsWrappers(f); f.host.style.width = '360px';
+    [[0,0],[1,1]].forEach(function (lines) { [100, 150].forEach(function (size) { [true, false].forEach(function (marks) { cases.push({ lines: lines, size: size, marks: marks }); }); }); });
+    return eachCase(cases, function (one, check) {
+      document.activeElement && document.activeElement.blur();
+      script(set({ itemScale: one.size, minLines: one.lines[0] || (theme ? 0 : 3), maxLines: one.lines[1] || (theme ? 0 : 3), quickPaste: one.marks, maxItems: 0 }));
+      return settle().then(function () { window.__winvPanelTweaks.runPassSync(); }).then(function () {
+        entries.forEach(function (e) {
+          var k = one.size / 100, name = e.item.id, bar = e.row.querySelector('.clipboard-history-items-list-item-actions-primary-view');
+          var text = e.row.querySelector('.winv-preview-label') || e.row.querySelector('.clipboard-history-items-list-item-text');
+          function place() { var row = e.row.getBoundingClientRect(), r = text ? text.getBoundingClientRect() : { left: row.left, top: row.top, height: 0 }; return [r.left - row.left, r.top - row.top, r.height, row.height]; }
+          var before = place(), content = e.row.querySelector('.clipboard-history-items-list-item-content');
+          [e.row, bar.querySelector('.clipboard-history-items-list-item-action,.native-more') || bar.lastElementChild].forEach(function (target, i) {
+            if (i && !target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+            target.focus();
+            var what = name + (i ? ' with a button focused' : ' selected'), b = bar.getBoundingClientRect(), row = e.row.getBoundingClientRect(), after = place();
+            check(document.activeElement === target, what + ' has no focus');
+            check(after.every(function (v, n) { return near(v, before[n]); }), what + ' moves its text from ' + before + ' to ' + after);
+            check(b.left >= row.left && b.right <= row.right && b.top >= row.top - 1 && b.bottom <= row.bottom + 1, what + ' has its buttons outside the clip');
+            if (!text) {
+              // A list draws an image's name beside it, up to the padding.
+              if (theme && GRIDS.indexOf(theme) < 0) check(content.getBoundingClientRect().right - parseFloat(getComputedStyle(content).paddingRight) <= b.left + 1, what + ' has its name under the buttons');
+              return;
+            }
+            var t = text.getBoundingClientRect();
+            check(t.right <= b.left + 1 || t.bottom <= b.top + 1.5 * k || t.top >= b.bottom - 1.5 * k, what + ' has its text at ' + [t.left, t.right, t.top, t.bottom].map(Math.round) + ' and its buttons at ' + [b.left, b.right, b.top, b.bottom].map(Math.round));
+            check(t.width >= 2 * 13 * k, what + ' shows ' + t.width + ' px of its text');
+            if (text.scrollWidth > text.clientWidth + 1) check(getComputedStyle(text).textOverflow === 'ellipsis', what + ' cuts its text without an ellipsis');
+          });
+        });
+      });
+    });
+  });
+
   contract('ordinary text and file names are not taken for commands or links', function (f, set, theme) {
     if (!theme) return settle();
     var kinds = {
@@ -5294,6 +5355,8 @@ window.runPreviewTests = function () {
   eachTheme('Command does not move a clip taller than the list away from a mouse button', function (f) {
     var short = f.add('press-a', 'Short', false), long = f.add('press-b', manyLines(14), false);
     return withPage(f, function (page) {
+      // One column, so the long card stands under the short one.
+      if (look.grid) page.scroller.style.width = f.host.style.width = '280px';
       script(themed({ minItems: 1, maxItems: 0, minLines: 1, maxLines: 10, clipboardSearch: false }));
       return page.size(200).then(function () {
         short.row.focus();
@@ -5307,7 +5370,7 @@ window.runPreviewTests = function () {
     });
   });
 
-  eachTheme('Command keeps its marks in line in rows of several text lines and wraps a long label like a text', function (f) {
+  eachList('Command keeps its marks in line in rows of several text lines and wraps a long label like a text', function (f) {
     var short = f.add('tall-short', 'Short', false), long = f.add('tall-long', manyLines(9)), code = f.add('tall-cmd', 'git status\ngit log', false);
     var label = f.add('tall-label', manyLines(9)), image = f.add('tall-image', 'Image', false, 'image'), link = f.add('tall-link', 'https://example.com/' + new Array(40).join('path/'), false);
     var entries = [short, long, code, label, image, link], masked = 'A long label ' + new Array(20).join('that keeps going ');
@@ -5345,7 +5408,7 @@ window.runPreviewTests = function () {
         check(shown > 1 && near(text.getBoundingClientRect().height, 20 * k * shown), 'a long label shows ' + text.getBoundingClientRect().height + ' px instead of ' + shown + ' lines');
         check(!nativeTextShown(label) && near(heightOf(label), (look.row + 20 * (Math.max(one.lines[0], shown) - 1)) * k, 1.5), 'a labeled clip shows its text or its length');
         check(link.row.scrollWidth <= link.row.clientWidth + 1, 'a long link runs out of its row');
-        check(near(heightOf(image), look.row * k, 1.5), 'an image row is ' + heightOf(image) + ' px high');
+        check(near(heightOf(image), (look.image || look.row) * k, 1.5), 'an image row is ' + heightOf(image) + ' px high');
       });
     });
   });
