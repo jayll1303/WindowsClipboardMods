@@ -1053,7 +1053,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     (S.nameHooks || []).forEach(function (hook) {
       if (hook.owner.getAriaLabel === hook.wrapper) Object.defineProperty(hook.owner, 'getAriaLabel', hook.saved);
     });
-    S.nameHooks = null; S.rowName = null; S.unsavedLabels = Object.create(null);
+    S.nameHooks = null; S.rowName = null;
   }
   function clearPinned() {
     if (S.previewEditor) S.previewEditor.close();
@@ -1343,22 +1343,15 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
   // Native passes labels (and the bridge token) only to the known panel page,
   // so labels are off elsewhere while the other tweaks keep working.
   var labelsEnabled = !!config.labels && !!config.labelToken;
-  S.previewLabels = Object.create(null);
-  Object.keys(config.labels || {}).forEach(function (id) {
-    S.previewLabels[previewCacheKey(id)] = config.labels[id];
-  });
+  // What the store holds as far as this run knows, and what masks the clips.
+  // A mask comes off only once the store has confirmed that its label is gone,
+  // so masks stay while settings are applied and until a write is answered.
+  var acknowledgedLabels = storedLabels(config.labels);
+  S.previewLabels = Object.assign(Object.create(null), labelsEnabled ? S.previewLabels : null, acknowledgedLabels);
   var storeSession = String(Date.now()) + ':' + String(Math.random());
   var storeRequests = Object.create(null), storeSerial = 0, failedDeletes = Object.create(null);
   var storeQueue = Promise.resolve(), storeDisposed = false;
-  var storeEdits = Object.create(null), clearRequested = false;
-  var acknowledgedLabels = Object.assign(Object.create(null), S.previewLabels);
   var pendingMutations = Object.create(null);
-  // A label being saved when this script runs again may be missing from the
-  // stored ones. It masks its clip until the store answers.
-  S.unsavedLabels = S.unsavedLabels || Object.create(null);
-  if (labelsEnabled) Object.keys(S.unsavedLabels).forEach(function (key) {
-    if (!S.previewLabels[key]) S.previewLabels[key] = S.unsavedLabels[key];
-  });
   function notifyPreviewStore(op, id, label, height) {
     var operation = storeQueue.then(function () { return new Promise(function (resolve) {
       if (storeDisposed || !labelsEnabled) { resolve({ ok: false }); return; }
@@ -1422,58 +1415,69 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       if (S.previewDrafts[key].saving === (acknowledgedLabels[key] || '')) delete S.previewDrafts[key];
     });
   }
+  function storedLabels(labels) {
+    var stored = Object.create(null);
+    Object.keys(labels || {}).forEach(function (id) { stored[previewCacheKey(id)] = labels[id]; });
+    return stored;
+  }
+  // Takes over what the store reports, except where a newer request is waiting.
+  function followStore(labels) {
+    acknowledgedLabels = storedLabels(labels);
+    Object.keys(Object.assign({}, S.previewLabels, acknowledgedLabels)).forEach(function (key) {
+      if (!pendingMutations[key]) showStoredLabel(key);
+    });
+    dropSavedDrafts();
+    each(kItemSelector, null, function (li) { if (!maskOf(ko.dataFor(li))) clearPreviewDisplay(li); });
+    schedule();
+  }
+  function showStoredLabel(key) {
+    if (acknowledgedLabels[key]) S.previewLabels[key] = acknowledgedLabels[key];
+    else { delete S.previewLabels[key]; delete S.previewRevealed[key]; }
+  }
+  function askStore() {
+    notifyPreviewStore('hello').then(function (reply) { if (reply.ok && !storeDisposed) followStore(reply.labels); });
+  }
+  // With retry the user asks, and the request is always sent: an earlier one may
+  // have reached the store unnoticed. Otherwise the clip is gone or unpinned.
   function setPreviewLabel(id, label, retry) {
-    var cacheKey = previewCacheKey(id), desired = label || null;
+    var key = previewCacheKey(id), pending = pendingMutations[key], before = S.previewLabels[key];
     if (!labelsEnabled) return Promise.resolve(false);
-    if (retry) delete failedDeletes[cacheKey];
-    storeEdits[cacheKey] = true;
-    delete S.previewRevealed[cacheKey];
-    if (pendingMutations[cacheKey] && pendingMutations[cacheKey].label === desired) return pendingMutations[cacheKey].promise;
-    if (!pendingMutations[cacheKey] && (acknowledgedLabels[cacheKey] || null) === desired) return Promise.resolve(true);
-    if (!label && failedDeletes[cacheKey]) return Promise.resolve(false);
-    if (label) S.previewLabels[cacheKey] = S.unsavedLabels[cacheKey] = label;
-    else { delete S.previewLabels[cacheKey]; delete S.unsavedLabels[cacheKey]; }
-    var mutation = { label: desired };
+    if (retry) delete failedDeletes[key];
+    if (pending && pending.label === label) return pending.promise;
+    if (!retry && !before && !acknowledgedLabels[key]) return Promise.resolve(true);
+    if (!label && failedDeletes[key]) return Promise.resolve(false);
+    if (label) { S.previewLabels[key] = label; delete S.previewRevealed[key]; }
+    var mutation = pendingMutations[key] = { label: label };
     mutation.promise = notifyPreviewStore('set', id, label).then(function (reply) {
-      if (reply.ok) {
-        if (label) acknowledgedLabels[cacheKey] = label; else delete acknowledgedLabels[cacheKey];
-      }
-      if (pendingMutations[cacheKey] !== mutation) return !!reply.ok;
-      delete pendingMutations[cacheKey];
-      if (!storeDisposed) delete S.unsavedLabels[cacheKey];
-      if (!reply.ok && window.__winvPanelTweaks === S && S.previewStoreResult === receiveStoreResult &&
-          getPreviewLabel(id) === desired) {
-        if (acknowledgedLabels[cacheKey]) S.previewLabels[cacheKey] = acknowledgedLabels[cacheKey]; else delete S.previewLabels[cacheKey];
-        if (!label) failedDeletes[cacheKey] = true;
+      if (storeDisposed) return !!reply.ok;
+      if (reply.ok) { if (label) acknowledgedLabels[key] = label; else delete acknowledgedLabels[key]; }
+      if (pendingMutations[key] !== mutation) return !!reply.ok;
+      delete pendingMutations[key];
+      if (reply.ok || acknowledgedLabels[key]) showStoredLabel(key);
+      else if (before) S.previewLabels[key] = before;
+      // The store refused a first label. Without an answer it may have it.
+      else if (reply.session) delete S.previewLabels[key];
+      if (!reply.ok) {
+        if (!label) failedDeletes[key] = true;
+        // Failed, or stored without an answer: only the store knows.
+        askStore();
         schedule();
       }
       return !!reply.ok;
     });
-    pendingMutations[cacheKey] = mutation;
     return mutation.promise;
   }
+  // The history is empty, but its last rows can still be on screen.
   function clearAllPreviewLabels() {
-    clearRequested = true;
-    S.previewLabels = Object.create(null);
-    S.unsavedLabels = Object.create(null);
     S.previewDrafts = Object.create(null);
-    notifyPreviewStore('clear').then(function (reply) { if (reply.ok) acknowledgedLabels = Object.create(null); });
-    each(kItemSelector, null, function (li) { clearPreviewDisplay(li); closePreviewEditor(li); });
+    if (S.previewEditor) S.previewEditor.close();
+    notifyPreviewStore('clear').then(function (reply) {
+      if (storeDisposed) return;
+      if (reply.ok) followStore(); else askStore();
+    });
   }
   dropSavedDrafts();
-  notifyPreviewStore('hello').then(function (reply) {
-    if (!reply.ok || S.previewStoreResult !== receiveStoreResult) return;
-    acknowledgedLabels = Object.create(null);
-    Object.keys(S.previewLabels).forEach(function (key) {
-      if (!storeEdits[key]) { delete S.previewLabels[key]; delete S.unsavedLabels[key]; }
-    });
-    Object.keys(reply.labels || {}).forEach(function (id) {
-      acknowledgedLabels[previewCacheKey(id)] = reply.labels[id];
-      if (!clearRequested && !storeEdits[previewCacheKey(id)]) S.previewLabels[previewCacheKey(id)] = reply.labels[id];
-    });
-    dropSavedDrafts();
-    schedule();
-  });
+  askStore();
   function reconcilePreviewLabels(views) {
     // A native full-list refresh replaces viewLists without deleting from the
     // old items array. Only a complete, populated clipboard snapshot proves an
@@ -1521,8 +1525,9 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
   // Windows' method is wrapped, so its binding never receives the text.
   function maskOf(item) {
     if (!labelsEnabled || !item || !ko.isObservable(item.isPinned)) return null;
-    var id = itemId(item);
-    return id && isPinned(item) && isTextHistoryItem(item) && !isPreviewRevealed(id) ? getPreviewLabel(id) : null;
+    // Windows can draw a clip again before it knows its type, which is then 0.
+    var id = itemId(item), text = isTextHistoryItem(item) || previewType(item) === 0;
+    return id && isPinned(item) && text && !isPreviewRevealed(id) ? getPreviewLabel(id) : null;
   }
   var kNameToken = '\uE000winv\uE000';
   function maskedName(item, label, method, args) {
@@ -2131,7 +2136,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       }
       var id = itemId(item);
       if (!id || !isPinned(item) || !isTextHistoryItem(item)) {
-        clearPreviewDisplay(li);
+        if (!maskOf(item)) clearPreviewDisplay(li);
         if (id && isPinned(item) && previewType(item) === 0 &&
             S.previewEditor && S.previewEditor.id === id && S.previewEditor.row === li) return;
         closePreviewEditor(li);
