@@ -79,11 +79,11 @@ Every other setting keeps its meaning with a theme: panel width and position,
 item limits, text lines, clip size, tabs, pinned labels, the pinned view and its
 shortcut, search and quick-paste. "Maximum visible items" counts whole clips,
 also in a theme with cards: when it is an odd number, that clip takes the whole
-width, so no other clip shows beside it. The default text line limits, 3 and 3,
-describe Windows' own card, so with them a theme shows its one-line rows, or
-cards with up to two lines. Any other limits work as they do without a theme: a
-row reserves the minimum and wraps up to the maximum, and a label stays on one
-line. Rows of exactly three lines are the only combination a theme can't show.
+width, so no other clip shows beside it. With automatic
+[text lines](#panel-size) a theme shows its own rows: one line, or cards with up
+to two lines. Any number you enter counts as it does without a theme, 3
+included: a row reserves the minimum and wraps up to the maximum, and so does a
+label.
 
 Themes also show what Windows keeps but its rows hide: the name of a copied
 file and the file name of an image copied from a browser. These are read
@@ -132,9 +132,22 @@ Equal item limits reserve a fixed count, but taller previews still need more
 space. The usable screen area limits the panel size, and other tabs retain
 their Windows height.
 
-Text previews use Windows' normal three-line card by default. Change the
-minimum to reserve more space or the maximum to show longer previews. These
-limits do not change pasted text or image card size.
+"Minimum text lines" and "Maximum text lines" are 0 by default, which is
+automatic: Windows default shows Windows' normal three-line card, and a theme
+its own rows. Enter a number to reserve more space (minimum) or to show longer
+previews (maximum); every number is used as it is, with a theme too:
+
+- Only a maximum: the minimum is 1.
+- Only a minimum: the maximum is 3, or the minimum if that is more.
+- A minimum above the maximum: the minimum is used for both.
+
+These limits do not change pasted text or image card size.
+
+In version 1.7 and older both settings started at 3. If you kept that, you now
+have automatic; for rows of exactly three lines, enter 3 in both. Other values
+you had set stay in use, though the settings show 0, until you enter a number.
+To change from those old values to automatic, enter any number, save, then set
+both settings back to 0 and save again.
 
 "Scale content with the panel" follows panel width so fitting additional
 rows does not enlarge the content. Panel height (%) is no longer used; set
@@ -338,12 +351,21 @@ Source and research notes: https://github.com/jayll1303/WindowsClipboardMods
 - maximumVisibleItems: 0
   $name: Maximum visible items
   $description: Fit up to this many items before scrolling (1 to 100), subject to screen space. Values below the minimum use the minimum. 0 keeps the Windows panel height.
-- minimumTextLines: 3
+- textLinesMinimum: 0
   $name: Minimum text lines
-  $description: Reserve at least this many lines per text preview (1 to 100). The default 3 matches Windows' normal card. With both text line settings at 3, a theme shows its own one-line rows; any other values hold with a theme too.
-- maximumTextLines: 3
+  $description: >-
+    Reserve at least this many lines per text preview (1 to 100). 0 is
+    automatic: Windows default keeps its three lines and a theme its own rows.
+    If only the maximum has a number, automatic reserves one line. Numbers you
+    set in version 1.7 or older stay in use until you enter a number here or
+    below.
+- textLinesMaximum: 0
   $name: Maximum text lines
-  $description: Limit wrapped text to this many lines (1 to 100). Values below the minimum use the minimum. With both text line settings at 3, a theme shows its own one-line rows.
+  $description: >-
+    Limit wrapped text to this many lines (1 to 100). Values below the minimum
+    use the minimum. 0 is automatic: Windows default keeps its three lines and a
+    theme its own rows. If only the minimum has a number, automatic allows three
+    lines, or the minimum if that is more.
 - scaleContent: false
   $name: Scale content with the panel
   $description: >-
@@ -568,6 +590,38 @@ bool IsTheme(std::wstring_view name) {
     return std::find(std::begin(kThemes), std::end(kThemes), name) != std::end(kThemes);
 }
 
+struct TextLines {
+    int least, most;
+};
+
+// The text line limits; both are 0 for automatic. Versions up to 1.7 had these
+// settings under other names with 3 and 3 as defaults, and Windhawk stores
+// defaults like any value and keeps the settings a mod no longer declares. So an
+// old 3 and 3 says nothing about what the user wants, while any other old pair
+// was chosen and holds until a number is entered in the new settings.
+TextLines LoadTextLines() {
+    constexpr WCHAR kEntered[] = L"TextLinesEntered";
+    int least = Wh_GetIntSetting(L"textLinesMinimum");
+    int most = Wh_GetIntSetting(L"textLinesMaximum");
+    if (least > 0 || most > 0) {
+        if (!Wh_GetIntValue(kEntered, 0)) {
+            Wh_SetIntValue(kEntered, 1);
+        }
+    } else if (!Wh_GetIntValue(kEntered, 0)) {
+        least = Wh_GetIntSetting(L"minimumTextLines");
+        most = Wh_GetIntSetting(L"maximumTextLines");
+        if (least <= 0 || most <= 0 || (least == 3 && most == 3)) {
+            least = most = 0;
+        }
+    }
+    if (least <= 0 && most <= 0) {
+        return {0, 0};
+    }
+    least = std::clamp(least, 1, 100);
+    most = most <= 0 ? std::max(least, 3) : std::clamp(most, least, 100);
+    return {least, most};
+}
+
 void LoadSettings() {
     auto preset = WindhawkUtils::StringSetting::make(L"clipboardTheme");
     std::wstring theme = IsTheme(preset.get()) ? preset.get() : L"";
@@ -576,8 +630,7 @@ void LoadSettings() {
     int minItems = std::clamp(Wh_GetIntSetting(L"minimumVisibleItems"), 1, 100);
     int maxItems = Wh_GetIntSetting(L"maximumVisibleItems");
     maxItems = maxItems <= 0 ? 0 : std::clamp(maxItems, minItems, 100);
-    int minLines = std::clamp(Wh_GetIntSetting(L"minimumTextLines"), 1, 100);
-    int maxLines = std::clamp(Wh_GetIntSetting(L"maximumTextLines"), minLines, 100);
+    auto [minLines, maxLines] = LoadTextLines();
     bool keepScale = (widthPercent != 100 || maxItems > 0) &&
                      !Wh_GetIntSetting(L"scaleContent");
     g_panelWidthPercent = widthPercent;
@@ -1115,8 +1168,9 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     delete li.__winvPreviewActionCount;
   }
 
+  // Automatic limits are 0: Windows' three lines, or a theme's own rows.
   var minLines = config.minLines || 3, maxLines = config.maxLines || 3;
-  var customLines = minLines !== 3 || maxLines !== 3;
+  var customLines = config.theme ? !!config.minLines : minLines !== 3 || maxLines !== 3;
   function installPinned(expandedView, delegation) {
     if ((config.quickPaste || config.theme) && delegation && ko.isObservable(delegation.isViewPresentedToUsers)) {
       S.subs.push(delegation.isViewPresentedToUsers.subscribe(function (visible) {
@@ -1250,11 +1304,16 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     // a theme has not drawn yet are drawn here. The scheduled pass still runs
     // and does the rest; the limit keeps a row that can never be drawn, or a
     // pass that fails, from holding up the page.
+    function markTextCard(row) {
+      row.classList.toggle('winv-text-card', customLines && !!row.querySelector('.clipboard-history-items-list-item-text'));
+    }
     function observed() {
       schedule();
       maskLabeledRows();
-      // Windows sets a row's classes again together with its name. The label
-      // editor closes when its field moves, so its row is restored right away.
+      // Windows sets a row's classes again together with its name, without the
+      // one that gives it its text lines.
+      if (customLines) each(kItemSelector, null, markTextCard);
+      // The label editor closes when its field moves, so its row is restored right away.
       var edited = S.previewEditor && S.previewEditor.row;
       if (edited && document.documentElement.contains(edited) && !edited.classList.contains('winv-preview-editing')) {
         edited.classList.add('winv-preview-editing');
@@ -3073,6 +3132,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         var n = bar ? bar.querySelectorAll('.clipboard-history-items-list-item-action').length : 0;
         var current = +(listNode.getAttribute('data-winv-fit') || 0);
         var glyphs = bar ? bar.getBoundingClientRect().width / k - n * (current >= 2 ? 8 : 14) : 0;
+        var room = 99;
         for (var level = 0; level < 3; level++) {
           var fits = true;
           rows.forEach(function (row) {
@@ -3089,9 +3149,13 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             var end = (index ? [preset.end, 22, 14][level] : level >= 2 ? 4 : pad) + (!caption && !preset.codes && row.hasAttribute('data-winv-pinned') ? (level >= 2 ? 22 : 30) : 0);
             var actions = (index ? [preset.act, 20, 13][level] : level >= 2 ? 2 : 6) + glyphs + n * (level >= 2 ? 8 : 14);
             if (w - lead - end < 4 * preset.font || w - lead - actions < 2 * preset.font) fits = false;
+            if (!level && !caption) room = Math.min(room, (w - lead - actions) / preset.font);
           });
           if (fits) break;
         }
+        // Several lines of text end before the actions if that leaves them about
+        // sixteen characters.
+        attr(listNode, 'data-winv-roomy', customLines && maxLines > 1 && room >= 8 ? '' : null);
         return level ? String(level) : null;
       }
       function undecorate(row) {
@@ -3209,15 +3273,22 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           normal + '[data-winv-row="img"] .clipboard-history-items-list-item-content:before{display:none}',
           text + '{display:block!important;flex:0 1 auto;order:1;min-width:0;height:auto!important;min-height:0!important;max-height:none!important;margin:0!important;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;word-break:normal!important;color:inherit!important;' +
             'font-size:' + u(preset.font) + ';line-height:' + u(20) + ';-webkit-line-clamp:none;align-self:center!important}',
-          // Windows' own limits of 3 and 3 lines describe its card, so a theme then
-          // keeps its one-line row. Any other limits hold as they do there: a row
-          // reserves the minimum and its text wraps up to the maximum, with the
-          // same space around it. The marks stay centered on the row. A label is
-          // one line in the same row.
+          // With automatic limits a theme keeps its one-line row. Any numbers hold
+          // as they do in Windows' list: a row reserves the minimum and its text or
+          // label wraps up to the maximum, with the same space around it. The marks
+          // stay centered on the row.
           customLines ? tall + '{height:auto!important;min-height:' + u(rowHeight + 20 * (minLines - 1)) + '!important}' +
             tall + ' .clipboard-history-items-list-item-content{height:auto!important}' +
-            tall + ':not([data-winv-labeled]) .clipboard-history-items-list-item-text{display:-webkit-box!important;-webkit-box-orient:vertical;-webkit-line-clamp:' + maxLines +
+            tall + ':not([data-winv-labeled]) .clipboard-history-items-list-item-text,' + tall + ' .winv-preview-label{display:-webkit-box!important;-webkit-box-orient:vertical;-webkit-line-clamp:' + maxLines +
             '!important;max-height:' + u(20 * maxLines) + '!important;margin:' + u((rowHeight - 20) / 2) + ' 0!important;white-space:pre-wrap!important;word-wrap:break-word;overflow-wrap:break-word}' : '',
+          // Several lines end before the actions, which would hide the end of each
+          // one. A narrow row (see fitLevel) needs that room for the text.
+          customLines && maxLines > 1 && !grid ? ['', '[data-winv-index]', '[data-winv-pinned]', '[data-winv-index][data-winv-pinned]'].map(function (state, i) {
+            var room = (i % 2 ? preset.act - preset.end : 6 - pad) + 64 - (i > 1 && !preset.codes ? 30 : 0);
+            return ['.clipboard-history-items-list-item-text', '.winv-preview-label'].map(function (part) {
+              return list + '[data-winv-roomy] .clipboard-history-items-list-item.winv-text-card' + state + ':not(.winv-preview-editing) .clipboard-history-items-list-item-content ' + part;
+            }).join(',') + '{margin-right:' + u(room) + '!important}';
+          }).join('') : '',
           normal + ' .winv-preview-label:before{display:none}',
           // A label masks the original text.
           list + ' [data-winv-labeled] .clipboard-history-items-list-item-text{display:none!important}',
@@ -3356,6 +3427,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           rowSel(':hover .clipboard-history-items-list-item-actions-primary-view') + ',' + rowSel(':focus .clipboard-history-items-list-item-actions-primary-view');
         var chips = chip + ',' + rowSel(':hover[data-winv-index]:after') + ',' + rowSel(':focus[data-winv-index]:after');
         var narrow = list + '[data-winv-narrow] .clipboard-history-items-list-item';
+        var above = '{position:relative;top:' + u(3) + ';flex:0 0 auto;height:0!important;margin-top:0;margin-bottom:0}';
         var cards = !grid ? [] : [
           list + '{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-gap:' + u(grid.gap) + '}',
           list + '[data-winv-columns="1"],.winv-theme-ruler{grid-template-columns:minmax(0,1fr)!important}',
@@ -3377,7 +3449,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           customLines ? '' : kind('txt note', ':not([data-winv-solid])' + words) + '{display:-webkit-box!important;-webkit-box-orient:vertical;-webkit-line-clamp:2!important;max-height:' + u(40) + '!important;white-space:normal!important;word-wrap:break-word;overflow-wrap:break-word}',
           customLines ? tall + '{min-height:' + u(rowHeight + 20 * (minLines - 1)) + '!important}' +
             tall + ':not([data-winv-labeled])' + words + '{margin:' + u((rowHeight - 20) / 2 - grid.edge) + ' 0!important}' +
-            kind('url mail', '.winv-text-card:not([data-winv-labeled])' + words) + '{margin-top:0!important}' : '',
+            // Their mark stands in the space above the text and adds no height.
+            kind('url mail', '.winv-text-card' + mark) + above : '',
           text + ',' + kind('file', caption) + '{max-width:100%}',
           kind('url mail file', words) + ',' + kind('file', caption) + '{flex:0 0 auto}',
           // An image fills its card.
@@ -3619,6 +3692,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             rowSel(':hover:not(:focus):before') + '{border:0!important}',
             column + ',' + kind('url mail file pin', '[data-winv-index] .clipboard-history-items-list-item-content') + ',' + kind('pin', ' .clipboard-history-items-list-item-content') +
               '{flex-direction:column;align-items:flex-start;justify-content:space-between;padding:' + (customLines ? '0 ' + u(9) : u(8) + ' ' + u(9)) + '!important}',
+            grid && customLines ? kind('pin', '.winv-text-card .winv-preview-label') + '{flex:0 0 auto!important;margin:' + u((rowHeight - 20) / 2 - grid.edge) + ' 0!important}' + kind('pin', '.winv-text-card' + mark) + above : '',
             kind('url mail file pin', mark) + '{margin:0;width:auto;height:' + u(25) + ';font-size:' + u(22) + ';font-weight:700}',
             text + ',' + kind('url mail file', words) + '{align-self:flex-start!important}',
             kind('url', words) + '{font-size:' + u(13) + ';letter-spacing:' + u(-.2) + '}',
@@ -3641,6 +3715,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             kind('url mail cmd hex note txt', '[data-winv-pinned]' + caption) + '{right:' + u(57) + ';top:' + u(11) + '}',
             kind('pin', '[data-winv-pinned]' + caption) + '{display:none}',
             bar + '{bottom:' + u(7) + ';right:' + u(7) + ';border-radius:0}',
+            // Under the last line of a text, not over it.
+            customLines ? rowSel('.winv-text-card .clipboard-history-items-list-item-actions-primary-view') + '{bottom:' + u(3) + '}' + rowSel('.winv-text-card .clipboard-history-items-list-item-actions-primary-view>.clipboard-history-items-list-item-action') + '{padding-top:' + u(1) + '!important;padding-bottom:' + u(1) + '!important}' : '',
             // On an image they stand over the strip, so its name stays readable.
             rowSel('[data-winv-row="img"] .clipboard-history-items-list-item-actions-primary-view') + '{bottom:' + u(34) + '}',
             rowSel(':hover .clipboard-history-items-list-item-actions-primary-view') + ',' + rowSel(':focus .clipboard-history-items-list-item-actions-primary-view') + '{background:#ffffff;box-shadow:0 0 0 2px #111111}',
@@ -3767,7 +3843,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           listNode.classList.remove('winv-theme-list');
           listNode.classList.remove('winv-theme-footed');
           listNode.style.removeProperty('padding-bottom');
-          ['data-winv-fit','data-winv-columns','data-winv-narrow'].forEach(function (n) { listNode.removeAttribute(n); });
+          ['data-winv-fit','data-winv-roomy','data-winv-columns','data-winv-narrow'].forEach(function (n) { listNode.removeAttribute(n); });
           each('.clipboard-history-items-list-item', listNode, undecorate);
         }
         listNode = null;
@@ -4007,9 +4083,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       each(kItemSelector, null, function (li) {
         var item = ko.dataFor(li);
         if (!item || !ko.isObservable(item.isPinned)) return;
-        if (customLines || li.classList.contains('winv-text-card')) {
-          li.classList.toggle('winv-text-card', customLines && !!li.querySelector('.clipboard-history-items-list-item-text'));
-        }
+        if (customLines || li.classList.contains('winv-text-card')) markTextCard(li);
         var hideByPin = S.pinnedOnly && !item.isPinned.peek();
         var hideBySearch = queryLower.length > 0 && getItemText(li).toLowerCase().indexOf(queryLower) < 0;
         if (hideByPin || hideBySearch) {
