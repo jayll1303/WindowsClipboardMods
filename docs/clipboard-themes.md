@@ -1,8 +1,8 @@
 # Win+V clipboard themes
 
-Win+V Panel Tweaks 1.7.0 ships the theme engine with three themes,
-**Command**, **Compact** and **Terminal**. **OLED**, **Paper** and **Neo
-Brutalism** follow in the next version. The [mod's embedded readme](../mods/winv-panel-tweaks.wh.cpp)
+Win+V Panel Tweaks 1.8.0 has six themes on one engine: **Command**, **Compact**
+and **Terminal**, which came with 1.7.0, and **OLED**, **Paper** and **Neo
+Brutalism**, new in 1.8.0. The [mod's embedded readme](../mods/winv-panel-tweaks.wh.cpp)
 describes the shipped behavior and settings. This page records the target
 design and how the release keeps the native panel and its settings intact.
 
@@ -24,7 +24,7 @@ overflow menu.
 ![Command concept with six compact rows and keyboard hints](theme-concepts/command.png)
 
 The concept image is the acceptance target. The repository's
-[test render](../images/winv-theme-command.png) is drawn in EdgeHTML with
+[test render](../images/winv-180-theme-command.png) is drawn in EdgeHTML with
 Windows' clipboard styles and synthetic clips; it is not a screenshot of the
 live panel.
 
@@ -73,7 +73,7 @@ from fitting, the list scrolls and the focused row stays in view.
 Compact is data on the shared engine: an entry in `presets` (`installTheme`)
 with its palette, row heights, text size and spacing, which `paint` and
 `fitLevel` both read, plus its own touches in `themed`. The
-[test render](../images/winv-theme-compact.png) matches the concept's
+[test render](../images/winv-180-theme-compact.png) matches the concept's
 search field and placeholder, bold All tab with a rule under the tabs, rows
 wider than the search field, blue type icons, terminal icon, eyedropper in the
 clip's color, ruled rows and full height accent bar. Where the concept and the
@@ -128,7 +128,7 @@ selected row is a solid green block with dark text.
 
 ![Terminal concept with a double frame, type codes and an inverted row](theme-concepts/terminal.png)
 
-The [test render](../images/winv-theme-terminal.png) is the page in EdgeHTML
+The [test render](../images/winv-180-theme-terminal.png) is the page in EdgeHTML
 under the title row as the mod draws it on real XAML elements, with synthetic
 clips; it is not a screenshot of the live panel.
 
@@ -169,7 +169,8 @@ than in the other lists, and an image row is higher than the rest (`imageRow`).
 
 ![OLED concept with a white selected row on black](theme-concepts/oled.png)
 
-Known differences: the panel has Windows' border instead of the concept's thin
+Known differences between the concept and the
+[test render](../images/winv-180-theme-oled.png): the panel has Windows' border instead of the concept's thin
 outline, the "..." menu is in the search field, and a label's icon is a pin
 without an envelope, because the mod cannot know that a label is about email.
 
@@ -182,6 +183,9 @@ its own look in `themed`.
 ![Paper concept with six cards in two columns](theme-concepts/paper.png)
 
 ![Neo Brutalism concept with six colored tiles in two columns](theme-concepts/neo.png)
+
+Test renders: [Paper](../images/winv-180-theme-paper.png) and
+[Neo Brutalism](../images/winv-180-theme-neo.png).
 
 - **Cards.** A card holds two lines of text. Links, commands and paths stay on one
   line and end in "...", so no word breaks in the middle. The Alt label has a
@@ -259,7 +263,8 @@ The page sends the style, colors, inset and texts; the mod accepts only a
 short line of plain characters. Its elements have no event handlers and are
 hidden from screen readers, which already get the panel's own name. Windows'
 own contents come back as they were on a theme change and on unload. High
-contrast has no title: the row stays as Windows draws it.
+contrast has no title: the row keeps Windows' color and close button, and is
+empty beside it.
 
 ## Opening the panel
 

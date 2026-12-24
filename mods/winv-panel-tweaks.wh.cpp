@@ -2,7 +2,7 @@
 // @id              winv-panel-tweaks
 // @name            Win+V Panel Tweaks
 // @description     Theme, resize or center the Win+V panel, scale clipboard items, search clipboard history, quick-paste with Alt+1-9, label pinned previews, show pinned items, and optionally include browser copies excluded from local history
-// @version         1.7.0
+// @version         1.8.0
 // @author          jayll1303
 // @github          https://github.com/jayll1303
 // @license         MIT
@@ -90,6 +90,18 @@ file and the file name of an image copied from a browser. These are read
 inside the panel and never leave it; protected and labeled clips are never
 read.
 
+A text clip gets its icon from what it says. A link starts with `https://`,
+`http://` or `www.`, or is an address with a common ending such as `.com`. A
+command starts with a prompt such as `$`, or reads like a call of a command line
+tool, as `git status` does. Ordinary text and file names stay text, such as "Make
+sure to call" or `notes.txt`.
+
+The "..." and Pin buttons never move the text of a clip. On a card they stand in
+a strip the text does not reach. In a list, a text too long to fit beside them
+ends with an ellipsis before them while the clip is selected or under the pointer.
+They can still cover the end of a text in a narrow panel, at a large clip size or
+in a right-to-left panel.
+
 A clip's "..." (or a right-click on the clip) opens its menu as a popup
 beside the row, without moving the clips, their scroll position or their
 shortcut numbers. It holds Windows' own actions plus Pin or Unpin, and for a
@@ -118,11 +130,17 @@ animations are turned off in Windows.
 These pictures are test renders in EdgeHTML with Windows' clipboard styles and
 sample clips, not screenshots of the live panel.
 
-![Command theme, test render with sample clips](https://raw.githubusercontent.com/jayll1303/WindowsClipboardMods/main/images/winv-theme-command.png)
+![Command theme, test render with sample clips](https://raw.githubusercontent.com/jayll1303/WindowsClipboardMods/main/images/winv-180-theme-command.png)
 
-![Compact theme, test render with sample clips](https://raw.githubusercontent.com/jayll1303/WindowsClipboardMods/main/images/winv-theme-compact.png)
+![Compact theme, test render with sample clips](https://raw.githubusercontent.com/jayll1303/WindowsClipboardMods/main/images/winv-180-theme-compact.png)
 
-![Terminal theme, test render with sample clips](https://raw.githubusercontent.com/jayll1303/WindowsClipboardMods/main/images/winv-theme-terminal.png)
+![Terminal theme, test render with sample clips](https://raw.githubusercontent.com/jayll1303/WindowsClipboardMods/main/images/winv-180-theme-terminal.png)
+
+![OLED theme, test render with sample clips](https://raw.githubusercontent.com/jayll1303/WindowsClipboardMods/main/images/winv-180-theme-oled.png)
+
+![Paper theme, test render with sample clips](https://raw.githubusercontent.com/jayll1303/WindowsClipboardMods/main/images/winv-180-theme-paper.png)
+
+![Neo Brutalism theme, test render with sample clips](https://raw.githubusercontent.com/jayll1303/WindowsClipboardMods/main/images/winv-180-theme-neo.png)
 
 ## Panel size
 

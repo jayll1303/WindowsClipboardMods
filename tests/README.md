@@ -415,13 +415,12 @@ values dropped by a YAML edit, and a storage that fails.
 Every theme takes the same examples of ordinary text, file names, commands and
 links for what they are.
 
-1.7.0 ships three themes, Command, Compact and Terminal, on one engine. The
-long cases below don't run for OLED, Paper and Neo Brutalism yet. The
-EdgeHTML theme cases use synthetic items and Windows' installed CSS.
-`eachTheme` runs a case for each of them; `LOOKS` holds the sizes, colors and
-texts that differ. The two long sweeps below run in full for Command and, to
-keep the suite short, over half of the combinations for Compact and Terminal:
-the half that still pairs every value with every pair of the others. Set
+All six themes run on one engine. The EdgeHTML theme cases use synthetic items
+and Windows' installed CSS. `eachTheme` runs a case for each theme and `eachList`,
+for the cases about one-line rows, for each theme but the two with cards, which
+have the `Grid, ` cases instead. `LOOKS` holds the sizes, colors and texts that
+differ. The two long sweeps below run in full for Command and, to keep the suite
+short, over half of the combinations for the others: the half that still pairs every value with every pair of the others. Set
 `WINV_TEST_FULL` to run all of them, as before a release. "Command" below
 stands for any theme, except for the concept's details:
 
