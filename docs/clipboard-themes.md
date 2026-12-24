@@ -195,8 +195,9 @@ its own look in `themed`.
   of Windows' width, shows one column. The clip size never changes the number of
   columns; large text in a card drops the icon beside it and shortens the Alt
   label to its number.
-- **Text lines.** Limits other than 3 and 3 work as in the lists. Cards side by
-  side are as high as the higher one.
+- **Text lines.** Limits the user enters work as in the lists. Cards side by
+  side are as high as the higher one, and the mark above a link or a label stands
+  in the space over the text, so it adds no height.
 - **Keys.** Up, Down, Page Up and Page Down are Windows' own and go by where the
   cards stand. Left, Right, Home and End are the mod's in a grid: Windows counts
   the clips that search or Pinned hide too, and stops at one. Left and Right follow
@@ -308,20 +309,35 @@ share is decided as follows:
 | --- | --- |
 | Panel width, position, private browser copies, pinned shortcut | Handled outside the page; a theme never sees them |
 | Maximum and minimum visible items | Count whole clips, [in a grid too](#paper-and-neo-brutalism); 0 keeps Windows' height |
-| Minimum and maximum text lines | 3 and 3: the theme's one-line row. Any other values: reserve the minimum, wrap up to the maximum |
+| Minimum and maximum text lines | 0 and 0 (automatic): the theme's own row. Any number: reserve the minimum, wrap up to the maximum, 3 and 3 included |
 | Scale content with the panel, Clipboard item size | Scale the rows as they scale Windows' cards; the width stays |
 | Hidden tabs | Each hides its tab; all five hide the row |
 | Pinned button | Off: no Pinned tab. The shortcut still opens the pinned clips |
 | Search box, quick-paste | Off: no search field, no Alt labels. On: the first nine visible clips are always marked |
 
-The default line limits of 3 describe Windows' own card, and the mod cannot
-tell a chosen 3 and 3 from the default. With both at 3 a theme therefore keeps
-its one-line row, the look the owner approved, and rows of exactly three lines
-are the one combination a theme can't show. With other limits a row is the
+Automatic line limits keep the look the owner approved for a theme, and
+Windows' three-line card in Windows default. One automatic value beside a number
+becomes 1 (minimum) or the larger of 3 and the minimum (maximum); a maximum
+below the minimum is raised to it. With numbers a row is the
 one-line row plus 20 units for each further line, as in Windows' cards. The
 icon, pin mark, buttons, Alt label and accent bar stay centered on it. Image and file
-rows keep their height, as Windows' do. A labeled clip reserves the minimum
-too, but its label is one line and its row never tells how long the text is.
+rows keep their height, as Windows' do. A labeled clip follows the limits with
+its label, as in Windows default, so its row never tells how long the text is.
+With a maximum over one line the text ends before the "..." and Pin buttons, so a
+selected clip shows every line whole. Where that would leave less than about 16
+characters, in a narrow panel or at a large clip size, they cover the text as in a
+one-line row.
+
+The limits are stored as `textLinesMinimum` and `textLinesMaximum`. Up to 1.7
+they were `minimumTextLines` and `maximumTextLines` with a default of 3, which
+Windhawk wrote to its storage at install, so a stored 3 and 3 cannot be told from
+a choice. The mod still reads that old pair while both new settings are 0 and no
+number was ever entered in them: 3 and 3, a missing or an invalid value mean
+automatic, any other pair stays in use. The first number entered in a new setting
+sets a flag in the mod's own storage, and the old pair is ignored from then on.
+Windhawk reads a stored setting by its name, whether the mod still declares it or
+not; saving the settings as YAML may drop the old pair, which then means automatic.
+
 Screen readers get the label as the row's name, never the text, with every look.
 A focused clip taller than the list shows its top, right under the header.
 
@@ -375,6 +391,27 @@ storage and never read.
 
 The header's "..." menu holds Clear all. It is not shown in the Pinned view,
 where Windows offers no Clear all either.
+
+### Motion
+
+Windows slides a clip to the left when its menu opens, moves the clips under a
+deleted one up by the height of its own card, and slides all clips out sideways on
+Clear all. Those movements belong to Windows' list of equal cards. Under a theme:
+
+| Moment | Lists | Paper, Neo Brutalism | Terminal |
+| --- | --- | --- | --- |
+| "..." opens, closes, or gives way to another clip's | The clip stands still; the menu fades in, in Command and Compact a little from above | The same: Paper from below, Neo Brutalism with a short step toward its place, without fading | No motion |
+| A clip is deleted | It shrinks and fades as in Windows; the others move to where they then stand | The same, all at once | No motion |
+| Clear all | Clips slide out as in Windows; pinned clips move to their places | Clips fade where they are | No motion |
+
+Search, Pinned, pinning, the label editor, hover and selection have no movement.
+With Windows' animation effects off nothing moves, and in Windows default all of
+Windows' animations stay.
+
+Windows waits for the end of its own animations before it moves the focus or
+removes a menu or a clip, up to two seconds. The themes therefore replace what
+those animations draw and keep their names and events, also for clips that search
+or Pinned hides.
 
 ## Release verification
 
