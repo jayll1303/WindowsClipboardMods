@@ -185,7 +185,7 @@ its own look in `themed`.
 
 - **Cards.** A card holds two lines of text. Links, commands and paths stay on one
   line and end in "...", so no word breaks in the middle. The Alt label has a
-  corner of its own, and "..." and Pin show in another one. A card with an image
+  corner of its own, and "..." and Pin show beside it, in the strip no text reaches. A card with an image
   is higher, and so is the card beside it.
 - **Maximum visible items** counts clips. With an odd maximum the last of them
   would leave room for one more beside it, so that clip takes both columns.
@@ -325,8 +325,9 @@ rows keep their height, as Windows' do. A labeled clip follows the limits with
 its label, as in Windows default, so its row never tells how long the text is.
 With a maximum over one line the text ends before the "..." and Pin buttons, so a
 selected clip shows every line whole. Where that would leave less than about 16
-characters, in a narrow panel or at a large clip size, they cover the text as in a
-one-line row.
+characters, in a narrow panel or at a large clip size, they cover the ends of the
+lines. A one-line row uses its whole width until it is selected; then its text ends
+with an ellipsis before the buttons and nothing else in the row moves.
 
 The limits are stored as `textLinesMinimum` and `textLinesMaximum`. Up to 1.7
 they were `minimumTextLines` and `maximumTextLines` with a default of 3, which
