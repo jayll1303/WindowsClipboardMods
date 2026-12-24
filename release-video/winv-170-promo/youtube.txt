@@ -1,0 +1,37 @@
+TITLE
+This is still Win+V. | Win+V Panel Tweaks 1.7.0
+
+DESCRIPTION
+Win+V Panel Tweaks is a free Windhawk mod for the Windows clipboard panel.
+
+New in 1.7.0: three themes.
+Command: built for the keyboard, dark or light like Windows.
+Compact: one line per clip.
+Terminal: green on black, with a short code for every kind of clip.
+
+Also in the mod:
+Search: turn on the search box, open the panel and type. Enter pastes the first match.
+Quick-paste: hold Alt, press 1 to 9, let go.
+Pinned only: Win+Alt+V opens the panel with just your pins.
+Labels: give a clip a name.
+Hide the tabs you don't use, show more clips, and set the panel's width and position.
+Optional: keep copies from Chrome and Edge Incognito windows. Off by default.
+
+Get Windhawk: https://windhawk.net
+Then search for "Win+V Panel Tweaks" in Windhawk.
+Source: https://github.com/jayll1303/WindowsClipboardMods
+
+Clipboard contents in the video are made up.
+
+CHAPTERS
+0:00 This is Win+V
+0:12 Quick-paste, pins and labels
+0:24 The new themes
+0:40 19 settings
+
+CREDITS
+Music: "Swish Swed" by Arulo (Mixkit)
+Sound effects: Mixkit
+Font: Archivo by Omnibus-Type (SIL OFL 1.1)
+
+#Windhawk #Windows11 #Clipboard
