@@ -46,8 +46,9 @@ std::wstring Describe(wux::DependencyObject const& node) {
     std::wstring out(winrt::get_class_name(node));
     if (auto element = node.try_as<wux::FrameworkElement>()) {
         wchar_t text[256];
-        swprintf_s(text, L" %s h=%g visibility=%d actual=%.2fx%.2f background=%p", element.Name().c_str(),
-                   element.Height(), static_cast<int>(element.Visibility()), element.ActualWidth(),
+        swprintf_s(text, L" %s h=%g visibility=%d opacity=%g theme=%d actual=%.2fx%.2f background=%p", element.Name().c_str(),
+                   element.Height(), static_cast<int>(element.Visibility()), element.Opacity(),
+                   static_cast<int>(element.RequestedTheme()), element.ActualWidth(),
                    element.ActualHeight(), winrt::get_abi(PartBackground(element)));
         out += text;
     }
@@ -67,6 +68,8 @@ void Check(bool condition, char const* message) {
 // elements in it that the mod keeps no reference to.
 struct Panel {
     wuxc::Grid grid;
+    // In the container Windows' title text and close button share.
+    wux::FrameworkElement Beside(uint32_t i) const { return Title().Children().GetAt(1).as<wuxc::Panel>().Children().GetAt(i).as<wux::FrameworkElement>(); }
     wuxc::Grid Title() const { return grid.Children().GetAt(0).as<wuxc::Grid>(); }
     wuxc::WebView View() const { return grid.Children().GetAt(1).as<wuxc::Grid>().Children().GetAt(0).as<wuxc::WebView>(); }
 };
@@ -91,7 +94,15 @@ Panel MakePanel(double width) {
     textPanel.Children().Append(text);
     wuxc::Button close;
     close.Name(L"SuggestionUIContainerCloseButton");
-    wuxc::StackPanel buttons;
+    close.Content(winrt::box_value(L"\xE8BB"));
+    close.FontFamily(wuxm::FontFamily(L"Segoe Fluent Icons, Segoe MDL2 Assets"));
+    close.FontSize(10);
+    close.Width(36);
+    close.Height(32);
+    close.Background(wuxm::SolidColorBrush(winrt::Windows::UI::Color{}));
+    close.BorderThickness({});
+    close.HorizontalAlignment(wux::HorizontalAlignment::Right);
+    wuxc::Grid buttons;
     buttons.Name(L"SuggestionUICloseButtonContainer");
     buttons.Children().Append(textPanel);
     buttons.Children().Append(close);
@@ -141,6 +152,7 @@ void RunChecks(Panel const& p) {
     auto native = Describe(p.Title());
     auto children = p.Title().Children().Size();
     auto frame = [&] { return g_titleFrame; };
+    auto place = p.Beside(1).TransformToVisual(p.Title()).TransformPoint({0, 0});
 
     Theme(L"terminal", L"#010f0b", kTitle);
     UpdatePanelTitle(p.View());
@@ -149,8 +161,19 @@ void RunChecks(Panel const& p) {
     Check(!frame().IsHitTestVisible(), "the frame takes input");
     Check(p.Title().ActualHeight() == 32 && frame().ActualHeight() == 32 &&
               frame().ActualWidth() == p.Title().ActualWidth(), "the frame does not cover the title row");
-    for (uint32_t i = 0; i < children; i++) {
-        Check(p.Title().Children().GetAt(i).Visibility() == wux::Visibility::Collapsed, "Windows' title still shows");
+    Check(p.Title().Children().GetAt(0).Visibility() == wux::Visibility::Collapsed && p.Beside(0).Opacity() == 0,
+          "Windows' title still shows");
+    auto close = p.Beside(1);
+    auto closeAt = [&] { return close.TransformToVisual(p.Title()).TransformPoint({0, 0}); };
+    Check(close.Visibility() == wux::Visibility::Visible && close.Opacity() == 1 && close.ActualWidth() == 36 &&
+              closeAt() == place && close.IsHitTestVisible(), "the close button is hidden or moved");
+    Check(close.RequestedTheme() == wux::ElementTheme::Dark, "the close button is not drawn for a dark panel");
+    // The whole button takes the pointer, also where the title is drawn over it.
+    for (float x : {2.0f, 18.0f, 34.0f}) {
+        bool hit = false;
+        auto at = close.TransformToVisual(nullptr).TransformPoint({x, 16});
+        for (auto const& element : wuxm::VisualTreeHelper::FindElementsInHostCoordinates(at, p.grid)) hit |= element == close;
+        Check(hit, "the title covers the close button");
     }
     // The panel opens again.
     UpdatePanelTitle(p.View());
@@ -175,18 +198,29 @@ void RunChecks(Panel const& p) {
         };
         Check(std::abs(x(first, 0) - g_titleLook.inset) < 1, "the title does not start at its inset");
         Check(g_titleLook.note.empty() ||
-                  std::abs(x(last, last.ActualWidth()) - (p.Title().ActualWidth() - g_titleLook.inset)) < 1.5,
-              "the shortcut does not end at its inset");
+                  std::abs(x(last, last.ActualWidth()) - (closeAt().X - 6)) < 1.5,
+              "the shortcut does not end before the close button");
     }
+
+    // A light panel, and a panel that shows no close button.
+    Theme(L"paper", L"#f8f0e7", L"plain|#2b2118|#6b5a4b|22|Clipboard|Win+V");
+    close.Visibility(wux::Visibility::Collapsed);
+    PaintPanelTitle();
+    Pump(50);
+    auto note = frame().Children().GetAt(1).as<wux::FrameworkElement>();
+    Check(close.RequestedTheme() == wux::ElementTheme::Light, "the close button is not drawn for a light panel");
+    Check(std::abs(note.TransformToVisual(p.Title()).TransformPoint({static_cast<float>(note.ActualWidth()), 0}).X -
+                   (p.Title().ActualWidth() - g_titleLook.inset)) < 1.5, "the shortcut does not end at its inset");
+    close.Visibility(wux::Visibility::Visible);
 
     // High contrast: Windows' colors, and no title of the theme's.
     auto background = g_hiddenTitle->front().background;
     UnpaintPanelTitle();
     Pump(50);
     Check(!g_titleFrame && !g_titleColor && p.Title().Children().Size() == children &&
-              PartBackground(p.Title()) == background, "high contrast did not get the row's colors back");
+              PartBackground(p.Title()) == background && close.RequestedTheme() == wux::ElementTheme::Default, "high contrast did not get the row's colors back");
 
-    // Only light Compact replaces the WebView's own background, where a dark
+    // Only a theme that is always light replaces the WebView's own background, where a dark
     // panel would show for a moment, and every way out gives it back. A hidden
     // XAML window has no working WebView, so a stand-in holds the color.
     struct View {
@@ -197,6 +231,14 @@ void RunChecks(Panel const& p) {
     };
     winrt::Windows::UI::Color const kWindows{255, 32, 32, 32}, kLight{255, 0xe6, 0xef, 0xfc};
     auto page = kWindows;
+    for (auto light : {L"compact", L"paper", L"neo"}) {
+        Theme(light, L"#e6effc", kTitle);
+        PaintPageBackground(View{&page});
+        Check(page == kLight, "the page's background is not light under a light theme");
+        g_theme.clear();
+        PaintPageBackground(View{&page});
+        Check(page == kWindows, "a light theme's page background was not given back");
+    }
     auto compact = [&] {
         Theme(L"compact", L"#e6effc", L"plain|#0c0f14|#4f5969|22|Clipboard|Win+V");
         // Opening twice keeps Windows' color, not the theme's.
@@ -204,7 +246,7 @@ void RunChecks(Panel const& p) {
         PaintPageBackground(View{&page});
         Check(page == kLight, "the page's background is not light under Compact");
     };
-    for (auto other : {L"command", L"terminal", L""}) {
+    for (auto other : {L"command", L"terminal", L"oled", L""}) {
         Theme(other, L"#151926", kTitle);
         PaintPageBackground(View{&page});
         Check(page == kWindows, "another theme changed the page's background");
@@ -280,8 +322,10 @@ void RunThreadChecks(Panel const& p) {
         held.push_back(winrt::get_abi(part.element));
         if (part.background) held.push_back(winrt::get_abi(part.background));
         for (auto& child : part.children) held.push_back(winrt::get_abi(child.first));
+        for (auto& child : part.faded) held.push_back(winrt::get_abi(child.first));
+        held.push_back(winrt::get_abi(part.close));
     }
-    Check(held.size() >= 4, "the title row holds fewer elements than expected");
+    Check(held.size() >= 5, "the title row holds fewer elements than expected");
     std::vector<ULONG> before;
     for (auto object : held) before.push_back(References(object));
     auto unchanged = [&] {

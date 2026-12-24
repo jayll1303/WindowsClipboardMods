@@ -375,7 +375,24 @@ for each theme, a clip taller than the list shows its top right under the header
 when Up, Down, Page Up, Page Down, Home or End focuses it, with search on and
 off, one and three items, and 100% and 150% clip size.
 
+The settings contract also runs for OLED, Paper and Neo Brutalism. In a grid it
+expects clips side by side to be as high as the higher one and missing clips to
+take whole lines. The `Grid, ` cases run for every theme with a `grid`:
+
+- Left, Right, Up, Down, Home, End, Page Up, Page Down and Enter go to the clip
+  that stands there and keep it in view, with and without search, Pinned, a
+  maximum, a larger clip size, one column and a right-to-left page. The key and
+  scroll handlers are Windows' own, taken from the installed page.
+- Deleting clips one by one focuses the clip that took the place, in view, with
+  the panel fitted and the wide card in its place.
+- Text, Alt label and actions of each type of card stay clear of each other at
+  50% to 200% clip size and 180 to 540 px width.
+
+Every theme takes the same examples of ordinary text, file names, commands and
+links for what they are.
+
 1.7.0 ships three themes, Command, Compact and Terminal, on one engine. The
+long cases below don't run for OLED, Paper and Neo Brutalism yet. The
 EdgeHTML theme cases use synthetic items and Windows' installed CSS.
 `eachTheme` runs a case for each of them; `LOOKS` holds the sizes, colors and
 texts that differ. The two long sweeps below run in full for Command and, to
@@ -542,8 +559,10 @@ stands for any theme, except for the concept's details:
 hidden window and runs the production title code on them: each theme's title
 with its texts, colors and insets, Terminal's frame, reopening, elements XAML
 created again, and an exact restore on a theme change, Windows default and
-unload, and that high contrast gets the row's colors back. The WebView's
-background under Compact is checked on a stand-in, because a WebView does not
+unload, and that high contrast gets the row's colors back. Windows' close button
+keeps its place, takes the pointer and is drawn for a light or dark row, and the
+shortcut ends before it. The WebView's
+background under the light themes is checked on a stand-in, because a WebView does not
 work in that window. A second panel on another XAML thread checks that the first
 panel's elements keep every reference there, because only their own thread may
 release them, and that the new panel's row is themed and given back. It never shows a window or takes focus. With a file name as its first
@@ -574,8 +593,8 @@ the 32 DIP title row. It opens the panel twice, with the clipboard view out
 of the DOM between opens, prints each open's requested heights, the fit and
 the layout, and frames the WebView with the title row in the color the page
 sent, next to the theme's concept. The title row is drawn by the production
-code on real XAML elements. `-OwnerTheme compact` or `terminal` picks the
-theme; `-OwnerSetup default` or `search` replays the default settings, without and
+code on real XAML elements. `-OwnerTheme compact`, `terminal`, `oled`, `paper` or `neo`
+picks the theme; `-OwnerSetup default` or `search` replays the default settings, without and
 with search; `-OwnerWidth`, `-OwnerItemScale`, `-OwnerLight` and
 `-OwnerLongClips` change one thing each. `-Owner old -Source <file>`
 replays an earlier release, which took the title row out of the request and

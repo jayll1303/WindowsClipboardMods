@@ -197,14 +197,15 @@ int main(int argc, char** argv) {
     if (argc != 2) return 2;
     try {
         int checks = 0;
-        // This release offers Command, Compact and Terminal; other saved values keep the native panel.
-        Check(std::size(kThemes) == 3 && kThemes[0] == L"command" && kThemes[1] == L"compact" &&
-                  kThemes[2] == L"terminal", "Unexpected theme list");
+        // Values this release does not offer keep the native panel.
+        Check(std::size(kThemes) == 6 && kThemes[0] == L"command" && kThemes[1] == L"compact" &&
+                  kThemes[2] == L"terminal" && kThemes[3] == L"oled" && kThemes[4] == L"paper" &&
+                  kThemes[5] == L"neo", "Unexpected theme list");
         themeSetting = L"";
         LoadSettings();
         std::wstring nativeConfig = g_pageConfig;
-        for (auto value : {L"native", L"", L"paper", L"studio", L"shelf", L"oled", L"Terminal",
-                           L"glass", L"neo", L"Compact", L"Command", L"oops'bad"}) {
+        for (auto value : {L"native", L"", L"Paper", L"studio", L"shelf", L"OLED", L"Terminal",
+                           L"glass", L"neo-brutalism", L"Compact", L"Command", L"oops'bad"}) {
             themeSetting = value;
             LoadSettings();
             Check(g_pageConfig == nativeConfig && g_theme.empty(),
@@ -216,7 +217,8 @@ int main(int argc, char** argv) {
         themeSetting = L"";
         LoadSettings();
         nativeConfig = g_pageConfig;
-        for (std::wstring name : {L"command", L"compact", L"terminal"}) {
+        for (auto offered : kThemes) {
+            std::wstring name(offered);
             themeSetting = name.c_str();
             LoadSettings();
             Check(g_theme == name && g_pageConfig == nativeConfig.substr(0, nativeConfig.find(L",pinnedView:")) +

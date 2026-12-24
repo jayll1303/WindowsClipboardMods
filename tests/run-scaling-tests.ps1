@@ -14,7 +14,7 @@ param(
     [ValidateSet('new', 'old')][string]$Owner,
     # With -Owner: the theme, Windows' mode, and the settings: 'owner' is the
     # owner's, 'default' the mod's defaults and 'search' those with search on.
-    [ValidateSet('command', 'compact', 'terminal')][string]$OwnerTheme = 'command',
+    [ValidateSet('command', 'compact', 'terminal', 'oled', 'paper', 'neo')][string]$OwnerTheme = 'command',
     [ValidateSet('owner', 'default', 'search')][string]$OwnerSetup = 'owner',
     [ValidateRange(50, 300)][int]$OwnerWidth = 100,
     [ValidateRange(50, 200)][int]$OwnerItemScale = 100,
@@ -151,6 +151,17 @@ if ($delegationStart -lt 0 -or $delegationEnd -lt 0 -or $keyboardStart -lt 0 -or
 $nativeDelegationModel = $windowsJs.Substring($delegationStart, $delegationEnd - $delegationStart)
 $nativeKeyboardHandler = $windowsJs.Substring($keyboardStart, $windowsJs.IndexOf(';', $keyboardEnd) + 1 - $keyboardStart)
 
+# How the page moves the focus between clips needs its scroll handler and offsets.
+$domStart = $windowsJs.IndexOf('class r{static isHtmlLayoutDirectionType(')
+$domEnd = $windowsJs.IndexOf('class a{constructor(e,t,i,n){this.width', [Math]::Max(0, $domStart))
+$scrollStart = $windowsJs.IndexOf('class ScrollHandler{')
+$scrollEnd = $windowsJs.IndexOf('class ClipboardHistoryItemsListClearAllAction{', [Math]::Max(0, $scrollStart))
+if ($domStart -lt 0 -or $domEnd -lt 0 -or $scrollStart -lt 0 -or $scrollEnd -lt 0) {
+    throw 'Windows scroll handler extraction needs updating for this package.'
+}
+$nativeDom = $windowsJs.Substring($domStart, $domEnd - $domStart)
+$nativeScrollHandler = $windowsJs.Substring($scrollStart, $scrollEnd - $scrollStart)
+
 # Windows recognizes custom controls through its own clickable/focus marker,
 # not through tabindex alone. Keep the installed focus predicate in the tests.
 $clickableAttribute = [regex]::Match($windowsJs, 'CustomClickableAttribute="([^"]+)"')
@@ -198,6 +209,7 @@ $assets = @{ script = $scriptMatch.Groups[1].Value; panelOpen = $openMatch.Group
     nativeUpdateViewListBinding = $nativeUpdateViewListBinding; nativeCreateMessageView = $nativeCreateMessageView;
     nativeUpdateViewListBindingWithoutLayoutManager = $nativeUpdateViewListBindingWithoutLayoutManager;
     nativeDelegationModel = $nativeDelegationModel; nativeKeyboardHandler = $nativeKeyboardHandler;
+    nativeDom = $nativeDom; nativeScrollHandler = $nativeScrollHandler;
     nativeClickableAttribute = $clickableAttribute.Groups[1].Value; nativeFocusPredicate = $nativeFocusPredicate;
     nativeNotifyReplacement = $nativeNotifyReplacement; nativeGetDiff = $nativeGetDiff; nativeApplyDiff = $nativeApplyDiff;
     nativeHistoryItemDiffMethods = $nativeHistoryItemDiffMethods; nativeHistoryItemName = $nativeHistoryItemName }
