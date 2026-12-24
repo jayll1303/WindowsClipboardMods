@@ -4896,6 +4896,22 @@ window.runPreviewTests = function () {
       });
     }).then(function () { window.setTimeout = later; f.storeRule = f.onStoreReply = null; }, function (error) { window.setTimeout = later; throw error; });
   }); });
+  contract('switching Show original off hides the text before the next line of the script', function (f, set) {
+    var entries = [f.add('again-long', 'secret original token with words for more than one line of a card, whatever its width'), f.add('again-short', 'secret note here')];
+    entries.forEach(function (e) { f.storage.setItem(storageKey(e.item.id), 'Safe'); });
+    script(set({ clipboardSearch: false }));
+    return entries.reduce(function (chain, e) {
+      return chain.then(function () { return openMenu(e); }).then(function () { revealCell(e).click(); return settle(); }).then(function () {
+        assert(nativeTextShown(e), 'Show original shows nothing for ' + e.item.id);
+        return openMenu(e);
+      }).then(function () {
+        revealCell(e).click();
+        assert(!nativeTextShown(e), 'the text of ' + e.item.id + ' still shows when its label is back on');
+        return settle();
+      });
+    }, settle());
+  });
+
   contract('one clip whose name fails does not stop the others from being given back', function (f, set) {
     var secret = 'PRIVATE-EXAMPLE', entries = [0, 1, 2, 3].map(function (n) { return f.add('fail-' + n, secret + n); });
     f.enableNativeTemplate(entries[0]);
@@ -5623,6 +5639,84 @@ window.runPreviewTests = function () {
         });
       });
     }).then(function () { window.__winvPanelTweaks.query = ''; }, function (error) { window.__winvPanelTweaks.query = ''; throw error; });
+  });
+
+  // Windows takes its classes off the rows half a second after a clip is gone,
+  // which can be before, during or after the next deletion.
+  [[150], [350], [540], [700], [150, 'clip'], [350, 'clip']].forEach(function (one) {
+    var gap = one[0], query = one[1] || '';
+    motion('three clips deleted ' + gap + ' ms apart go without a wait' + (query ? ', also while search hides some' : ''), function (f, set, start, theme, on) {
+      var entries = motionClips(f, 12), windows, times = [], picked = [], problems = [];
+      function wait(ms) { return new Promise(function (done) { setTimeout(done, Math.max(0, ms)); }); }
+      function shown() { return entries.filter(function (e) { return !e.row.hasAttribute('data-winv-hidden'); }); }
+      script(set({ maxItems: 5, clipboardSearch: !!query }));
+      window.__winvPanelTweaks.focusSearch = false;
+      window.__winvPanelTweaks.query = query;
+      window.__winvPanelTweaks.runPassSync();
+      // Deletes the clip, and focuses the next one as Windows does.
+      function remove(i, gone) {
+        var e = shown()[i], stay = shown().filter(function (other) { return other !== e; }), from;
+        return wait(gone ? gap - 130 - (Date.now() - gone) : 0).then(function () { e.row.querySelector('.native-more').click(); return e.item.opening; }).then(function () {
+          return wait(gone ? gap - (Date.now() - gone) : 60);
+        }).then(function () {
+          if (!e.row.contains(document.activeElement)) problems.push('the menu of ' + e.item.id + ' has no focus');
+          from = Date.now(); return windows.remove(entries.indexOf(e));
+        }).then(function (complete) {
+          times.push(Date.now() - from); picked.push(e.item.id);
+          var last = placesOf(stay.slice(0, 7));
+          entries.splice(entries.indexOf(e), 1); e.row.parentNode.removeChild(e.row); f.list.items.remove(e.item); stay[i].row.focus();
+          // Its menu went with it.
+          e.item.secondaryShown(false);
+          var at = Date.now();
+          setTimeout(function () { complete(false); }, 500);
+          return turn().then(function () {
+            var now = placesOf(stay.slice(0, 7));
+            if (on && drift(last, now) > 1.5) problems.push('after ' + picked.length + ' the clips end ' + drift(last, now) + ' px from their place');
+            if (document.activeElement !== stay[i].row) problems.push('the next clip has no focus');
+            return at;
+          });
+        });
+      }
+      return settle().then(function () { windows = start(); return remove(1); }).then(function (at) { return remove(1, at); }).then(function (at) { return remove(2, at); }).then(function () {
+        var end = placesOf(shown());
+        return wait(600).then(function () {
+          samples.push({ name: 'deletions', theme: theme, gap: gap, query: query, on: on, ms: times });
+          assert(drift(end, placesOf(shown())) <= 1.5, 'the clips jump when Windows takes its classes off');
+          assert(picked.join() === (query ? 'move-2,move-5,move-7' : 'move-1,move-2,move-4') && f.host.querySelectorAll('li[ux-test-class]').length === 9, 'wrong clips went: ' + picked);
+          assert(!f.host.querySelector('[data-winv-moving]'), 'a clip is still marked as moving');
+          assert(!problems.length, problems.join('; '));
+          // Windows' own times: a third of a second and .033 for each clip down.
+          assert(Math.max.apply(null, times) < 1100, 'the deletions took ' + times.join(', ') + ' ms');
+        });
+      });
+    });
+  });
+  motion('Clear all right after a deletion goes without a wait and leaves the pinned clips in place', function (f, set, start, theme, on) {
+    var entries = motionClips(f, 10), windows, done, from, keep, last;
+    clearAll(f, function () { done = windows.clear(); });
+    script(set({ maxItems: 5 }));
+    return settle().then(function () {
+      windows = start();
+      entries[1].row.querySelector('.native-more').click(); return entries[1].item.opening;
+    }).then(function () { return windows.remove(1); }).then(function (complete) {
+      var e = entries.splice(1, 1)[0]; e.row.parentNode.removeChild(e.row); f.list.items.remove(e.item); e.item.secondaryShown(false);
+      setTimeout(function () { complete(false); }, 500);
+      return settle();
+    }).then(function () {
+      keep = entries.filter(function (e) { return e.item.isPinned(); });
+      f.host.querySelector('.winv-theme-more').click();
+      from = Date.now(); document.querySelector('.winv-theme-menu button').click();
+      return done;
+    }).then(function () {
+      assert(Date.now() - from < 1100, 'Clear all took ' + (Date.now() - from) + ' ms');
+      last = placesOf(keep);
+      entries.forEach(function (e) { if (keep.indexOf(e) < 0) { e.row.parentNode.removeChild(e.row); f.list.items.remove(e.item); } });
+      return frames(function () { return placesOf(keep); }, null, 600);
+    }).then(function (after) {
+      var end = after[after.length - 1].value;
+      if (on) assert(drift(last, end) <= 1.5, 'the pinned clips end ' + drift(last, end) + ' px from their place');
+      assert(after.slice(1).every(function (now) { return drift(now.value, end) <= 1.5; }), 'the pinned clips jump afterwards');
+    });
   });
 
   motion('pinned clips move straight to their places when Clear all takes the others', function (f, set, start, theme, on) {

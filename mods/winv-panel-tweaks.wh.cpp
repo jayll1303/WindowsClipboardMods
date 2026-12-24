@@ -2742,7 +2742,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         kCleared = '.clipboard-history-items-list-item-clear-all-items', kShifted = kCleared + '-shift-not-cleared';
       // Where the clips that stay will stand once these are gone, for the animation
       // of a deletion. Measured with them out of the flow, before the next frame.
-      var leaving = null;
+      var leaving = [];
       function planMoves(gone) {
         if (!listNode || listNode.querySelector(kRemoved + ',' + kCleared)) return;
         var scrolled = [], stay = rows.filter(function (row) { return gone.indexOf(row) < 0; });
@@ -2762,21 +2762,32 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           row.style.setProperty('--winv-move-x', after[i][0] - before[i][0] + 'px');
           row.style.setProperty('--winv-move-y', after[i][1] - before[i][1] + 'px');
         });
-        leaving = gone;
-        allowMoves();
       }
-      // Windows leaves its classes on the rows for half a second after a clip is
-      // gone, which would move them a second time.
-      function allowMoves() {
-        if (disposed || !leaving || !listNode) return;
-        if (listNode.querySelector(kSubsequent + ',' + kShifted)) setTimeout(allowMoves, 100);
-        else attr(listNode, 'data-winv-moved', null);
+      // Windows takes its classes off the rows half a second after a clip is gone.
+      // The next deletion can start before that: its rows would then have the old
+      // classes, which start no animation, and lose them in the middle of the new
+      // one. Windows waits two seconds for an animation that never ends. So the rows
+      // move by marks of their own, set as a deletion starts and gone with the clip.
+      function startMoves() {
+        if (disposed || !listNode) return;
+        function mark(way, selector) {
+          each(selector, listNode, function (row) {
+            attr(row, 'data-winv-moving', way);
+            if ((way === 'away' || way === 'clear') && leaving.indexOf(row) < 0) leaving.push(row);
+          });
+        }
+        var starts = false;
+        each(kRemoved, listNode, function (row) { starts = starts || leaving.indexOf(row) < 0; });
+        if (starts) { mark('up', kSubsequent); mark('away', kRemoved); }
+        // The pinned clips move after the others have left.
+        if (listNode.querySelector(kCleared)) { mark('clear', kCleared); mark('shift', kShifted); }
       }
       function settleMoves() {
-        if (!leaving || !leaving.some(function (row) { return !document.documentElement.contains(row); })) return;
-        leaving = null;
-        if (listNode) attr(listNode, 'data-winv-moved', '');
+        if (!leaving.some(function (row) { return !document.documentElement.contains(row); })) return;
+        leaving = [];
+        if (listNode) each('[data-winv-moving]', listNode, function (row) { attr(row, 'data-winv-moving', null); });
       }
+      var moveWatch = new MutationObserver(startMoves);
       function moreAction(row) {
         var found = null, pin = pinAction(row);
         if (row) each('.clipboard-history-items-list-item-actions-primary-view>li', row, function (li) {
@@ -3238,7 +3249,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         attr(row, 'data-winv-held', null); attr(row, 'data-winv-row', null); attr(row, 'data-winv-pinned', null); attr(row, 'data-winv-named', null);
         each(kMenu, row, unplace);
         flag(row, 'winv-theme-acting', false);
-        ['data-winv-tone','data-winv-wide','data-winv-solid','data-winv-cut'].forEach(function (n) { attr(row, n, null); });
+        ['data-winv-moving','data-winv-tone','data-winv-wide','data-winv-solid','data-winv-cut'].forEach(function (n) { attr(row, n, null); });
         ['--winv-swatch','--winv-word','--winv-move-x','--winv-move-y'].forEach(function (n) { row.style.removeProperty(n); });
         var content = row.querySelector('.clipboard-history-items-list-item-content');
         ['data-winv-glyph','data-winv-caption'].forEach(function (n) { attr(content, n, null); });
@@ -3251,6 +3262,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         var list = '.winv-theme-list';
         var normal = list + ' .clipboard-history-items-list-item';
         var rowSel = function (suffix) { return normal + (suffix || ''); };
+        var moving = function (way) { return rowSel('[data-winv-moving="' + way + '"]'); };
         var fitAt = function (from, suffix) {
           return [1,2,3].filter(function (l) { return l >= from; }).map(function (l) {
             return list + '[data-winv-fit="' + l + '"] .clipboard-history-items-list-item' + suffix;
@@ -3471,13 +3483,18 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           // card. A theme's clips go where they will stand (see planMoves), in a
           // grid all at once, because their ways cross.
           '@keyframes clipboardHistoryRemoveItemMoveUpSubsequentItems{to{' + moveTo + '}}@keyframes clipboardHistoryClearAllItemsShiftNotClearedVertically{to{' + moveTo + '}}',
-          list + '[data-winv-moved] ' + kSubsequent + ',' + list + '[data-winv-moved] ' + kShifted + '{animation:none!important}',
+          // They move by the marks of startMoves, whose names and times are Windows'.
+          rowSel(kSubsequent + ':not([data-winv-moving])') + ',' + rowSel(kShifted + ':not([data-winv-moving])') + '{animation-name:none!important}',
+          moving('away') + '{animation-name:clipboardHistoryRemoveItemTargetItemShrink,clipboardHistoryRemoveItemTargetItemFadeOut!important;animation-duration:.333s!important;animation-fill-mode:forwards!important}',
+          moving('up') + '{animation-name:clipboardHistoryRemoveItemMoveUpSubsequentItems!important;animation-duration:.333s!important;animation-timing-function:cubic-bezier(.17,.17,0,1)!important;animation-fill-mode:forwards!important}',
+          moving('clear') + '{animation-name:clipboardHistoryClearAllItemsHorizontally!important;animation-duration:.167s!important;animation-timing-function:cubic-bezier(1,0,.83,.83)!important;animation-fill-mode:forwards!important}',
+          moving('shift') + '{animation-name:clipboardHistoryClearAllItemsShiftNotClearedVertically!important;animation-duration:.267s!important;animation-timing-function:cubic-bezier(0,0,0,1)!important;animation-fill-mode:forwards!important}',
           grid || !preset.pop ? '@keyframes clipboardHistoryClearAllItemsHorizontally{to{opacity:0}}' +
-            [kSubsequent, kShifted, kCleared].map(function (k) { return rowSel(k); }).join(',') + '{animation-delay:0s!important}' : '',
-          preset.pop ? '' : [kSubsequent, kShifted, kCleared, kRemoved].map(function (k) { return rowSel(k); }).join(',') + '{animation-duration:1ms!important}',
+            [moving('up'), moving('shift'), moving('clear')].join(',') + '{animation-delay:0s!important}' : '',
+          preset.pop ? '' : [moving('up'), moving('shift'), moving('away'), moving('clear')].join(',') + '{animation-duration:1ms!important}',
           // Windows also waits for the animation of clips that search or Pinned
           // hide, which would hold a deletion up for two seconds.
-          [kSubsequent, kShifted, kCleared].map(function (k) { return rowSel('[data-winv-hidden]' + k) + ',' + rowSel('[data-winv-unpinned]' + k); }).join(',') +
+          rowSel('[data-winv-hidden][data-winv-moving]') + ',' + rowSel('[data-winv-unpinned][data-winv-moving]') +
             '{display:block!important;position:absolute!important;visibility:hidden!important;pointer-events:none}',
           pop + ':not([data-winv-place]){visibility:hidden}',
           // EdgeHTML clips a fixed child to a rounded row that hides overflow.
@@ -3566,7 +3583,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           kind('hex', words) + '{font-size:' + u(18) + '}',
           // Two lines at the default limits, which stand for Windows' own card. A
           // link and a command stay on one, so neither is cut in the middle of a word.
-          customLines ? '' : kind('txt note', ':not([data-winv-solid])' + words) + '{display:-webkit-box!important;-webkit-box-orient:vertical;-webkit-line-clamp:2!important;max-height:' + u(40) + '!important;white-space:normal!important;word-wrap:break-word;overflow-wrap:break-word}',
+          customLines ? '' : kind('txt note', ':not([data-winv-solid]):not([data-winv-labeled])' + words) + '{display:-webkit-box!important;-webkit-box-orient:vertical;-webkit-line-clamp:2!important;max-height:' + u(40) + '!important;white-space:normal!important;word-wrap:break-word;overflow-wrap:break-word}',
           customLines ? tall + '{min-height:' + u(rowHeight + 20 * (minLines - 1)) + '!important}' +
             tall + ':not([data-winv-labeled])' + words + '{margin:' + u((rowHeight - 20) / 2 - grid.edge) + ' 0!important}' +
             // Their mark stands in the space above the text and adds no height.
@@ -3975,9 +3992,10 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           listNode.classList.remove('winv-theme-list');
           listNode.classList.remove('winv-theme-footed');
           listNode.style.removeProperty('padding-bottom');
-          ['data-winv-fit','data-winv-roomy','data-winv-columns','data-winv-narrow','data-winv-moved'].forEach(function (n) { listNode.removeAttribute(n); });
+          ['data-winv-fit','data-winv-roomy','data-winv-columns','data-winv-narrow'].forEach(function (n) { listNode.removeAttribute(n); });
           listNode.style.removeProperty('--winv-actions');
           each('.clipboard-history-items-list-item', listNode, undecorate);
+          moveWatch.disconnect(); leaving = [];
         }
         listNode = null;
       }
@@ -4042,7 +4060,10 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         else if (!footed) remove(footer);
         rows = h ? items.filter(function (row) { return row.classList.contains('clipboard-history-items-list-item'); }) : [];
         var next = rows.length ? rows[0].parentNode : null;
-        if (next !== listNode) { detach(); listNode = next; }
+        if (next !== listNode) {
+          detach(); listNode = next;
+          if (listNode) { moveWatch.observe(listNode, { attributes: true, attributeFilter: ['class'], subtree: true }); startMoves(); }
+        }
         // Rows that search or Pinned hide are still in the history.
         if (historyNode && !document.documentElement.contains(historyNode)) historyNode = null;
         var history = listNode || historyNode || (h && h.parentNode && h.parentNode.parentNode &&
