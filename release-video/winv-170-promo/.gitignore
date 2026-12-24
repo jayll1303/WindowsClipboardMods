@@ -1,0 +1,8 @@
+node_modules/
+.hyperframes/
+out/
+fixture/
+assets/audio/
+index.html
+assets/gsap.min.js
+assets/panels/
