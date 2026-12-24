@@ -1850,7 +1850,7 @@ window.runPreviewTests = function () {
     return settle().then(function () {
       before = snapshot();
       assert(!themeArtifacts(),'native install drew a theme');
-      ['studio','paper','oled','Command','Compact','Terminal','',null,'<x>'].forEach(function (name) {
+      ['studio','shelf','glass','Command','Paper','OLED','',null,'<x>'].forEach(function (name) {
         script(Object.assign({}, config, {theme:name}));
         assert(!themeArtifacts(),'unknown theme drew a theme: ' + name);
         assert(snapshot() === before,'unknown theme changed the native panel: ' + name);
