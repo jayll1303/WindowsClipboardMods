@@ -452,5 +452,22 @@ of the script and came back with the first pass of the new one.
   text is one Windows overwrites, so an attribute hides it now.
 - A clip whose name fails no longer stops the unload halfway.
 
+A third review found the same kind of gap in Clear: the label went at once and came
+back when the store failed. One rule replaced the single fixes: a mask comes off
+only once the store has confirmed that its label is gone.
+
+- The labels that mask clips now stay on the page while settings are applied, so
+  the separate list of unsaved labels and the branches that restored a label are
+  gone. After a write that failed or got no answer, the page asks the store.
+- A request by the user is always sent. Skipping one that seemed to change nothing
+  lost a Clear when an earlier save had reached the store unnoticed.
+- A first label whose save got no answer masks its clip until the store says it has
+  none; one the store refused goes at once. "Clear all" follows the rule too, because the last rows can
+  still be on screen when Windows reports the empty history.
+- Windows can draw a clip again before it knows its type. Such a clip was not
+  masked for that moment; it is now.
+- Unpinning is the exception: labels belong to pinned clips, so the text shows at
+  once, as before.
+
 Closing the panel, or scrolling the editor away, still drops a draft that no
 settings change has kept.
