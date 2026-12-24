@@ -1,7 +1,7 @@
 # Win+V Panel Tweaks: notes for the version after 1.8.0
 
-Collected from the AI review of windhawk-mods#9196, from the label reviews and from
-the work on 1.8.0. None of these blocks 1.8.0, and none has been checked further
+Collected from the AI review of windhawk-mods#9196, from the label reviews, from the
+independent review of 1.8.0 and from the work on it. None of these blocks 1.8.0, and none has been checked further
 unless it says so.
 
 1.8.0 took care of two points of this list: ordinary text and file names taken for
@@ -12,8 +12,31 @@ commands and links, and the title row's close button that a theme hid.
 In Windows default, deleting a clip while search or Pinned hides others can take up
 to two seconds until the list settles. Windows waits for the end of an animation on
 every clip, and the clips the mod hides never report one, so it gives up after two
-seconds. Earlier versions do the same and 1.8.0 leaves it. Themes don't have this
-wait. A fix would have to change how Windows default animates.
+seconds. Earlier versions do the same and 1.8.0 leaves it. A fix would have to change
+how Windows default animates.
+
+Windows default can also wait two seconds when the next clip is deleted about 150 ms
+after the last one, before Windows has taken its classes off the rows.
+
+Themes don't wait while search or Pinned hides clips. The first build of 1.8.0 did
+wait under a theme when clips were deleted less than about half a second apart. That
+is fixed: under a theme the rows move by marks of the mod's own.
+
+## Text line settings
+
+- An old pair with a 0 or a negative number in it now means automatic. In 1.7.0, 0
+  and 6 meant 1 to 6 lines. Those numbers were outside the documented 1 to 100. See
+  `LoadTextLines`. Found by reading.
+- Windhawk's YAML settings mode rejects the old names `minimumTextLines` and
+  `maximumTextLines` after the update. Whoever removes them there to be able to save
+  loses the old values. The normal settings form keeps them. Found by reading.
+
+## Not proven: the title row's close button
+
+`CloseButtonRoom` calls `TransformToVisual` on the close button it found at the first
+look. If Windows built that button anew while the title row stayed, the call could
+throw inside the page message handler, and that message's height or label reply would
+be lost. There is no sign that Windows does this.
 
 ## Optional, from the review
 

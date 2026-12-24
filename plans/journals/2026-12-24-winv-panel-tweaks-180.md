@@ -21,8 +21,15 @@ summary: "Three more themes (OLED, Paper, Neo Brutalism), automatic text lines, 
   in lists the text ends with an ellipsis before them. Moving the text or raising the
   row was rejected, because the clips would jump with the selection.
 
+- **Moving rows carry the mod's own mark.** Windows' classes stay on the rows for half
+  a second after a deletion. A theme that moved rows by those classes made a quick
+  second deletion wait two seconds, which the independent review found.
+
 ## What the tests taught
 
+- The first version of that mark passed every new deletion case and still held up
+  Clear all, whose pinned clips move in a second step. A case for Clear all right
+  after a deletion found it.
 - The long theme cases ran only for the first three themes. Running them for the
   others found two defects the pictures had not shown: OLED labels of several lines
   ran under the buttons, and the card themes were 2 to 4 pixels wider than the panel.

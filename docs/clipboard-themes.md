@@ -417,7 +417,9 @@ Windows' animations stay.
 Windows waits for the end of its own animations before it moves the focus or
 removes a menu or a clip, up to two seconds. The themes therefore replace what
 those animations draw and keep their names and events, also for clips that search
-or Pinned hides.
+or Pinned hides. Windows takes its classes off the rows only half a second after a
+deletion, so the rows move by the mod's own `data-winv-moving`, set as each deletion
+or Clear all starts. That way the next deletion can start before then.
 
 ## Release verification
 

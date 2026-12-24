@@ -270,7 +270,7 @@ the native operation on the original history item.
   repeat the scale rules (default, wider, fitted and tall panels with and
   without content scaling, including a live change) and the gapless tab row
   removal under it.
-- The asynchronous preview scenarios. 24 for Windows default and for each theme
+- The asynchronous preview scenarios. 25 for Windows default and for each theme
   hold the settings contract, and many more are theme cases
   (see [Clipboard themes](#clipboard-themes)), one checks that Windows default
   gives the panel back to Windows' height once item fitting is off; the others
@@ -327,7 +327,7 @@ history. Those behaviors still require live Windhawk testing.
 
 ## Clipboard themes
 
-**The settings contract.** A theme changes only the look, so 24 scenarios run
+**The settings contract.** A theme changes only the look, so 25 scenarios run
 once for Windows default and once for every entry the script has in `presets`;
 a new theme is covered without being listed. Expected values come from what a
 setting promises. They check:
@@ -358,6 +358,7 @@ setting promises. They check:
   announced on focus: after a refresh, a new list, removal, a new label and a
   settings change. "Show original", removing the label, unpinning and unloading
   give back exactly the name Windows builds;
+- that switching "Show original" off hides the text before the script's next line runs;
 - that no `aria-label` with the text of a labeled clip is ever written, and no
   frame shows it. The scenarios record every `setAttribute` as it happens, since
   an observer only sees the last name. They apply settings and themes in the same
@@ -404,7 +405,11 @@ sample positions in every frame while its animations run:
   First and last clip, both columns, and a right-to-left page.
 - After a deletion the other clips move once, to where they then stand, and
   Windows' animation ends in time although search hides some clips.
-- Pinned clips move straight to their places when Clear all takes the others.
+- Three clips deleted 150, 350, 540 and 700 ms apart go without Windows' two-second
+  wait, at the two short gaps also while search hides some. The right clips go, the
+  next one has the focus, and the others stand where they stay.
+- Pinned clips move straight to their places when Clear all takes the others, also
+  right after a deletion.
 - In Windows default a clip still slides aside for its menu, as Windows does it.
 
 The native settings cases follow the text line limits through what Windhawk can
