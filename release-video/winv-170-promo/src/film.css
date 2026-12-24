@@ -1,0 +1,39 @@
+@font-face{font-family:Archivo;src:url('assets/fonts/Archivo.ttf') format('truetype');font-weight:100 900;font-stretch:62% 125%}
+@font-face{font-family:'Segoe UI';src:local('Segoe UI');font-weight:400}
+@font-face{font-family:'Segoe UI';src:local('Segoe UI Semibold');font-weight:600}
+@font-face{font-family:'Segoe UI';src:local('Segoe UI Bold');font-weight:700}
+@font-face{font-family:'Segoe UI Variable';src:local('Segoe UI Variable Text'),local('Segoe UI Variable'),local('Segoe UI');font-weight:100 900}
+@font-face{font-family:'Segoe UI Variable Text';src:local('Segoe UI Variable Text'),local('Segoe UI Variable'),local('Segoe UI');font-weight:100 900}
+@font-face{font-family:'Segoe Fluent Icons';src:local('Segoe Fluent Icons')}
+@font-face{font-family:'Segoe MDL2 Assets';src:local('Segoe MDL2 Assets')}
+@font-face{font-family:'Cascadia Mono';src:local('Cascadia Mono')}
+@font-face{font-family:Consolas;src:local('Consolas');font-weight:400}
+@font-face{font-family:Consolas;src:local('Consolas Bold');font-weight:700}
+*{box-sizing:border-box}
+.page *{box-sizing:content-box}
+html,body{margin:0;background:#151515}
+#root{position:relative;width:1920px;height:1080px;overflow:hidden;font-family:Archivo,sans-serif;color:#151515}
+.clip,.world,.fill{position:absolute;inset:0;overflow:hidden}
+.t{position:absolute;font-weight:800;letter-spacing:-.04em;line-height:.88;white-space:nowrap;font-stretch:100%}
+.r{text-align:right}
+.mono{font-family:Consolas,monospace;font-weight:700;letter-spacing:-.03em}
+.sub{font-weight:600;letter-spacing:-.02em;line-height:1.05}
+/* The panel: Windows' 32 px title row over the page. */
+.panel{position:absolute;overflow:hidden;border-radius:8px;box-shadow:0 0 0 1px rgba(0,0,0,.35),0 14px 30px rgba(0,0,0,.28)}
+.panel>.page{position:absolute;left:0;top:32px;overflow:hidden}
+.panel>.page>div{margin:0!important}
+.scale{position:absolute;transform-origin:0 0;width:0;height:0}
+.stack{position:absolute;left:0;top:0}
+.stack>.panel{left:0;top:0}
+.stack>.panel+.panel{display:none}
+.pt{position:absolute;left:0;top:0;right:0;height:32px;font:14px/20px 'Segoe UI';}
+.pt>*{position:absolute}
+.pt .cap{display:inline-block;min-width:20px;height:20px;margin-left:4px;padding:0 5px;border:1px solid;border-radius:4px;font-size:12px;line-height:17px;text-align:center}
+.pt .ncap{display:inline-block;width:16px;height:16px;margin-left:5px;border:1px solid rgba(255,255,255,.14);border-radius:3px;font-size:9px;line-height:14px;text-align:center;vertical-align:-2px}
+/* Key caps: a flat face on a thick side. */
+.key{position:absolute;height:190px}
+.key b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;border-radius:30px;background:#151515;color:#fff;font:700 84px/1 Archivo;letter-spacing:-.03em}
+.key i{position:absolute;left:0;right:0;top:22px;bottom:-22px;border-radius:30px;background:#000;box-shadow:0 0 0 4px rgba(0,0,0,.2)}
+.key.light b{background:#fff;color:#151515}.key.light i{background:#c9c9c9}
+.set{display:flex;justify-content:space-between;align-items:center;height:118px;border-bottom:3px solid #151515;font-weight:700;font-size:50px;letter-spacing:-.025em}
+.set span+span{color:#ff5c35;padding-left:40px;white-space:nowrap}
