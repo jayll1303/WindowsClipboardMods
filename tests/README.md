@@ -17,7 +17,7 @@ The runner also builds and runs `preview-storage.test.cpp`,
 `-Compiler`, `-Package` and `-Source` can override the detected paths. Set
 `WINV_TEST_ONLY` to a pattern to run only the preview scenarios whose names
 match it, while iterating; the full run leaves it unset and shares the
-scenarios among nine hidden hosts, because one would pass the host's 10-minute
+scenarios among thirteen hidden hosts, four at a time, because one would pass the host's 10-minute
 limit. The merged results (`results.json`), the generated HTML fixtures and a
 screenshot are saved in a unique directory
 under `%LOCALAPPDATA%\Temp\opencode`. The runner closes its own WebView process.

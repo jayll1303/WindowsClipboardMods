@@ -476,26 +476,31 @@ $exe = Join-Path $artifacts 'scaling-webview-host.exe'
 & $Compiler @compilerFlags -municode `
     (Join-Path $PSScriptRoot 'scaling-webview-host.cpp') -o $exe -lole32 -loleaut32 -lruntimeobject -luser32
 if ($LASTEXITCODE -ne 0) { throw "Test host compilation failed ($LASTEXITCODE)" }
-# The scenarios mostly wait for timers and frames, so nine hosts share them:
-# the label editor sweep at each panel width in two parts, the settings contract with the
-# table of label requests apart, the other cases of Compact and Terminal, those of
-# OLED, Paper and Neo Brutalism, and everything else.
+# The scenarios mostly wait for timers and frames, so several hosts share them,
+# four at a time: more would slow each other past the host's time limit. The
+# motion cases sample every frame, so their host runs before the others.
 $sweep = 'keeps the label editor and its draft while Tab'
-$contract = '^Setting contract, '
 $table = 'the mask of a clip comes off only once'
-$themes = '^(Compact|Terminal) '
 $first = '^(Command|Compact|Terminal) '
 $newer = '^(OLED|Paper|Neo Brutalism) '
+$contract = '^Setting contract, (Windows default|command|compact|terminal): '
+$contractNewer = '^Setting contract, (?!Windows default|command|compact|terminal)'
 $shards = @(if ($env:WINV_TEST_ONLY) { , @([string]$env:WINV_TEST_ONLY, '') } else {
-    @('', "$sweep|$contract|$themes|$newer"), @($themes, $sweep), @($newer, $sweep), @($contract, $table), @($table, ''), @("$first$sweep.* 180 px", ''), @("$first$sweep.* 360 px", ''), @("$newer$sweep.* 180 px", ''), @("$newer$sweep.* 360 px", '')
+    @('^Motion, ', ''), @('', "$sweep|$first|$newer|^Setting contract, |^Motion, "),
+    @('^Command ', $sweep), @('^(Compact|Terminal) ', $sweep), @($newer, $sweep),
+    @($contract, $table), @($contractNewer, $table), @("$contract$table", ''), @("$contractNewer.*$table", ''),
+    @("$first$sweep.* 180 px", ''), @("$first$sweep.* 360 px", ''), @("$newer$sweep.* 180 px", ''), @("$newer$sweep.* 360 px", '')
 })
+$running = @()
 $hosts = for ($i = 0; $i -lt $shards.Count; $i++) {
+    while (@($running | Where-Object { -not $_.HasExited }).Count -ge $(if ($i -eq 1) { 1 } else { 4 })) { Start-Sleep -Milliseconds 500 }
     $fixture = Join-Path $artifacts "fixture-$i.html"
     $page = $html.Replace("/*only*/''", (ConvertTo-Json $shards[$i][0])).Replace("/*skip*/''", (ConvertTo-Json $shards[$i][1]))
     [IO.File]::WriteAllText($fixture, $page, $utf8)
     $bitmap = if ($i -eq 0) { $preview } else { Join-Path $artifacts "preview-$i.bmp" }
     $process = Start-Process -FilePath $exe -NoNewWindow -PassThru -ArgumentList @("`"$fixture`"", "`"$(Join-Path $artifacts "results-$i.json")`"", "`"$bitmap`"")
     $null = $process.Handle # Keeps the exit code readable.
+    $running += $process
     $process
 }
 $hosts | Wait-Process
