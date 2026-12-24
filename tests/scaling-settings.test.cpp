@@ -286,10 +286,10 @@ int main(int argc, char** argv) {
             g_fittedHeight = 300;
             ResizePanel(nullptr, {-1, -1});
             Check(requested.Height == 300, "Fitted height without a theme changed");
-            g_hiddenTitle.push_back({});
+            g_hiddenTitle->push_back({});
             ResizePanel(nullptr, {-1, -1});
             Check(requested.Height == 300, "A hidden title row was taken out of the fitted height");
-            g_hiddenTitle.clear();
+            g_hiddenTitle->clear();
             g_fittedHeight = 0;
             ResizePanel(nullptr, {-1, -1});
             Check(requested.Width < 0, "The default size was replaced without a fit");
@@ -305,18 +305,19 @@ int main(int argc, char** argv) {
             g_panelWidthPercent = 100;
             g_fittedHeight = 300;
             g_panelThreadId = panelThread ? GetCurrentThreadId() : 0;
-            g_hiddenTitle.push_back({});
+            g_hiddenTitle->push_back({});
             g_titleColor = winrt::Windows::UI::Color{255, 21, 25, 38};
             std::wstring restoreScript;
             ReleaseWebViewOnPanelThread(&restoreScript);
-            Check(g_hiddenTitle.empty() && !g_titleColor,
+            Check(!g_hiddenTitle && !g_titleFrame && !g_titleColor,
                   "Releasing a WebView that went away kept its title row state");
             ResizePanel(nullptr, {-1, -1});
             Check(requested.Height == 300, "A released WebView changed the fitted height");
-            g_hiddenTitle.push_back({});
+            g_hiddenTitle.emplace();
+            g_hiddenTitle->push_back({});
             g_titleColor = winrt::Windows::UI::Color{255, 21, 25, 38};
             ForgetPanelTitle();
-            Check(g_hiddenTitle.empty() && !g_titleColor,
+            Check(g_hiddenTitle->empty() && !g_titleColor,
                   "A new WebView would inherit the previous title row state");
             g_fittedHeight = 0;
             g_panelThreadId = 0;
@@ -443,7 +444,7 @@ int main(int argc, char** argv) {
                   "A theme changed the width or position settings");
             g_placeNow = placeNow;
             g_fittedHeight = 300;
-            g_hiddenTitle.push_back({});
+            g_hiddenTitle->push_back({});
             OpenPanel(sizes);
             float fitted = std::min(300.0f, workArea.Height);
             Check(g_placement.shown && IsShownInWorkArea(workArea), "A theme's panel was not placed");
@@ -451,7 +452,7 @@ int main(int argc, char** argv) {
             Check(g_placement.width == wider, "A theme's panel lost its width");
             Check(g_requestedHeight == fitted && g_placement.height == fitted,
                   "A theme's fitted height lost the title row");
-            g_hiddenTitle.clear();
+            g_hiddenTitle->clear();
             g_fittedHeight = 0;
             themeSetting = L"";
             settings = {};

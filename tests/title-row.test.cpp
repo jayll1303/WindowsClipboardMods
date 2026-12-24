@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <fstream>
 #include <stdexcept>
+#include <thread>
 
 #include "mod-under-test.h"
 
@@ -179,7 +180,7 @@ void RunChecks(Panel const& p) {
     }
 
     // High contrast: Windows' colors, and no title of the theme's.
-    auto background = g_hiddenTitle.front().background;
+    auto background = g_hiddenTitle->front().background;
     UnpaintPanelTitle();
     Pump(50);
     Check(!g_titleFrame && !g_titleColor && p.Title().Children().Size() == children &&
@@ -242,7 +243,104 @@ void RunChecks(Panel const& p) {
     ForgetPanelTitle();
     Pump(100);
     Check(Describe(p.Title()) == native, "unloading did not give the title row back");
-    Check(!g_titleFrame && g_titleLook.style.empty() && g_hiddenTitle.empty(), "unloading kept title row state");
+    Check(!g_titleFrame && g_titleLook.style.empty() && g_hiddenTitle->empty(), "unloading kept title row state");
+}
+
+// How many references an object has.
+ULONG References(void* object) {
+    auto unknown = static_cast<::IUnknown*>(object);
+    unknown->AddRef();
+    return unknown->Release();
+}
+
+// Puts a panel in a hidden window of the calling thread.
+wux::Hosting::DesktopWindowXamlSource Host(Panel const& panel) {
+    HWND window = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"Static", L"", WS_POPUP, 0, 0, 1600, 200,
+                                  nullptr, nullptr, nullptr, nullptr);
+    wux::Hosting::DesktopWindowXamlSource source;
+    auto native = source.as<IDesktopWindowXamlSourceNative>();
+    winrt::check_hresult(native->AttachToWindow(window));
+    HWND island;
+    winrt::check_hresult(native->get_WindowHandle(&island));
+    SetWindowPos(island, nullptr, 0, 0, 1600, 200, SWP_NOACTIVATE | SWP_NOZORDER);
+    source.Content(panel.grid);
+    return source;
+}
+
+// Windows makes the panel again on another UI thread. The first panel's elements
+// may only be released on their own thread, so there they must be left alone.
+void RunThreadChecks(Panel const& p) {
+    std::wstring const kTitle = L"frame|#58f985|#58f985|22|C:\\> clipboard|Win+V";
+    g_unloading = false;
+    Theme(L"terminal", L"#010f0b", kTitle);
+    UpdatePanelTitleSafely(p.View());
+    Pump(50);
+    std::vector<void*> held{winrt::get_abi(g_titleFrame)};
+    for (auto& part : *g_hiddenTitle) {
+        held.push_back(winrt::get_abi(part.element));
+        if (part.background) held.push_back(winrt::get_abi(part.background));
+        for (auto& child : part.children) held.push_back(winrt::get_abi(child.first));
+    }
+    Check(held.size() >= 4, "the title row holds fewer elements than expected");
+    std::vector<ULONG> before;
+    for (auto object : held) before.push_back(References(object));
+    auto unchanged = [&] {
+        for (size_t i = 0; i < held.size(); i++) if (References(held[i]) != before[i]) return false;
+        return true;
+    };
+
+    static std::string error;
+    static std::atomic<int> step;
+    // It stays until the process ends, see the end of wmain.
+    std::thread([kTitle] {
+        try {
+            winrt::init_apartment(winrt::apartment_type::single_threaded);
+            auto manager = wux::Hosting::WindowsXamlManager::InitializeForCurrentThread();
+            auto panel = MakePanel(360);
+            auto source = Host(panel);
+            Pump(300);
+            auto native = Describe(panel.Title());
+            // The first panel is still there, with the theme off by now.
+            g_theme.clear();
+            UpdatePanelTitleSafely(panel.View());
+            Check(g_titleFrame && !g_hiddenTitle->empty(), "another thread took the first panel's title");
+            step = 1;
+            while (step == 1) Pump(10);
+            // The first WebView is gone, as TrackPanelWebView finds it.
+            ForgetPanelTitle();
+            Check(!g_titleFrame && g_hiddenTitle->empty() && !g_titleColor, "the first panel's title was kept");
+            step = 3;
+            while (step == 3) Pump(10);
+            g_panelThreadId = GetCurrentThreadId();
+            Theme(L"terminal", L"#010f0b", kTitle);
+            UpdatePanelTitleSafely(panel.View());
+            Pump(100);
+            Check(g_titleFrame && g_titleFrame.ActualHeight() == 32 && Describe(panel.Title()) != native,
+                  "the new panel's title row is not themed");
+            ForgetPanelTitle();
+            Pump(100);
+            Check(Describe(panel.Title()) == native, "the new panel did not get its title row back");
+            step = 5;
+            while (true) Pump(1000);
+        } catch (winrt::hresult_error const& e) {
+            error = "second panel: " + winrt::to_string(e.message());
+        } catch (std::exception const& e) {
+            error = e.what();
+        }
+        step = -1;
+        Sleep(INFINITE);
+    }).detach();
+    auto wait = [&](int value) {
+        for (ULONGLONG end = GetTickCount64() + 15000; step != value && step != -1 && GetTickCount64() < end;) Pump(10);
+        if (step != value) throw std::runtime_error(error.empty() ? "the second panel's thread hangs" : error);
+    };
+    wait(1);
+    Check(unchanged(), "another thread released the first panel's elements while they were in use");
+    step = 2;
+    wait(3);
+    Check(unchanged(), "another thread released the first panel's elements");
+    step = 4;
+    wait(5);
 }
 
 int wmain(int argc, wchar_t** argv) {
@@ -251,17 +349,9 @@ int wmain(int argc, wchar_t** argv) {
     int result = 0;
     try {
         auto manager = wux::Hosting::WindowsXamlManager::InitializeForCurrentThread();
-        HWND window = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"Static", L"", WS_POPUP, 0, 0, 1600, 200,
-                                      nullptr, nullptr, nullptr, nullptr);
-        wux::Hosting::DesktopWindowXamlSource source;
-        auto native = source.as<IDesktopWindowXamlSourceNative>();
-        winrt::check_hresult(native->AttachToWindow(window));
-        HWND island;
-        winrt::check_hresult(native->get_WindowHandle(&island));
-        SetWindowPos(island, nullptr, 0, 0, 1600, 200, SWP_NOACTIVATE | SWP_NOZORDER);
         bool render = argc == 5;
         auto panel = MakePanel(render ? _wtoi(argv[2]) : 360);
-        source.Content(panel.grid);
+        auto source = Host(panel);
         Pump(300);
         g_panelThreadId = GetCurrentThreadId();
         if (render) {
@@ -271,6 +361,7 @@ int wmain(int argc, wchar_t** argv) {
             Render(panel, argv[1]);
         } else {
             RunChecks(panel);
+            RunThreadChecks(panel);
             printf("Title row: %d passed, 0 failed\n", g_passed);
         }
     } catch (winrt::hresult_error const& e) {

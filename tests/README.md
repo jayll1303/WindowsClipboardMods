@@ -544,7 +544,9 @@ with its texts, colors and insets, Terminal's frame, reopening, elements XAML
 created again, and an exact restore on a theme change, Windows default and
 unload, and that high contrast gets the row's colors back. The WebView's
 background under Compact is checked on a stand-in, because a WebView does not
-work in that window. It never shows a window or takes focus. With a file name as its first
+work in that window. A second panel on another XAML thread checks that the first
+panel's elements keep every reference there, because only their own thread may
+release them, and that the new panel's row is themed and given back. It never shows a window or takes focus. With a file name as its first
 argument it draws the row into that file instead.
 
 The native storage suite checks that theme options an earlier build saved are
