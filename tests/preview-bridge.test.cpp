@@ -17,6 +17,8 @@
 #include <winrt/Windows.Web.UI.Interop.h>
 #include <winrt/Windows.Web.UI.h>
 
+#include "owned-webview-processes.h"
+
 namespace wf = winrt::Windows::Foundation;
 namespace interop = winrt::Windows::Web::UI::Interop;
 namespace json = winrt::Windows::Data::Json;
@@ -50,12 +52,14 @@ auto Await(Operation const& operation) {
 }
 
 struct Host {
+    OwnedWebViewProcesses owned;
     HWND window = nullptr;
     interop::WebViewControlProcess process{nullptr};
     interop::WebViewControl view{nullptr};
     HANDLE processHandle = nullptr;
 
     void Close() {
+        owned.Track(window);
         if (view) { view.Close(); view = nullptr; }
         if (process) {
             try { process.Terminate(); }
@@ -81,6 +85,8 @@ struct Host {
             window = nullptr;
             Require(!IsWindow(old), "Owned host window remained alive");
         }
+        owned.End();
+        Require(PumpUntil([&] { return !owned.Count(); }), "Owned WebView processes did not exit");
     }
 
     ~Host() {
@@ -98,6 +104,8 @@ struct Host {
         process = interop::WebViewControlProcess();
         view = Await(process.CreateWebViewControlAsync(
             reinterpret_cast<int64_t>(window), {0, 0, 780, 550}));
+        // Its window joins this one shortly after the view exists.
+        Require(PumpUntil([&] { owned.Track(window); return owned.Count() >= 1; }), "Cannot find the WebView host process this test owns");
         processHandle = OpenProcess(SYNCHRONIZE, FALSE, process.ProcessId());
         if (!processHandle) winrt::throw_last_error();
     }

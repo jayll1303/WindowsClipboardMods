@@ -4590,6 +4590,172 @@ window.runPreviewTests = function () {
       });
     }).then(function () { assert(heard.length === labels.length, 'cases were skipped'); });
   });
+  // Every aria-label as it is written, before any observer or timer runs, and
+  // the text every frame shows. Nothing may hold the text while it is on.
+  function recordNames(f, secret) {
+    var set = Element.prototype.setAttribute, frame = 0, log = { on: true, writes: 0, frames: 0, bad: [] };
+    Element.prototype.setAttribute = function (name, value) {
+      if (String(name).toLowerCase() === 'aria-label') {
+        log.writes++;
+        if (log.on && String(value).indexOf(secret) >= 0) log.bad.push((log.step || '') + ': named "' + value + '"');
+      }
+      return set.apply(this, arguments);
+    };
+    function look() {
+      frame = requestAnimationFrame(look); log.frames++;
+      if (log.on) each(f.host.querySelectorAll('.clipboard-history-items-list-item-text'), function (text) {
+        if (text.textContent.indexOf(secret) >= 0 && text.offsetWidth) log.bad.push((log.step || '') + ': a frame shows the text');
+      });
+    }
+    frame = requestAnimationFrame(look);
+    log.stop = function () { Element.prototype.setAttribute = set; cancelAnimationFrame(frame); };
+    log.check = function () { assert(!log.bad.length, log.bad.length + ' leaks: ' + log.bad.slice(0, 6).join(' | ')); };
+    return log;
+  }
+  function recorded(f, secret, callback) {
+    var log = recordNames(f, secret);
+    return Promise.resolve().then(function () { return callback(log); }).then(log.stop, function (error) { log.stop(); throw error; });
+  }
+  // Three clips, two of them labeled, in Windows' own list template.
+  function maskedHistory(f, secret) {
+    var entries = [f.add('gap-a', secret), f.add('gap-b', secret + ' two'), f.add('gap-c', 'Ordinary', false)];
+    f.storage.setItem(storageKey('gap-a'), 'Safe'); f.storage.setItem(storageKey('gap-b'), 'Second');
+    f.enableNativeTemplate(entries[0]);
+    return entries;
+  }
+  function freshItems(entries) { return entries.map(function (e, i) { return refreshedItem(e, i < 2); }); }
+  function names(f) { return Array.prototype.map.call(f.host.querySelectorAll('li[ux-test-class]'), function (li) { return li.getAttribute('aria-label'); }).join('; '); }
+  var MASKED = 'Safe, Pinned; Second, Pinned; Ordinary', NEXT_THEMES = ['command', '', 'compact', 'terminal'];
+  contract('no name with the text of a labeled clip is ever written while settings, theme and list change', function (f, set, theme) {
+    var secret = 'PRIVATE-EXAMPLE', entries = maskedHistory(f, secret), prototype = Object.getPrototypeOf(entries[0].item), before = prototype.getAriaLabel;
+    // The panel is loaded before Windows has a history to show.
+    var first = f.list; f.replace(null);
+    function refresh() { f.owner.viewLists().forEach(function (view) { view.items().forEach(function (item) { item.setSize(item.setSize() + 1); }); }); }
+    function rebuild() { f.list.items([]); f.list.items(freshItems(entries)); }
+    // Items of another class, as after a change in Windows' code.
+    var other = { getAriaLabel: function () { return ko.unwrap(this.label) + (this.isPinned() ? ', Pinned' : ''); } };
+    function foreign() {
+      f.list.items(freshItems(entries).map(function (item) { return Object.assign(Object.create(other), item); }));
+    }
+    function renew() { var list = makeList(freshItems(entries)); list.itemsToBind = list.items().slice(); f.replace(list); f.list = list; }
+    var actions = { refresh: refresh, rebuild: rebuild, renew: renew, foreign: foreign };
+    return recorded(f, secret, function (log) {
+      log.step = 'first list';
+      script(set());
+      return settle().then(function () { f.replace(first); refresh(); return settle(); }).then(function () {
+        assert(names(f) === MASKED, 'the first list is named ' + names(f));
+        var steps = [];
+        Object.keys(actions).forEach(function (name) {
+          [[{ itemScale: 90 }], [{ theme: NEXT_THEMES[1] }, { theme: 'compact' }], [{}, { itemScale: 80 }, { theme: 'terminal' }, { maxLines: 6 }, {}]].forEach(function (runs) {
+            steps.push({ name: name, runs: runs });
+          });
+        });
+        return steps.reduce(function (chain, step) {
+          return chain.then(function () {
+            log.step = step.name + ' ' + JSON.stringify(step.runs);
+            // In the same turn before, between and after the runs, then a turn later.
+            actions[step.name]();
+            step.runs.forEach(function (settings) { script(set(settings)); actions[step.name](); refresh(); });
+            return Promise.resolve();
+          }).then(function () {
+            assert(names(f) === MASKED, log.step + ': named ' + names(f));
+            actions[step.name](); script(set()); return turn();
+          }).then(function () { actions[step.name](); return settle(); }).then(function () {
+            assert(names(f) === MASKED, log.step + ': later named ' + names(f));
+          });
+        }, Promise.resolve());
+      }).then(function () {
+        log.step = 'many runs';
+        for (var i = 0; i < 40; i++) { script(set({ itemScale: 80 + i, theme: NEXT_THEMES[i % 4] })); refresh(); }
+        log.check();
+        assert(prototype.getAriaLabel.winvNative === before, 'wrappers nest');
+        assert(window.__winvPanelTweaks.nameHooks.length === 2, window.__winvPanelTweaks.nameHooks.length + ' wrappers after many runs');
+        return settle();
+      }).then(function () {
+        assert(names(f) === MASKED, 'many runs: ' + names(f));
+        assert(log.writes > 100 && log.frames > 20, 'recorded only ' + log.writes + ' names and ' + log.frames + ' frames');
+        log.check();
+        // Unloading while Windows refreshes the list gives everything back.
+        log.on = false;
+        f.list.items([]); script(scalingAssets.restore); f.list.items(freshItems(entries));
+        assert(names(f) === secret + ', Pinned; ' + secret + ' two, Pinned; Ordinary' && prototype.getAriaLabel === before, 'unloading during a refresh left ' + names(f));
+        script(set()); rebuild(); script(scalingAssets.restore);
+        return settle();
+      }).then(function () {
+        assert(names(f) === secret + ', Pinned; ' + secret + ' two, Pinned; Ordinary' && prototype.getAriaLabel === before, 'a quick reload left ' + names(f));
+        assert(!f.host.querySelector('[data-winv-labeled],.winv-preview-label'), 'a mask is left behind');
+      });
+    });
+  });
+  contract('a label set or removed while settings are applied masks without a gap and leaves without a trace', function (f, set) {
+    var secret = 'PRIVATE-EXAMPLE', entry = f.add('mid-a', secret), other = f.add('mid-b', 'Ordinary', false);
+    windowsWrappers(f);
+    function name() { return entry.row.getAttribute('aria-label'); }
+    function apply(settings) { script(set(settings)); entry.item.setSize(entry.item.setSize() + 1); }
+    script(set());
+    return settle().then(function () { return openEditor(entry); }).then(function (input) { return type(input, 'Safe'); }).then(function () {
+      return recorded(f, secret, function (log) {
+        log.on = false; log.step = 'set';
+        f.holdStoreOp = 'set';
+        entry.row.querySelector('.winv-preview-save').click();
+        return settle().then(function () {
+          assert(f.heldStore.length === 1, 'the save was not under way');
+          entry.item.setSize(20);
+          log.on = true;
+          // The stored labels do not have it yet, and the store answers late.
+          f.holdStoreOp = 'hello'; apply({ itemScale: 90 }); apply({ itemScale: 95, theme: 'compact' });
+          assert(name() === 'Safe, Pinned', 'named "' + name() + '" while saving');
+          return settle();
+        }).then(function () {
+          assert(name() === 'Safe, Pinned' && !nativeTextShown(entry), 'later named "' + name() + '" while saving');
+          f.holdStoreOp = null; f.storage.setItem(storageKey('mid-a'), 'Safe');
+          f.heldStore.slice(1).forEach(function (payload) { window.__winvTestPreviewStoreMessage(payload); });
+          return settle();
+        }).then(function () { apply({}); return settle(); }).then(function () {
+          assert(name() === 'Safe, Pinned' && label(entry) === 'Safe', 'named "' + name() + '" once stored');
+          log.check();
+          // Removing: nothing of the mask may stay, whatever the order.
+          log.on = false;
+          return openEditor(entry);
+        }).then(function () {
+          entry.row.querySelector('.winv-preview-clear').click(); return settle();
+        }).then(function () { apply({}); apply({ itemScale: 85 }); return settle(); }).then(function () {
+          assert(name() === secret + ', Pinned' && nativeTextShown(entry) && !label(entry), 'removing left "' + name() + '"');
+          assert(!entry.row.hasAttribute('data-winv-labeled') && other.row.getAttribute('aria-label') === 'Ordinary', 'a mask is left behind');
+        });
+      });
+    }).then(function () {
+      // A label that never reaches the store does not mask for good.
+      return openEditor(entry);
+    }).then(function (input) { return type(input, 'Lost'); }).then(function () {
+      f.holdStoreOp = 'set'; entry.row.querySelector('.winv-preview-save').click(); return settle();
+    }).then(function () { f.holdStoreOp = null; apply({}); return settle(); }).then(function () {
+      assert(name() === secret + ', Pinned' && !label(entry), 'a label that was not stored left "' + name() + '"');
+      return openEditor(entry);
+    }).then(function (input) { assert(input.value === 'Lost', 'what was typed is gone: "' + input.value + '"'); });
+  });
+  contract('one clip whose name fails does not stop the others from being given back', function (f, set) {
+    var secret = 'PRIVATE-EXAMPLE', entries = [0, 1, 2, 3].map(function (n) { return f.add('fail-' + n, secret + n); });
+    f.enableNativeTemplate(entries[0]);
+    entries.forEach(function (e, i) { f.storage.setItem(storageKey('fail-' + i), 'Safe' + i); });
+    function fails() { throw new Error('changed'); }
+    script(set());
+    return settle().then(function () {
+      assert(names(f) === [0, 1, 2, 3].map(function (n) { return 'Safe' + n + ', Pinned'; }).join('; '), 'named ' + names(f));
+      // The first name was never seen: Windows drew the row with the mask in place.
+      f.list.items.splice(0, 1, refreshedItem(entries[0], true));
+      return settle();
+    }).then(function () {
+      f.list.items()[0].getAriaLabel = fails; f.list.items()[2].getAriaLabel = fails;
+      script(set({ itemScale: 90 })); return settle();
+    }).then(function () {
+      assert(names(f).indexOf(secret) < 0, 'failing names gave the text: ' + names(f));
+      var result = script(scalingAssets.restore);
+      assert(result === 'removed' && !window.__winvPanelTweaks, 'unloading stopped half way: ' + result);
+      assert(names(f) === ['Clipboard item', secret + '1, Pinned', secret + '2, Pinned', secret + '3, Pinned'].join('; '), 'unloading left ' + names(f));
+      assert(!f.host.querySelector('[data-winv-labeled],.winv-preview-label,.winv-preview-menu-actions') && !document.getElementById('winv-panel-tweaks-pinned-style'), 'a mask is left behind');
+    });
+  });
   contract('a clip Windows names in a way the mod does not know is named by the label alone', function (f, set) {
     var secret = 'PRIVATE-EXAMPLE', entry = f.add('odd-a', secret);
     var own = [function () { return 'Clip: ' + secret; }, function () { throw new Error('changed'); }, undefined];
@@ -4599,7 +4765,9 @@ window.runPreviewTests = function () {
       script(set());
       return settle().then(function () {
         check(entry.row.getAttribute('aria-label') === 'Safe', 'is "' + entry.row.getAttribute('aria-label') + '"');
-        if (n !== 1) script(scalingAssets.restore);
+        check(script(scalingAssets.restore) === 'removed', 'stops the unloading');
+        check(!entry.row.querySelector('.winv-preview-label'), 'keeps its label');
+        if (n === 1) check(entry.row.getAttribute('aria-label') === secret + n && entry.item.getAriaLabel === own[1], 'does not get back the name it had');
         if (n === 0) check(entry.row.getAttribute('aria-label') === 'Clip: ' + secret && entry.item.getAriaLabel === own[0], 'does not come back');
         if (n === 2) check(entry.row.getAttribute('aria-label') === secret + n, 'does not come back');
       });
