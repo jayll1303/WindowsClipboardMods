@@ -4256,12 +4256,17 @@ window.runPreviewTests = function () {
   });
 
   contract('text line limits reserve the minimum and wrap up to the maximum', function (f, set, theme) {
-    var counts = [1, 2, 4, 12], clips = counts.map(function (n) { return f.add('lines-' + n, manyLines(n), false); });
-    var paragraph = f.add('paragraph', new Array(60).join('Wrapped words '), false);
-    var label = f.add('masked', manyLines(6)), image = f.add('image', 'Image', false, 'image'), file = f.add('file', 'File', false, 'none');
-    f.storage.setItem(storageKey(label.item.id), 'Work email');
+    // Every type of clip that shows text, short and long; a label is text too.
+    var texts = [manyLines(1), manyLines(2), manyLines(4), manyLines(12), new Array(60).join('Wrapped words '), 'https://example.com/' + new Array(40).join('path/'),
+      'git status\ngit log\ngit diff\ngit add .', 'git commit -m "' + new Array(30).join('wrapped words ') + '"', '/srv/' + new Array(30).join('sample/'), '#E97752'];
+    var clips = texts.map(function (text, i) { return f.add('lines-' + i, text, false); });
+    var labels = ['Work email', new Array(12).join('A long label ')].map(function (text, i) {
+      var entry = f.add('masked-' + i, manyLines(6)); f.storage.setItem(storageKey(entry.item.id), text); return entry;
+    });
+    var image = f.add('image', 'Image', false, 'image'), file = f.add('file', 'File', false, 'none');
     var one = {}, still = {}, cases = [];
-    [[1,1],[1,3],[2,2],[2,5],[3,4],[1,2],[5,5],[4,9]].forEach(function (lines) {
+    function textOf(entry) { return entry.row.querySelector('.winv-preview-label') || entry.row.querySelector('.clipboard-history-items-list-item-text'); }
+    [[1,1],[1,3],[2,2],[2,5],[3,3],[3,4],[3,8],[1,2],[5,5],[4,9]].forEach(function (lines) {
       [100, 150].forEach(function (size) { cases.push({ lines: lines, size: size }); });
     });
     function measure(size) {
@@ -4272,26 +4277,29 @@ window.runPreviewTests = function () {
       return eachCase(cases, function (c, check) {
         script(set({ itemScale: c.size, minLines: c.lines[0], maxLines: c.lines[1] }));
         return settle().then(function () {
+          var all = clips.concat(labels), line = 20 * c.size / 100;
+          // What a text would take without a maximum.
+          var full = all.map(function (e) { return Math.max(1, Math.round(textOf(e).scrollHeight / line)); });
           function shown(n) { return Math.min(c.lines[1], Math.max(c.lines[0], n)); }
-          var line = 20 * c.size / 100;
-          var all = clips.concat(paragraph, label), wants = besides(all, counts.concat(99, c.lines[0]).map(function (n) { return one[c.size] + (shown(n) - 1) * line; }));
-          clips.concat(paragraph).forEach(function (entry, i) {
-            var n = i < counts.length ? counts[i] : 99, want = wants[i];
-            check(near(heightOf(entry), want, 1.5), 'a clip of ' + n + ' lines is ' + heightOf(entry) + ' px high instead of ' + want);
-            var text = entry.row.querySelector('.clipboard-history-items-list-item-text').getBoundingClientRect().height;
-            check(text >= Math.min(n, c.lines[1]) * line - 1, 'a clip of ' + n + ' lines shows ' + text + ' px of text');
+          var wants = besides(all, full.map(function (n) { return one[c.size] + (shown(n) - 1) * line; }));
+          all.forEach(function (entry, i) {
+            var name = entry.item.id + ' of ' + full[i] + ' lines', text = textOf(entry), row = entry.row.getBoundingClientRect(), box = text.getBoundingClientRect();
+            check(near(heightOf(entry), wants[i], 1.5), name + ' is ' + heightOf(entry) + ' px high instead of ' + wants[i]);
+            check(box.height >= Math.min(full[i], c.lines[1]) * line - 1, name + ' shows ' + box.height + ' px of text');
+            check(near(box.height / line, Math.round(box.height / line), .06), name + ' cuts a line in half');
+            check(box.top >= row.top - 1 && box.bottom <= row.bottom + 1 && box.right <= row.right + 1, name + ' runs out of its row');
           });
-          check(!nativeTextShown(label), 'the text a label masks shows');
-          check(near(heightOf(label), wants[wants.length - 1], 1.5), 'a labeled clip is ' + heightOf(label) + ' px high');
+          check(full[1] === Math.max(2, theme ? 0 : c.lines[0]) && full[3] === 12 && full[4] > 9 && full[5] > 3 && full[11] > 1, 'the clips have ' + full.join() + ' lines');
+          check(!nativeTextShown(labels[0]) && !nativeTextShown(labels[1]), 'the text a label masks shows');
           check(near(heightOf(image), still[c.size][0]) && near(heightOf(file), still[c.size][1]), 'the limits changed an image or file clip');
         });
       });
     }).then(function () {
-      // The defaults describe Windows' three-line card; a theme has its own row.
-      script(set()); return settle();
+      // Automatic limits are Windows' three-line card, or a theme's own row.
+      script(set({ minLines: 0, maxLines: 0 })); return settle();
     }).then(function () {
-      clips.concat(paragraph, label).forEach(function (entry) {
-        assert(near(heightOf(entry), one[100] + (theme ? 0 : 40)), 'the default limits give a row of ' + heightOf(entry) + ' px');
+      clips.concat(labels).forEach(function (entry) {
+        assert(near(heightOf(entry), one[100] + (theme ? 0 : 40)), 'automatic limits give a row of ' + heightOf(entry) + ' px');
       });
     });
   });
@@ -4299,7 +4307,7 @@ window.runPreviewTests = function () {
   contract('item limits count whole clips of any number of text lines', function (f, set) {
     var entries = [1, 1, 3, 9, 1, 2, 7].map(function (n, i) { return f.add('mix-' + i, manyLines(n), false); }), cases = [];
     entries.push(f.add('mix-image', 'Image', false, 'image'));
-    [[1,1],[1,3],[2,5],[5,5]].forEach(function (lines) {
+    [[1,1],[1,3],[2,5],[3,3],[5,5]].forEach(function (lines) {
       [[1,1],[1,3],[1,4],[2,8],[10,12]].forEach(function (items) {
         [100, 150].forEach(function (size) { cases.push({ lines: lines, items: items, size: size }); });
       });
@@ -5299,7 +5307,7 @@ window.runPreviewTests = function () {
     });
   });
 
-  eachTheme('Command keeps its marks in line in rows of several text lines and a label on one line', function (f) {
+  eachTheme('Command keeps its marks in line in rows of several text lines and wraps a long label like a text', function (f) {
     var short = f.add('tall-short', 'Short', false), long = f.add('tall-long', manyLines(9)), code = f.add('tall-cmd', 'git status\ngit log', false);
     var label = f.add('tall-label', manyLines(9)), image = f.add('tall-image', 'Image', false, 'image'), link = f.add('tall-link', 'https://example.com/' + new Array(40).join('path/'), false);
     var entries = [short, long, code, label, image, link], masked = 'A long label ' + new Array(20).join('that keeps going ');
@@ -5307,7 +5315,7 @@ window.runPreviewTests = function () {
     entries.forEach(addPinAction);
     windowsWrappers(f);
     var cases = [];
-    [[1,3],[2,5],[5,5]].forEach(function (lines) { [100, 150].forEach(function (size) { cases.push({ lines: lines, size: size }); }); });
+    [[1,3],[2,5],[3,3],[5,5]].forEach(function (lines) { [100, 150].forEach(function (size) { cases.push({ lines: lines, size: size }); }); });
     function middle(node) { var r = node.getBoundingClientRect(); return (r.top + r.bottom) / 2; }
     return eachCase(cases, function (one, check) {
       script(themed({minLines:one.lines[0], maxLines:one.lines[1], itemScale:one.size}));
@@ -5325,9 +5333,17 @@ window.runPreviewTests = function () {
           check(getComputedStyle(content).alignItems === 'center' && near(middle(content), center, 1.5) && near(content.getBoundingClientRect().height, heightOf(e), 1.5), name + ' has icons off the middle');
           check(getComputedStyle(e.row, ':after').top === '50%', name + ' has its Alt label at ' + getComputedStyle(e.row, ':after').top);
         });
+        // The actions of the selected clip hide no part of a line.
+        check(one.size > 100 || label.row.parentNode.hasAttribute('data-winv-roomy'), 'no room is kept for the actions');
+        if (label.row.parentNode.hasAttribute('data-winv-roomy')) [long, code, label, link].forEach(function (e) {
+          var words = (e.row.querySelector('.winv-preview-label') || e.row.querySelector('.clipboard-history-items-list-item-text')).getBoundingClientRect();
+          var bar = e.row.querySelector('.clipboard-history-items-list-item-actions-primary-view').getBoundingClientRect();
+          check(words.right <= bar.left + 1 && (e === long || e === code || words.right > bar.left - 34 * k), e.item.id + ' has text from ' + words.left + ' to ' + words.right + ' and actions from ' + bar.left);
+        });
         var text = label.row.querySelector('.winv-preview-label');
-        check(near(text.getBoundingClientRect().height, 20 * k) && getComputedStyle(text).whiteSpace !== 'pre-wrap', 'a label takes more than one line');
-        check(!nativeTextShown(label) && near(heightOf(label), (look.row + 20 * (one.lines[0] - 1)) * k, 1.5), 'a labeled clip shows its text or its length');
+        var shown = Math.min(one.lines[1], Math.round(text.scrollHeight / 20 / k));
+        check(shown > 1 && near(text.getBoundingClientRect().height, 20 * k * shown), 'a long label shows ' + text.getBoundingClientRect().height + ' px instead of ' + shown + ' lines');
+        check(!nativeTextShown(label) && near(heightOf(label), (look.row + 20 * (Math.max(one.lines[0], shown) - 1)) * k, 1.5), 'a labeled clip shows its text or its length');
         check(link.row.scrollWidth <= link.row.clientWidth + 1, 'a long link runs out of its row');
         check(near(heightOf(image), look.row * k, 1.5), 'an image row is ' + heightOf(image) + ' px high');
       });
@@ -5344,6 +5360,243 @@ window.runPreviewTests = function () {
         assert(footer.height <= baseHintHeight() + look.row + 1, 'the key hints cover ' + footer.height + ' px of a clip that does not fit');
       });
     });
+  });
+
+  // Windows' own animation manager over the test's rows: it puts the classes on
+  // them, counts the ends of the animations it waits for and gives up after two
+  // seconds, which no case here may need.
+  function windowsMotion(f, off) {
+    var gaveUp = [];
+    function Wait(ms, _, options) { this.ms = ms; this.options = options || {}; }
+    Wait.prototype.startAsync = function () {
+      var self = this;
+      this.promise = this.promise || new Promise(function (done) { self.done = done; });
+      this.timer = this.timer || setTimeout(function () { gaveUp.push(1); self.options.timeoutResultFunction && self.options.timeoutResultFunction(); self.done(); }, this.ms);
+      return this.promise;
+    };
+    Wait.prototype.resolve = function (value) { clearTimeout(this.timer); if (this.done) this.done(value); };
+    function nothing() {}
+    var scope = { ko: ko, TimeoutPromise: Wait, Types: { H6: Object.keys }, NativeBridgeEnums: { gF: {}, $2: {} },
+      Telemetry: { YT: { reportProductAndServicePerformance: nothing, reportSoftwareSetupAndInventory: nothing }, rP: {}, MJ: {}, JJ: {}, iK: Error },
+      VersionCheckedNativeBridge: { N_: function () { return { animationsEnabled: !off }; }, bW: nothing, Ke: nothing, c1: nothing },
+      Resources: { E: { instance: { documentBodyDirectionAttributeValue: function () { return document.body.dir; } } } },
+      requestAnimationFrameAsync: function (callback) { return new Promise(function (done) { requestAnimationFrame(function () { done(callback()); }); }); } };
+    var names = Object.keys(scope);
+    var native = Function.apply(null, names.concat(scalingAssets.nativeAnimationManager + ';return { Manager: AnimationManager, Name: AnimationName };')).apply(null, names.map(function (n) { return scope[n]; }));
+    var manager = new native.Manager(), end = manager.onAnimationEnd.bind(manager), watches = [], prefix = 'clipboard-history-items-list-item-';
+    f.host.addEventListener('animationend', end);
+    if (off) document.body.classList.add('animations-disabled');
+    f.entries().forEach(function (entry) {
+      var item = entry.item, row = entry.row;
+      item.itemAnimationDelaySeconds = ko.observable(0); item.clearAllShiftAnimationTranslateDistancePx = ko.observable(0);
+      item.isClearAllApplicable = function () { return !item.isPinned(); };
+      item.getRenderedItemDimensionsForLayout = function () { var r = row.getBoundingClientRect(); return { startInLayout: r.top, endInLayout: r.bottom, sizeInLayout: r.height }; };
+      item.motion = ko.observable('');
+      // The row's bindings in Windows' template.
+      watches.push(ko.computed(function () {
+        row.style.animationDelay = item.itemAnimationDelaySeconds() + 's';
+        row.style.setProperty('--clear-all-shift-animation-translate-distance', item.clearAllShiftAnimationTranslateDistancePx() + 'px');
+        var on = { 'clear-all-items': !item.isPinned() && manager.isAnimatingClipboardHistoryClearAll(), 'clear-all-items-shift-not-cleared': item.isPinned() && manager.isAnimatingClipboardHistoryClearAllShiftNotCleared(),
+          'remove-item-target-item': item.isItemBeingRemovedFromList() && manager.isAnimatingClipboardHistoryRemoveItemTargetItem(),
+          'remove-item-move-up-subsequent-item': item.isItemSubsequentToItemBeingRemovedFromList() && manager.isAnimatingClipboardHistoryRemoveItemMoveUpSubsequentItems(),
+          'slide-in-secondary-view': item.motion() === 'in', 'slide-out-secondary-view': item.motion() === 'out' };
+        Object.keys(on).forEach(function (name) { row.classList[on[name] ? 'add' : 'remove'](prefix + name); });
+      }));
+      item.hideSecondaryViewAsync = function () {
+        if (!item.secondaryShown() || item.motion() === 'out') return Promise.resolve();
+        item.motion('out');
+        return manager.startAnimationAsync(native.Name.clipboardHistorySecondaryViewHorizontallySlideOut).then(function () {
+          item.motion(''); item.secondaryShown(false);
+        });
+      };
+      item.showSecondaryViewAsync = function () {
+        f.entries().forEach(function (other) { if (other !== entry) other.item.hideSecondaryViewAsync(); });
+        item.motion('in'); item.secondaryShown(true);
+        return manager.startAnimationAsync(native.Name.clipboardHistorySecondaryViewHorizontallySlideIn).then(function () {
+          if (item.motion() === 'in') item.motion('');
+          entry.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view>.clipboard-history-items-list-item-action').focus();
+        });
+      };
+      entry.row.querySelector('.native-more').onclick = function (event) { event.stopPropagation(); item.opening = item.showSecondaryViewAsync(); };
+    });
+    var list = { items: f.list.items, isHorizontalLayout: function () { return false; } };
+    return { gaveUp: gaveUp, remove: function (i) { return manager.animateClipboardHistoryRemoveItemAsync(i, list); }, clear: function () { return manager.animateClipboardHistoryClearAllAsync(list); },
+      dispose: function () { watches.forEach(function (w) { w.dispose(); }); f.host.removeEventListener('animationend', end); document.body.classList.remove('animations-disabled'); } };
+  }
+  // What each frame shows until the promise is done and for some time after.
+  function frames(read, promise, after) {
+    var seen = [], going = true, started = Date.now();
+    function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+    (function frame() { if (!going) return; seen.push({ at: Date.now() - started, value: read() }); requestAnimationFrame(frame); })();
+    return Promise.resolve(promise).then(function () { return wait(after || 0); }).then(function () { going = false; seen.push({ at: Date.now() - started, value: read() }); return seen; });
+  }
+  function motion(name, callback) {
+    CONTRACT_LOOKS.slice(1).forEach(function (theme) {
+      [true, false].forEach(function (on) {
+        test('Motion, ' + theme + (on ? '' : ', animation effects off') + ': ' + name, function (f) {
+          var windows;
+          return callback(f, function (settings) { return Object.assign({}, themed(Object.assign({ clipboardSearch: false, animations: on }, settings)), { theme: theme }); },
+            function () { return windows = windowsMotion(f, !on); }, theme, on).then(function () {
+            assert(!windows.gaveUp.length, 'Windows waited in vain for the end of ' + windows.gaveUp.length + ' animations');
+          }).then(function () { windows.dispose(); }, function (error) { if (windows) windows.dispose(); throw error; });
+        });
+      });
+    });
+  }
+  function placesOf(entries) {
+    var from = entries[0].row.parentNode.getBoundingClientRect();
+    return entries.map(function (e) { var r = e.row.getBoundingClientRect(); return [r.left - from.left, r.top - from.top]; });
+  }
+  // The largest distance between two lists of places.
+  function drift(a, b) {
+    return a.reduce(function (most, one, i) { return Math.max(most, Math.abs(one[0] - b[i][0]), Math.abs(one[1] - b[i][1])); }, 0);
+  }
+  function motionClips(f, count) {
+    var entries = [];
+    for (var i = 0; i < count; i++) entries.push(f.add('move-' + i, i === 1 ? 'Image' : i === 3 ? 'git status' : i === 4 ? '#E97752' : 'Clip ' + i, i % 4 === 2, i === 1 ? 'image' : 'text'));
+    return entries;
+  }
+
+  motion('a clip and its parts stand still while its menu opens, closes and gives way to another', function (f, set, start, theme, on) {
+    var entries = motionClips(f, 9);
+    // Everything a clip shows, except its menu.
+    function still() {
+      var all = [];
+      entries.forEach(function (e) {
+        each(e.row.querySelectorAll('.clipboard-history-items-list-item-content,.clipboard-history-items-list-item-text,.clipboard-history-items-list-item-imageframe,.native-more'), function (n) {
+          var r = n.getBoundingClientRect(); all.push([r.left, r.top]);
+        });
+        var r = e.row.getBoundingClientRect(); all.push([r.left, r.top]);
+      });
+      return all;
+    }
+    function menuOf(e) { return e.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view'); }
+    function watch(e) { return function () { var m = menuOf(e), r = m && m.getBoundingClientRect(); return { still: still(), menu: m && [r.left, r.top, r.right, r.bottom], opacity: m && +getComputedStyle(m).opacity, row: document.activeElement === e.row }; }; }
+    return withPage(f, function (page) {
+      var windows = start();
+      script(set({ maxItems: 5 }));
+      return page.fit().then(function () {
+        return eachCase([0, 1, 2, 4, 8], function (i, check) {
+          var e = entries[i], next = entries[i > 3 ? i - 1 : i + 1], more = e.row.querySelector('.native-more'), before;
+          function steady(seen, what) {
+            var most = seen.reduce(function (most, one) { return Math.max(most, drift(one.value.still, before)); }, 0);
+            check(most <= 1, 'the clips move ' + Math.round(most) + ' px while ' + what);
+            check(seen.length > 3, 'only ' + seen.length + ' frames were seen while ' + what);
+          }
+          // From the keyboard the page clicks the button that has the focus.
+          e.row.focus(); if (i % 2) more.focus();
+          e.row.scrollIntoView(false);
+          return settle().then(function () {
+            before = still(); more.click();
+            return frames(watch(e), e.item.opening, 220);
+          }).then(function (seen) {
+            steady(seen, 'the menu opens');
+            var last = seen[seen.length - 1].value, box = f.host.getBoundingClientRect(), shown = seen.filter(function (one) { return one.value.menu; });
+            check(last.menu && last.menu[0] >= box.left && last.menu[2] <= box.right && last.menu[1] >= 0 && last.menu[3] <= page.real + 1, 'the menu ends at ' + last.menu);
+            check(last.opacity === 1, 'the menu stays at an opacity of ' + last.opacity);
+            // A popup starts a few pixels from its place at most.
+            shown.slice(1).forEach(function (one) { check(Math.abs(one.value.menu[0] - last.menu[0]) < 8 && Math.abs(one.value.menu[1] - last.menu[1]) < 8, 'the menu flies in from ' + one.value.menu); });
+            if (!on || theme === 'terminal') check(shown.slice(1).every(function (one) { return one.value.opacity === 1 && Math.abs(one.value.menu[1] - last.menu[1]) < .5; }), 'the menu moves');
+            check(menuOf(e).contains(document.activeElement), 'the focus is not in the menu');
+            next.row.querySelector('.native-more').click();
+            return frames(watch(next), next.item.opening, 220);
+          }).then(function (seen) {
+            steady(seen, 'another menu opens');
+            check(!menuOf(e) && menuOf(next) && menuOf(next).contains(document.activeElement), 'the first menu stays or the second has no focus');
+            document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true, cancelable: true }));
+            return frames(watch(next), null, 220);
+          }).then(function (seen) {
+            steady(seen, 'the menu closes');
+            check(!menuOf(next) && document.activeElement === next.row, 'the menu did not close or the focus did not return to its clip');
+          });
+        }).then(function () {
+          var before; document.body.dir = 'rtl';
+          return settle().then(function () { before = still(); entries[2].row.querySelector('.native-more').click(); return frames(watch(entries[2]), entries[2].item.opening, 60); }).then(function (seen) {
+            assert(seen.every(function (one) { return drift(one.value.still, before) <= 1; }) && menuOf(entries[2]).contains(document.activeElement), 'a menu in a right-to-left page moves the clips');
+            return entries[2].item.hideSecondaryViewAsync();
+          }).then(function () { document.body.dir = 'ltr'; }, function (error) { document.body.dir = 'ltr'; throw error; });
+        });
+      });
+    });
+  });
+
+  motion('the clips after a deleted one move straight to where they then stand', function (f, set, start, theme, on) {
+    var entries = motionClips(f, 10), windows, complete;
+    script(set({ maxItems: 5 }));
+    return settle().then(function () {
+      windows = start();
+      return eachCase([{ i: 0 }, { i: 3 }, { i: 1, query: 'clip' }, { i: 5 }], function (one, check) {
+        var e = entries[one.i], stay, before, last;
+        window.__winvPanelTweaks.query = one.query || '';
+        script(set({ maxItems: 5, clipboardSearch: !!one.query }));
+        window.__winvPanelTweaks.focusSearch = false;
+        return settle().then(function () { e.row.querySelector('.native-more').click(); return e.item.opening; }).then(settle).then(function () {
+          stay = entries.filter(function (other) { return other !== e && other.row.offsetHeight; });
+          before = placesOf(stay);
+          return frames(function () { return placesOf(stay); }, windows.remove(entries.indexOf(e)).then(function (running) { complete = running; }), 0);
+        }).then(function (seen) {
+          last = placesOf(stay);
+          if (!on) check(drift(before, last) <= 1, 'the clips move without animation effects');
+          entries.splice(entries.indexOf(e), 1);
+          e.row.parentNode.removeChild(e.row); f.list.items.remove(e.item);
+          // Windows' classes stay on the rows for a while.
+          return frames(function () { return placesOf(stay); }, null, 160).then(function (after) {
+            var end = after[after.length - 1].value;
+            if (on) check(drift(last, end) <= 1.5, 'the clips end ' + drift(last, end) + ' px from their place');
+            check(after.slice(1).every(function (now) { return drift(now.value, end) <= 1.5; }), 'the clips jump after the deletion');
+            check(drift(before, end) > 5, 'no clip had to move');
+            // Between the two places, never beyond.
+            seen.forEach(function (now) { now.value.forEach(function (p, i) { [0, 1].forEach(function (axis) {
+              check(p[axis] >= Math.min(before[i][axis], end[i][axis]) - 1.5 && p[axis] <= Math.max(before[i][axis], end[i][axis]) + 1.5, 'clip ' + i + ' strays to ' + p + ' between ' + before[i] + ' and ' + end[i]);
+            }); }); });
+            // The next menu opens while they are still there.
+            entries[4].row.querySelector('.native-more').click();
+            return entries[4].item.opening.then(function () {
+              check(drift(placesOf(stay), end) <= 1.5, 'the next menu moves the clips again');
+              complete(false);
+              return entries[4].item.hideSecondaryViewAsync();
+            }).then(function () { return new Promise(function (resolve) { setTimeout(resolve, 130); }); });
+          });
+        });
+      });
+    }).then(function () { window.__winvPanelTweaks.query = ''; }, function (error) { window.__winvPanelTweaks.query = ''; throw error; });
+  });
+
+  motion('pinned clips move straight to their places when Clear all takes the others', function (f, set, start, theme, on) {
+    var entries = motionClips(f, 10), windows, done, keep;
+    clearAll(f, function () { done = windows.clear(); });
+    script(set({ maxItems: 5 }));
+    return settle().then(function () {
+      windows = start();
+      keep = entries.filter(function (e) { return e.item.isPinned(); });
+      f.host.querySelector('.winv-theme-more').click();
+      document.querySelector('.winv-theme-menu button').click();
+      return done;
+    }).then(function () {
+      var last = placesOf(keep);
+      entries.forEach(function (e) { if (keep.indexOf(e) < 0) { e.row.parentNode.removeChild(e.row); f.list.items.remove(e.item); } });
+      return frames(function () { return placesOf(keep); }, null, 160).then(function (after) {
+        var end = after[after.length - 1].value;
+        if (on) assert(drift(last, end) <= 1.5, 'the pinned clips end ' + drift(last, end) + ' px from their place');
+        assert(after.slice(1).every(function (now) { return drift(now.value, end) <= 1.5; }), 'the pinned clips jump afterwards');
+      });
+    });
+  });
+
+  test('Motion, Windows default: a clip slides aside for its menu, as Windows does it', function (f) {
+    var entries = motionClips(f, 3), windows = windowsMotion(f), content = entries[0].row.querySelector('.clipboard-history-items-list-item-content');
+    script(Object.assign({}, themed({ clipboardSearch: false, animations: true }), { theme: undefined }));
+    return settle().then(function () {
+      entries[0].row.querySelector('.native-more').click();
+      var css = getComputedStyle(content);
+      assert(css.animationName === 'clipboardHistorySecondaryViewHorizontallySlideIn' && css.animationDuration === '0.333s', 'the native animation is ' + css.animationName + ' ' + css.animationDuration);
+      return frames(function () { return content.getBoundingClientRect().left; }, entries[0].item.opening, 0);
+    }).then(function (seen) {
+      assert(Math.max.apply(null, seen.map(function (s) { return s.value; })) - seen[seen.length - 1].value > 20, 'the native clip does not slide');
+      return entries[0].item.hideSecondaryViewAsync();
+    }).then(function () { return windows.remove(0); }).then(function () {
+      assert(getComputedStyle(entries[1].row).animationName === 'clipboardHistoryRemoveItemMoveUpSubsequentItems' && !windows.gaveUp.length, 'the native deletion does not move the next clip');
+    }).then(windows.dispose, function (error) { windows.dispose(); throw error; });
   });
 
   return sequence.then(function () {

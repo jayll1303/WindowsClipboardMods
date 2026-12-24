@@ -162,6 +162,14 @@ if ($domStart -lt 0 -or $domEnd -lt 0 -or $scrollStart -lt 0 -or $scrollEnd -lt 
 $nativeDom = $windowsJs.Substring($domStart, $domEnd - $domStart)
 $nativeScrollHandler = $windowsJs.Substring($scrollStart, $scrollEnd - $scrollStart)
 
+# The class that starts the page's animations and waits for their ends, with the
+# enumeration of their names in front of it.
+$motionClass = $windowsJs.IndexOf('class AnimationManager{')
+$motionStart = $windowsJs.LastIndexOf('!function(', [Math]::Max(0, $motionClass))
+$motionEnd = $windowsJs.IndexOf('class TooltipViewModel{', [Math]::Max(0, $motionClass))
+if ($motionClass -lt 0 -or $motionStart -lt 0 -or $motionEnd -lt 0) { throw 'Windows animation manager extraction needs updating for this package.' }
+$nativeAnimationManager = 'var AnimationName;' + $windowsJs.Substring($motionStart, $motionEnd - $motionStart)
+
 # Windows recognizes custom controls through its own clickable/focus marker,
 # not through tabindex alone. Keep the installed focus predicate in the tests.
 $clickableAttribute = [regex]::Match($windowsJs, 'CustomClickableAttribute="([^"]+)"')
@@ -210,6 +218,7 @@ $assets = @{ script = $scriptMatch.Groups[1].Value; panelOpen = $openMatch.Group
     nativeUpdateViewListBindingWithoutLayoutManager = $nativeUpdateViewListBindingWithoutLayoutManager;
     nativeDelegationModel = $nativeDelegationModel; nativeKeyboardHandler = $nativeKeyboardHandler;
     nativeDom = $nativeDom; nativeScrollHandler = $nativeScrollHandler;
+    nativeAnimationManager = $nativeAnimationManager;
     nativeClickableAttribute = $clickableAttribute.Groups[1].Value; nativeFocusPredicate = $nativeFocusPredicate;
     nativeNotifyReplacement = $nativeNotifyReplacement; nativeGetDiff = $nativeGetDiff; nativeApplyDiff = $nativeApplyDiff;
     nativeHistoryItemDiffMethods = $nativeHistoryItemDiffMethods; nativeHistoryItemName = $nativeHistoryItemName }
@@ -227,7 +236,7 @@ if ($Owner) {
     $null = New-Item -ItemType Directory -Path $GalleryOut -Force
     # The configuration from the owner's log, search off and three tabs hidden.
     $ownerConfig = [ordered]@{ hidden = @('gif', 'kaomoji', 'symbol'); keepScale = $true; contentWidth = 360; contentHeight = 368
-        itemScale = 100; minItems = 1; maxItems = 5; minLines = 3; maxLines = 3; hideTabRow = $false; theme = $OwnerTheme
+        itemScale = 100; minItems = 1; maxItems = 5; minLines = 0; maxLines = 0; hideTabRow = $false; theme = $OwnerTheme
         pinnedView = $true; pinnedButton = $true; clipboardSearch = $false; quickPaste = $true }
     if ($OwnerSetup -ne 'owner') {
         $ownerConfig.hidden = @('gif', 'kaomoji')

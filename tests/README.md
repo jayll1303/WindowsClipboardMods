@@ -226,7 +226,7 @@ the native operation on the original history item.
 
 ## Coverage
 
-- 283 native settings cases include the production C++ source with in-memory
+- 527 native settings cases include the production C++ source with in-memory
   settings. They check input limits/defaults, visible item and text line
   limits, `scaleContent` to `keepScale` mapping (panel width or fitted items),
   independence of panel width and item size, the tab row flag, and the panel
@@ -270,8 +270,8 @@ the native operation on the original history item.
   repeat the scale rules (default, wider, fitted and tall panels with and
   without content scaling, including a live change) and the gapless tab row
   removal under it.
-- 384 defined asynchronous preview scenarios. 88 hold the settings contract
-  and about 155 are theme cases
+- The asynchronous preview scenarios. 23 for Windows default and for each theme
+  hold the settings contract, and many more are theme cases
   (see [Clipboard themes](#clipboard-themes)), one checks that Windows default
   gives the panel back to Windows' height once item fitting is off; the others
   retain the original 19 label,
@@ -327,7 +327,7 @@ history. Those behaviors still require live Windhawk testing.
 
 ## Clipboard themes
 
-**The settings contract.** A theme changes only the look, so 22 scenarios run
+**The settings contract.** A theme changes only the look, so 23 scenarios run
 once for Windows default and once for every entry the script has in `presets`;
 a new theme is covered without being listed. Expected values come from what a
 setting promises. They check:
@@ -336,8 +336,10 @@ setting promises. They check:
   maximum items from 1 to 20, fewer clips than the minimum, 100% to 200% clip
   size, search and the hidden tab row, that the height stands still at 1.25x,
   1.5x and 1.75x display scale, and that 0 asks for no height;
-- row height and shown text for eight pairs of text line limits at 100% and
-  150%, with masked labels, images and files, and the default pair;
+- row height and shown lines for ten pairs of text line limits, 3 and 3 included,
+  at 100% and 150%, for short, wrapping and multi-line texts, links, commands, a
+  path, a color, short and long labels, images and files. No line may be cut in
+  half, and automatic limits give the theme's own row;
 - item limits and text line limits together, with rows of mixed height;
 - clip size and panel scale: rows scale, their width and the header do not;
 - the quick-paste marks on the first nine visible clips at 16 widths and sizes,
@@ -387,6 +389,24 @@ take whole lines. The `Grid, ` cases run for every theme with a `grid`:
   the panel fitted and the wide card in its place.
 - Text, Alt label and actions of each type of card stay clear of each other at
   50% to 200% clip size and 180 to 540 px width.
+
+The `Motion, ` cases run for every theme with Windows' animation effects on and
+off. They bind Windows' own animation manager, taken from the installed page, and
+sample positions in every frame while its animations run:
+
+- A clip and its parts stand still while its menu opens and closes, by mouse and
+  by keyboard, and while another clip's menu takes over. The menu stays within a
+  few pixels of its place and inside the panel, and the focus returns to the clip.
+  First and last clip, both columns, and a right-to-left page.
+- After a deletion the other clips move once, to where they then stand, and
+  Windows' animation ends in time although search hides some clips.
+- Pinned clips move straight to their places when Clear all takes the others.
+- In Windows default a clip still slides aside for its menu, as Windows does it.
+
+The native settings cases follow the text line limits through what Windhawk can
+have stored: a new install, an old 3 and 3, an old custom pair, that pair followed
+by a number and by 0 and 0 again, one automatic value, half and invalid pairs, old
+values dropped by a YAML edit, and a storage that fails.
 
 Every theme takes the same examples of ordinary text, file names, commands and
 links for what they are.
@@ -440,9 +460,9 @@ stands for any theme, except for the concept's details:
 - With Maximum visible items 3 and Minimum visible items 5, the fitted height
   covers three Command rows, two missing rows measured as Command rows (not
   Windows cards), the key hints and the title row.
-- With text line limits other than 3 and 3, the text, label, thumbnail, "..."
-  and Pin of every row are centered on it, a long label stays on one line, and
-  a long link wraps inside its row. Without item limits, a clip too long for the
+- With text line limits set, 3 and 3 included, the text, label, thumbnail, "..."
+  and Pin of every row are centered on it, and a long label and a long link
+  wrap inside their rows. Without item limits, a clip too long for the
   panel stays in view under a short one.
 - Inside Windows' list wrappers, the rows' left and right edges line up with
   the search field and the tabs at 280, 360 and 540 px and at 1x and 1.5x
