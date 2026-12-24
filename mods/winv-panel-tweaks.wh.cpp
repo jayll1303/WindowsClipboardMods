@@ -56,7 +56,7 @@ A theme changes how the panel looks, not what it can do. Windows' tabs
 you hide stay hidden, including the hidden tab row. The "Emoji and more" title
 row takes the theme's color and shows its own title with the shortcut:
 "Clipboard" and Win+V, or "Emoji and more" and Win+. on the other tabs;
-Terminal writes a prompt there. Escape closes the panel.
+Terminal writes a prompt there. The title row's close button stays.
 
 Every other setting keeps its meaning with a theme: panel width and position,
 item limits, text lines, clip size, tabs, pinned labels, the pinned view and
@@ -254,17 +254,16 @@ using Microsoft's public symbols, so the first start after installing, and the
 first start after a Windows update, may take a moment while Windhawk downloads
 them.
 
-The tab strip lives in a web page hosted in a WebView inside the panel. The
-same hook finds that WebView each time the panel opens and runs a small script
-in the page, which marks the chosen tabs as hidden in the page's own view
-model, re-applying it whenever the page resets them. The same script adds the
-Pinned button, custom preview labels, the clipboard search box, Alt+1-9
-quick-paste badges and the theme's styles. Tweaks therefore show up the next
-time the panel opens after the mod is enabled. While a theme is active the
-panel's native "Emoji and more" title row keeps its place and height, hides
-its own contents and takes the theme's background color, which the page sends.
-The mod draws the theme's own title there, and for Terminal the top of the
-frame.
+The tab strip lives in a web page hosted in a WebView inside the panel. The same
+hook finds that WebView each time the panel opens and runs a small script in the
+page, which marks the chosen tabs as hidden in the page's own view model,
+re-applying it whenever the page resets them. The same script adds the Pinned
+button, custom preview labels, the clipboard search box, Alt+1-9 quick-paste
+badges and the theme's styles. Tweaks therefore show up the next time the panel
+opens after the mod is enabled. While a theme is active the panel's native
+"Emoji and more" title row keeps its place, height and close button, hides its
+other contents and takes the theme's background color, which the page sends. The
+mod draws the theme's own title there, and for Terminal the top of the frame.
 Windows default and disabling the mod bring back its contents.
 
 The pinned view shortcut is registered as a global hotkey from a small
@@ -2452,7 +2451,24 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       if (!preset) return null;
       // Segoe Fluent Icons code points for each kind of clip.
       var kinds = preset.codes || Object.assign({ img:0xE91B, url:0xE71B, pin:0xE8EC, cmd:'</>', hex:0xE790, mail:0xE715, file:0xE7C3, note:0xE8E4, txt:0xE8E4 }, preset.kinds);
-      var commandPattern = /^(\$|>|#!|git|npm|npx|pnpm|yarn|node|python3?|py|pip|cargo|go|dotnet|docker|kubectl|ssh|scp|sudo|cd|ls|dir|cat|grep|curl|wget|winget|choco|scoop|pwsh|powershell|cmd|echo|rm|del|mv|cp|mkdir|make|cmake|code|start|set|export)(\s|$)/i;
+      // Commands and links read like ordinary text, so a clip needs more than a
+      // first word that names a tool: a prompt, a name that is no word, one of
+      // the tool's own subcommands, or something that looks like an argument.
+      var isCommand = (function () {
+        var plain = /^(sudo|npx|pwsh|kubectl|winget|choco|ssh|scp|grep|mkdir|rmdir|chmod|chown|ls|cp|mv|rm|cls|ipconfig|apt|apt-get|brew|pip3?|python3|pnpm|cmake|wget)(\s|$)/;
+        var tools = /^(git|npm|yarn|cargo|go|dotnet|docker|scoop|make|gh|node|python|py|deno|bun)\s+(add|apply|bisect|blame|branch|build|checkout|cherry-pick|clean|clone|commit|compose|config|diff|exec|fetch|fmt|images|init|install|log|logs|merge|mod|pr|publish|ps|pull|push|rebase|remote|remove|repo|reset|restore|revert|run|show|stash|stats|status|switch|tag|test|uninstall|update|upgrade|vet)(\s|$)/;
+        var words = /^(git|npm|yarn|cargo|go|dotnet|docker|scoop|make|gh|node|python|py|deno|bun|cd|dir|cat|curl|powershell|cmd|echo|del|code|start|set|export|type|touch)\s+(.+)$/;
+        // An option, a path, a file name, an assignment, a pipe or a variable.
+        var argument = /(^|\s)(--?[a-z?]|\/[a-z?](\s|$)|\.{1,2}([\/\\]|$)|~|["'$%&|<>])|[\w.-][\/\\][\w.-]|[a-z]:\\|\w\.[a-z]\w{0,4}(\s|$)|^\w+=\S/i;
+        return function (text) {
+          if (/^(\$|>|PS [^\n>]*>)\s+[a-z.\/~]\S*/i.test(text) || /^#!\//.test(text)) return true;
+          var line = text.split('\n')[0], call = words.exec(line);
+          return plain.test(line) || tools.test(line) || !!call && argument.test(call[2]) || /^cd \S+$/.test(text);
+        };
+      })();
+      // Without a scheme or www. only a well-known ending makes a link, so file
+      // names such as notes.txt stay text.
+      var linkPattern = /^((https?:\/\/|www\.)\S+|([a-z0-9-]+\.)+(com|org|net|edu|gov|io|dev|app|ai|co|me|info|biz|cloud|site|online|tech|store|shop|blog|xyz|gg|tv|to|vn|uk|de|fr|jp|cn|eu|us|ca|au|nl|ch|se|no|es|it|in|br|kr)(:\d+)?([\/?#]\S*)?)$/i;
       var iconFont = '"Segoe Fluent Icons","Segoe MDL2 Assets",sans-serif';
       var header, listNode, rows = [];
       var style = document.createElement('style'), more = document.createElement('button');
@@ -2917,9 +2933,9 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           var h = hex[1].length === 3 ? hex[1].replace(/(.)/g, '$1$1') : hex[1];
           return { kind:'hex', swatch: preset.kinds ? iconColor('#' + h, colors()) : '#' + h };
         }
-        if (/^(https?:\/\/|www\.)\S+$/i.test(text) || /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(\/\S*)?$/i.test(text)) return { kind:'url' };
+        if (linkPattern.test(text)) return { kind:'url' };
         if (/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(text)) return { kind:'mail' };
-        if (commandPattern.test(text)) return { kind:'cmd' };
+        if (isCommand(text)) return { kind:'cmd', word: /^\S+/.exec(text)[0].length };
         // A short single line reads as a note; longer text stays plain.
         return { kind: text.length <= 40 && text.indexOf('\n') < 0 ? 'note' : 'txt' };
       }
@@ -4345,17 +4361,18 @@ wuxc::WebView FindWebView(wux::DependencyObject const& element) {
 }
 
 // Themes draw their own header, so Windows' "Emoji and more" title is hidden
-// while one is active. InputApp sizes the WebView to the panel's
-// height minus that row whether the row is shown or not, so the row keeps its
-// place: its contents are collapsed and it takes the theme's background
-// color, which the page sends. The theme's title is drawn there in an element
-// of the mod's own that is removed again; Windows' elements are only
-// collapsed. The row is found by the names InputApp gives the title text and
-// close button, looking at the WebView's ancestors and their other children, so
-// an unknown layout leaves the panel alone. Escape still closes the panel.
-// The elements are kept, not only weakly referenced: XAML recreates the
-// objects of elements nobody holds, and a weak reference to one that is still
-// in the tree then finds nothing to restore.
+// while one is active. InputApp sizes the WebView to the panel's height minus
+// that row whether the row is shown or not, so the row keeps its place: its
+// contents are collapsed and it takes the theme's background color, which the
+// page sends. The theme's title is drawn there in an element of the mod's own
+// that is removed again; Windows' elements are only collapsed. The close button
+// stays, drawn for a light or dark background as the theme needs; what shares
+// its container turns transparent instead, so the button keeps its place. The
+// row is found by the names InputApp gives the title text and close button,
+// looking at the WebView's ancestors and their other children, so an unknown
+// layout leaves the panel alone. The elements are kept, not only weakly
+// referenced: XAML recreates the objects of elements nobody holds, and a weak
+// reference to one that is still in the tree then finds nothing to restore.
 struct HiddenTitlePart {
     wux::FrameworkElement element{nullptr};
     double height;
@@ -4438,8 +4455,9 @@ wuxc::TextBlock TitleText(std::wstring const& text, wchar_t const* font, double 
 
 // The theme's title, over the whole title row. The page draws the sides and
 // the bottom of a frame at the same distances from the panel's edge, with
-// lines as many whole screen pixels wide.
-wuxc::Grid MakeTitleFrame(TitleLook const& look, double scale) {
+// lines as many whole screen pixels wide. The shortcut ends before the close
+// button, which takes closeRoom of the row's end.
+wuxc::Grid MakeTitleFrame(TitleLook const& look, double scale, double closeRoom) {
     wuxc::Grid frame;
     frame.Name(L"WinvPanelTweaksTitle");
     frame.IsHitTestVisible(false);
@@ -4512,7 +4530,7 @@ void PaintPanelTitle() {
         if (!panel) continue;
         auto root = element.XamlRoot();
         double scale = root ? root.RasterizationScale() : 1;
-        auto frame = MakeTitleFrame(g_titleLook, scale > 0 ? scale : 1);
+        auto frame = MakeTitleFrame(g_titleLook, scale > 0 ? scale : 1, CloseButtonRoom(part));
         panel.Children().Append(frame);
         g_titleFrame = frame;
         break;
@@ -4658,6 +4676,9 @@ void UpdatePanelTitle(wuxc::WebView const& webView) {
             }
             // Windows may show a child again; its first state is what is restored.
             if (std::none_of(part.children.begin(), part.children.end(),
+    std::vector<std::pair<wux::UIElement, double>> faded;
+    wux::FrameworkElement close{nullptr};
+    wux::ElementTheme closeTheme = wux::ElementTheme::Default;
                              [&](auto const& known) { return known.first == child; })) {
                 part.children.emplace_back(child, child.Visibility());
             }
@@ -4691,6 +4712,45 @@ void ApplyFittedHeight(int height);
 void LogPanelLayout(wuxc::WebView const& webView);
 
 void TrackPanelWebView(void* pageAbi) {
+wux::FrameworkElement FindCloseButton(wux::DependencyObject const& element) {
+    auto named = element.try_as<wux::FrameworkElement>();
+    if (named && named.Name() == L"SuggestionUIContainerCloseButton") return named;
+    int count = wuxm::VisualTreeHelper::GetChildrenCount(element);
+    for (int i = 0; i < count; i++) {
+        if (auto found = FindCloseButton(wuxm::VisualTreeHelper::GetChild(element, i))) return found;
+    }
+    return nullptr;
+}
+
+// Fades what stands beside the close button, up to the title part's child that
+// holds it.
+void FadeBesideClose(HiddenTitlePart& part, wux::DependencyObject const& container) {
+    int count = wuxm::VisualTreeHelper::GetChildrenCount(container);
+    for (int i = 0; i < count; i++) {
+        auto child = wuxm::VisualTreeHelper::GetChild(container, i).try_as<wux::UIElement>();
+        if (!child || child == part.close) continue;
+        if (FindCloseButton(child)) {
+            FadeBesideClose(part, child);
+            continue;
+        }
+        if (std::none_of(part.faded.begin(), part.faded.end(),
+                         [&](auto const& known) { return known.first == child; })) {
+            part.faded.emplace_back(child, child.Opacity());
+        }
+        child.Opacity(0);
+    }
+}
+
+// How much of the row's end the close button takes, or 0 while it doesn't show.
+double CloseButtonRoom(HiddenTitlePart const& part) {
+    auto const& close = part.close;
+    if (!close || close.Visibility() == wux::Visibility::Collapsed) return 0;
+    if (!(close.ActualWidth() > 0)) part.element.UpdateLayout();
+    double width = part.element.ActualWidth();
+    double room = width - close.TransformToVisual(part.element).TransformPoint({0, 0}).X;
+    return close.ActualWidth() > 0 && room > 0 && room < width / 2 ? room : 0;
+}
+
     if (g_unloading || g_webView.get()) {
         return;
     }
@@ -4761,6 +4821,7 @@ void TrackPanelWebView(void* pageAbi) {
     g_webView = winrt::make_weak(webView);
     g_panelThreadId = GetCurrentThreadId();
     Wh_Log(L"Found the panel's WebView on thread %u", GetCurrentThreadId());
+    if (closeRoom > 0) margin.Right = std::max(margin.Right, closeRoom + 6);
 
     // The page may already be loaded.
     ApplyScript(webView);
@@ -4800,6 +4861,10 @@ void WINAPI ReleaseWebViewOnPanelThread(PVOID param) {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+        if (part.close) {
+            bool light = g_titleColor->R * 299 + g_titleColor->G * 587 + g_titleColor->B * 114 > 127500;
+            part.close.RequestedTheme(light ? wux::ElementTheme::Light : wux::ElementTheme::Dark);
+        }
 // Panel size.
 //
 // ExpressiveSuggestionUIPage::ResetControlSize(Size) in InputApp.dll computes
@@ -4822,6 +4887,7 @@ LONG64 volatile* g_pinnedViewRequestTime;
 void OpenPinnedViewRequest() {
     g_pinnedViewRequestMapping = CreateFileMapping(
         INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(LONG64),
+        if (part.close) part.close.RequestedTheme(part.closeTheme);
         L"Local\\" WH_MOD_ID L"_PinnedViewRequest");
     if (!g_pinnedViewRequestMapping) {
         Wh_Log(L"CreateFileMapping error %u", GetLastError());
@@ -4861,6 +4927,8 @@ bool ConsumePinnedViewRequest() {
     if (!g_pinnedViewRequestTime) {
         return false;
     }
+        for (auto& [child, opacity] : part.faded) child.Opacity(opacity);
+        if (part.close) part.close.RequestedTheme(part.closeTheme);
     ULONGLONG requestTime = InterlockedExchange64(g_pinnedViewRequestTime, 0);
     return requestTime && GetTickCount64() - requestTime < kMaxDelayMs;
 }
@@ -4889,7 +4957,9 @@ enum class CenterScreenCheck {
     NoHasKeySymbol,
     HasKeyFailed,
     NoKey,
+            winrt::detach_abi(part.close);
     LookupFailed,
+            for (auto& child : part.faded) winrt::detach_abi(child.first);
     InvalidSize,
     Usable,
     Borrowed,
@@ -4953,6 +5023,14 @@ void ResizePanel(void* pThis, wf::Size size) {
     g_requestedWidth = resized ? size.Width : 0;
     g_requestedHeight = resized ? size.Height : 0;
     t_centerScreen = {};
+            if (auto close = FindCloseButton(child)) {
+                if (!part.close) {
+                    part.close = close;
+                    part.closeTheme = close.RequestedTheme();
+                }
+                if (child != close) FadeBesideClose(part, child);
+                continue;
+            }
     t_inResetControlSize = true;
     ResetControlSize_Original(pThis, size);
     t_inResetControlSize = false;
