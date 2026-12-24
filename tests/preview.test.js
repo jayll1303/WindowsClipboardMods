@@ -46,7 +46,11 @@ window.runPreviewTests = function () {
     f.storeMessages = f.storeMessages || []; f.storeMessages.push(request);
     if (f.dropStore) return;
     if (f.holdStoreOp === request.op) { f.heldStore = f.heldStore || []; f.heldStore.push(payload); return; }
-    var ok = !f.failStore;
+    // 'hold', 'drop' (never arrives), 'fail', or 'silent' (stored, no answer).
+    var answer = f.storeRule ? f.storeRule(request) : '';
+    if (answer === 'hold') { f.heldStore = f.heldStore || []; f.heldStore.push(payload); return; }
+    if (answer === 'drop') return;
+    var ok = !f.failStore && answer !== 'fail';
     if (ok && request.op === 'set') {
       var key = storageKey(request.id);
       if (request.label) f.storage.setItem(key, request.label);
@@ -56,6 +60,8 @@ window.runPreviewTests = function () {
         if (key.indexOf('winv-panel-tweaks.preview.') === 0) f.storage.removeItem(key);
       });
     }
+    if (answer === 'silent') return;
+    if (f.onStoreReply) f.onStoreReply(request, ok);
     if (window.__winvPanelTweaks && window.__winvPanelTweaks.previewStoreResult) {
       window.__winvPanelTweaks.previewStoreResult({ request: request.request, session: request.session, ok: ok,
         labels: nativeLabels(f.storage) });
@@ -4593,13 +4599,18 @@ window.runPreviewTests = function () {
   // Every aria-label as it is written, before any observer or timer runs, and
   // the text every frame shows. Nothing may hold the text while it is on.
   function recordNames(f, secret) {
-    var set = Element.prototype.setAttribute, frame = 0, log = { on: true, writes: 0, frames: 0, bad: [] };
+    var set = Element.prototype.setAttribute, remove = Element.prototype.removeAttribute, frame = 0, log = { on: true, writes: 0, frames: 0, bad: [] };
     Element.prototype.setAttribute = function (name, value) {
       if (String(name).toLowerCase() === 'aria-label') {
         log.writes++;
         if (log.on && String(value).indexOf(secret) >= 0) log.bad.push((log.step || '') + ': named "' + value + '"');
       }
       return set.apply(this, arguments);
+    };
+    // This attribute is what hides a labeled clip's text.
+    Element.prototype.removeAttribute = function (name) {
+      if (log.on && name === 'data-winv-labeled' && this.hasAttribute(name)) log.bad.push((log.step || '') + ': the text is no longer hidden');
+      return remove.apply(this, arguments);
     };
     function look() {
       frame = requestAnimationFrame(look); log.frames++;
@@ -4608,7 +4619,7 @@ window.runPreviewTests = function () {
       });
     }
     frame = requestAnimationFrame(look);
-    log.stop = function () { Element.prototype.setAttribute = set; cancelAnimationFrame(frame); };
+    log.stop = function () { Element.prototype.setAttribute = set; Element.prototype.removeAttribute = remove; cancelAnimationFrame(frame); };
     log.check = function () { assert(!log.bad.length, log.bad.length + ' leaks: ' + log.bad.slice(0, 6).join(' | ')); };
     return log;
   }
@@ -4638,7 +4649,13 @@ window.runPreviewTests = function () {
       f.list.items(freshItems(entries).map(function (item) { return Object.assign(Object.create(other), item); }));
     }
     function renew() { var list = makeList(freshItems(entries)); list.itemsToBind = list.items().slice(); f.replace(list); f.list = list; }
-    var actions = { refresh: refresh, rebuild: rebuild, renew: renew, foreign: foreign };
+    // Windows draws a refreshed clip before it knows what kind of clip it is.
+    function partial() {
+      var items = entries.map(function (e, i) { return refreshedItem(e, i < 2, 0); });
+      f.list.items(items); refresh();
+      setTimeout(function () { items.forEach(function (item) { item.previewType(2); }); }, 10);
+    }
+    var actions = { refresh: refresh, rebuild: rebuild, renew: renew, foreign: foreign, partial: partial };
     return recorded(f, secret, function (log) {
       log.step = 'first list';
       script(set());
@@ -4734,6 +4751,109 @@ window.runPreviewTests = function () {
       return openEditor(entry);
     }).then(function (input) { assert(input.value === 'Lost', 'what was typed is gone: "' + input.value + '"'); });
   });
+  // Every request, in every order, against every way the store can answer.
+  ['', 're-apply', 're-apply, held hello'].forEach(function (run) { contract('the mask of a clip comes off only once the store has confirmed that its label is gone' + (run ? ', with ' + run : ''), function (f, set) {
+    var secret = 'PRIVATE-EXAMPLE', entry = f.add('rule-a', secret), key = storageKey('rule-a'), cases = [], later = window.setTimeout;
+    var requests = { save: ['Safe', 'save'], clear: ['Safe', 'clear'], 'clear all': ['Safe', 'clear all'],
+      'save, clear': [null, 'save', 'clear'], 'clear, save': ['Safe', 'clear', 'save'] };
+    windowsWrappers(f);
+    Object.keys(requests).forEach(function (name) {
+      ['', 'fail', 'drop', 'silent'].forEach(function (answer) {
+        cases.push({ name: name, answer: answer, run: run });
+      });
+    });
+    function store(label) { if (label) f.storage.setItem(key, label); else f.storage.removeItem(key); }
+    return recorded(f, secret, function (log) {
+      var session = null, holding = false, holdHello = false, last = '', saving = false, one = {}, giveUp = null;
+      function shown() { f.replace(f.list); }
+      function refresh() {
+        entry.item.setSize(entry.item.setSize() + 1);
+        if (log.on && nativeTextShown(entry)) log.bad.push(log.step + ': the text is shown');
+      }
+      function run(settings) { session = null; script(set(settings)); refresh(); }
+      function release() { var held = f.heldStore || []; f.heldStore = []; held.forEach(window.__winvTestPreviewStoreMessage); }
+      function rule(request) {
+        if (request.op === 'hello') {
+          session = request.session;
+          return holdHello ? 'hold' : one.answer === 'fail' && !one.run ? 'fail' : '';
+        }
+        if (request.op !== 'set' && request.op !== 'clear') return '';
+        if (holding) return 'hold';
+        if (request.label) saving = false;
+        if (/drop|silent/.test(one.answer)) later.call(window, giveUp, 30);
+        return one.answer;
+      }
+      // Only an answer to the running script that has no label for the clip, with
+      // no save on its way, lets the text show again.
+      f.onStoreReply = function (request, ok) {
+        if (ok && /^(hello|set|clear)$/.test(request.op) && request.session === session && f.storage.getItem(key) === null && !saving) log.on = false;
+      };
+      function request(kind) {
+        var open = Promise.resolve();
+        if (kind !== 'clear all') {
+          var cancel = entry.row.querySelector('.winv-preview-cancel');
+          if (cancel) cancel.click();
+          open = openEditor(entry).then(function (input) { return kind === 'save' ? type(input, 'New') : null; });
+        }
+        return open.then(function () {
+          var button = entry.row.querySelector('.winv-preview-' + kind);
+          if (kind === 'clear' && !button) {
+            // The save before it never arrived, so there is no label to clear.
+            if (!/fail|drop/.test(one.answer) || last !== 'save') log.bad.push(log.step + ': no Clear');
+            return;
+          }
+          // A clip without a label shows its text until the save is under way.
+          log.on = !!label(entry); last = kind; saving = kind === 'save';
+          if (kind === 'clear all') f.owner.updateViewListBinding(7, {}, [{ items: [], status: 2 }], [], {});
+          else button.click();
+          refresh();
+          return settle().then(function () { if (one.name) log.on = log.on || saving; });
+        }).then(refresh);
+      }
+      // The page gives up on an answer after two seconds; here it is sooner.
+      window.setTimeout = function (callback, delay) {
+        if (delay === 2000) giveUp = callback;
+        return later.call(window, callback, delay);
+      };
+      return eachCase(cases, function (c, check) {
+        var plan = requests[c.name], start = plan[0], bad = log.bad.length;
+        log.on = false; log.step = JSON.stringify(c); one = {}; f.storeRule = null; f.heldStore = [];
+        shown(); store(start); script(set());
+        return settle().then(function () {
+          check(label(entry) === start, 'starts with "' + label(entry) + '"');
+          one = c; f.storeRule = rule; session = f.storeMessages[f.storeMessages.length - 1].session;
+          holding = !!c.run || plan.length > 2;
+          return request(plan[1]);
+        }).then(function () {
+          if (c.run) {
+            check(f.heldStore.length > 0, 'no write was waiting');
+            shown(); holding = false; holdHello = c.run.indexOf('held') > 0;
+            run({ itemScale: 90 }); release();
+          }
+          return plan[2] ? request(plan[2]) : settle();
+        }).then(function () {
+          holding = false; refresh();
+          if (holdHello) check(log.on, 'the script believed a store that had not answered');
+          holdHello = false; release(); refresh();
+          return settle();
+        }).then(function () { return /drop|silent/.test(c.answer) ? wait(150) : settle(); }).then(function () {
+          refresh();
+          var stored = c.answer === '' || c.answer === 'silent', want = !stored ? start : last === 'save' ? 'New' : null;
+          check(f.storage.getItem(key) === want, 'stored "' + f.storage.getItem(key) + '"');
+          // A store that never answers cannot confirm anything: the mask stays.
+          if (want || c.answer !== 'fail' || c.run) check(label(entry) === want, 'shows "' + label(entry) + '" instead of "' + want + '"');
+          // The next run with a store that answers shows what is stored.
+          one = {}; shown(); run({}); return settle();
+        }).then(function () {
+          refresh();
+          var want = f.storage.getItem(key);
+          check(label(entry) === want && entry.row.getAttribute('aria-label') === (want || secret) + ', Pinned' && nativeTextShown(entry) === !want,
+            'ends as "' + entry.row.getAttribute('aria-label') + '" with "' + want + '" stored');
+          check(log.bad.length === bad, 'leaks: ' + log.bad.slice(bad, bad + 2).join(' | '));
+        });
+      });
+    }).then(function () { window.setTimeout = later; f.storeRule = f.onStoreReply = null; }, function (error) { window.setTimeout = later; throw error; });
+  }); });
   contract('one clip whose name fails does not stop the others from being given back', function (f, set) {
     var secret = 'PRIVATE-EXAMPLE', entries = [0, 1, 2, 3].map(function (n) { return f.add('fail-' + n, secret + n); });
     f.enableNativeTemplate(entries[0]);

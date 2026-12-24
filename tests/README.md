@@ -17,13 +17,14 @@ The runner also builds and runs `preview-storage.test.cpp`,
 `-Compiler`, `-Package` and `-Source` can override the detected paths. Set
 `WINV_TEST_ONLY` to a pattern to run only the preview scenarios whose names
 match it, while iterating; the full run leaves it unset and shares the
-scenarios among five hidden hosts, because one would pass the host's 10-minute
+scenarios among six hidden hosts, because one would pass the host's 10-minute
 limit. The merged results (`results.json`), the generated HTML fixtures and a
 screenshot are saved in a unique directory
 under `%LOCALAPPDATA%\Temp\opencode`. The runner closes its own WebView process.
 `owned-webview-processes.h` also ends the `Win32WebViewHost.exe` Windows starts for
 each test host, which would stay behind, even when a host crashes or is stopped.
-It finds it by the window it puts into the test's own window and touches no other.
+It finds it by the window it puts into the test's own window, checks that window,
+its process id and the program's name again, and touches no other process.
 It never accesses clipboard content, installs hooks, or changes Windhawk state.
 
 Run the standalone script checks with Node.js.
@@ -269,7 +270,7 @@ the native operation on the original history item.
   repeat the scale rules (default, wider, fitted and tall panels with and
   without content scaling, including a live change) and the gapless tab row
   removal under it.
-- 372 defined asynchronous preview scenarios. 76 hold the settings contract
+- 384 defined asynchronous preview scenarios. 88 hold the settings contract
   and about 155 are theme cases
   (see [Clipboard themes](#clipboard-themes)), one checks that Windows default
   gives the panel back to Windows' height once item fitting is off; the others
@@ -326,7 +327,7 @@ history. Those behaviors still require live Windhawk testing.
 
 ## Clipboard themes
 
-**The settings contract.** A theme changes only the look, so nineteen scenarios run
+**The settings contract.** A theme changes only the look, so 22 scenarios run
 once for Windows default and once for every entry the script has in `presets`;
 a new theme is covered without being listed. Expected values come from what a
 setting promises. They check:
@@ -354,8 +355,15 @@ setting promises. They check:
 - that no `aria-label` with the text of a labeled clip is ever written, and no
   frame shows it. The scenarios record every `setAttribute` as it happens, since
   an observer only sees the last name. They apply settings and themes in the same
-  turn as refreshed rows, emptied and new lists and items of another class, 40
+  turn as refreshed rows, emptied and new lists, clips whose type Windows does not
+  know yet and items of another class, 40
   times in a row, while a label is saved or removed, and unload during a refresh;
+- that the mask of a clip comes off only once the store has confirmed that its
+  label is gone. A table runs save, clear, clear all, save then clear and clear
+  then save against a store that answers, fails, never gets the write or stores it
+  without an answer, each without a re-apply, with one before the answer, and with
+  the new run's first question held back. Names and shown text are recorded as
+  they are written; the last request wins, and the next run shows what is stored;
 - that unloading goes on when Windows' method fails for some of the clips;
 - an open label editor while Windows refreshes its row;
 - the draft of a label over changes of settings and theme, also while a save is

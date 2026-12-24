@@ -8,6 +8,7 @@
 // does when the test host crashes or is stopped. (WWAHost.exe refuses the job.)
 #pragma once
 #include <windows.h>
+#include <string_view>
 
 class OwnedWebViewProcesses {
 public:
@@ -22,6 +23,7 @@ public:
 
     // Call once the view exists, and again before it closes.
     void Track(HWND ownWindow) {
+        m_window = ownWindow;
         if (ownWindow) EnumChildWindows(ownWindow, Add, reinterpret_cast<LPARAM>(this));
     }
     DWORD Count() const {
@@ -36,13 +38,28 @@ private:
         DWORD id = 0;
         GetWindowThreadProcessId(child, &id);
         if (!id || id == GetCurrentProcessId()) return TRUE;
-        HANDLE job = reinterpret_cast<OwnedWebViewProcesses*>(self)->m_job;
+        auto const& owned = *reinterpret_cast<OwnedWebViewProcesses*>(self);
         if (HANDLE process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id)) {
             BOOL known = FALSE;
-            if (!IsProcessInJob(process, job, &known) || !known) AssignProcessToJobObject(job, process);
+            if (owned.Owns(child, id, process) && (!IsProcessInJob(process, owned.m_job, &known) || !known)) {
+                AssignProcessToJobObject(owned.m_job, process);
+            }
             CloseHandle(process);
         }
         return TRUE;
     }
+    // Asked while the process is held open, so its id cannot pass to another one:
+    // the window is still inside ours, still that process's, and it is the host.
+    bool Owns(HWND child, DWORD id, HANDLE process) const {
+        DWORD now = 0;
+        if (!IsChild(m_window, child) || !GetWindowThreadProcessId(child, &now) || now != id) return false;
+        wchar_t path[MAX_PATH * 4];
+        DWORD length = ARRAYSIZE(path);
+        if (!QueryFullProcessImageNameW(process, 0, path, &length)) return false;
+        std::wstring_view image(path, length);
+        image.remove_prefix(image.find_last_of(L'\\') + 1);
+        return CompareStringOrdinal(image.data(), static_cast<int>(image.size()), L"Win32WebViewHost.exe", -1, TRUE) == CSTR_EQUAL;
+    }
+    HWND m_window = nullptr;
     HANDLE m_job;
 };
