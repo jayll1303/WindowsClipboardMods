@@ -1037,19 +1037,35 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     delete li.__winvRowName;
     // Any other name is one Windows has set since.
     if (li.getAttribute('aria-label') !== kept.masked) return;
-    var item = ko.dataFor(li), method = nameMethod(item), name = method && kept.native !== null ? method.call(item) : kept.native;
+    var name = kept.native;
+    try {
+      var item = ko.dataFor(li), method = nameMethod(item);
+      if (method && name !== null) name = method.call(item);
+    } catch (e) {
+      // One failing row must not keep the others masked. Without the name the
+      // row had before, it gets one that tells nothing about the clip.
+      if (name === undefined) name = 'Clipboard item';
+    }
     if (typeof name === 'string') li.setAttribute('aria-label', name); else li.removeAttribute('aria-label');
+  }
+  // Windows' methods stay wrapped while this script runs again, see wrapNameMethod.
+  function releaseNameMethods() {
+    (S.nameHooks || []).forEach(function (hook) {
+      if (hook.owner.getAriaLabel === hook.wrapper) Object.defineProperty(hook.owner, 'getAriaLabel', hook.saved);
+    });
+    S.nameHooks = null; S.rowName = null; S.unsavedLabels = Object.create(null);
   }
   function clearPinned() {
     if (S.previewEditor) S.previewEditor.close();
     S.previewDrafts = Object.create(null);
+    releaseNameMethods();
     each(kItemSelector, null, restoreRowName);
     each(kItemSelector, null, restorePreviewActionCount);
     each('.winv-pinned-action,.winv-pinned-empty,.winv-search-wrap', null, function (e) {
       if (e.parentNode) e.parentNode.removeChild(e);
     });
     each('.winv-pinned-mode', null, function (e) { e.classList.remove('winv-pinned-mode'); });
-    each('.winv-has-preview-label', null, function (e) { e.classList.remove('winv-has-preview-label'); });
+    each('[data-winv-labeled]', null, function (e) { e.removeAttribute('data-winv-labeled'); });
     each('.winv-preview-label,.winv-preview-editor,.winv-preview-menu-actions', null,
       function (e) { if (e.parentNode) e.parentNode.removeChild(e); });
     each('.winv-text-card', null, function (e) { e.classList.remove('winv-text-card'); });
@@ -1117,7 +1133,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         'body[dir=rtl] .winv-pinned-action{margin-right:auto;margin-left:calc(var(--expanded-view-scale-ratio, 1) * 0.25rem)}',
         '.category-header .category-header-action-content.winv-pinned-on{background:var(--system-accent-color)!important;color:var(--text-on-accent-color)!important}',
         '@media (-ms-high-contrast:active){.category-header .category-header-action-content.winv-pinned-on{background:highlight!important;color:highlighttext!important}}',
-        '.clipboard-history-items-list .clipboard-history-items-list-item.winv-has-preview-label .clipboard-history-items-list-item-text{display:none!important}',
+        '.clipboard-history-items-list .clipboard-history-items-list-item[data-winv-labeled] .clipboard-history-items-list-item-text{display:none!important}',
         '.clipboard-history-items-list .clipboard-history-items-list-item .winv-preview-label{flex:1 1 auto;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;word-break:break-word;white-space:pre-wrap;font-size:calc(14 * 1px * var(--expanded-view-scale-ratio) * var(--debug-text-scale-factor));line-height:calc(20 * 1px * var(--expanded-view-scale-ratio) * var(--debug-text-scale-factor))}',
         // Same box as the native text, so a label sits where the text was.
         '.suggestion-ui-floating .clipboard-history-items-list .clipboard-history-items-list-item .winv-preview-label{height:calc(60 * 1px * var(--expanded-view-scale-ratio) * var(--debug-text-scale-factor));margin:calc(var(--expanded-view-scale-ratio) * calc(9 * (1 / 16) * 1rem)) calc(var(--expanded-view-scale-ratio) * calc(4 * (1 / 16) * 1rem)) calc(var(--expanded-view-scale-ratio) * calc(9 * (1 / 16) * 1rem)) calc(var(--expanded-view-scale-ratio) * calc(9 * (1 / 16) * 1rem))}',
@@ -1337,6 +1353,12 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
   var storeEdits = Object.create(null), clearRequested = false;
   var acknowledgedLabels = Object.assign(Object.create(null), S.previewLabels);
   var pendingMutations = Object.create(null);
+  // A label being saved when this script runs again may be missing from the
+  // stored ones. It masks its clip until the store answers.
+  S.unsavedLabels = S.unsavedLabels || Object.create(null);
+  if (labelsEnabled) Object.keys(S.unsavedLabels).forEach(function (key) {
+    if (!S.previewLabels[key]) S.previewLabels[key] = S.unsavedLabels[key];
+  });
   function notifyPreviewStore(op, id, label, height) {
     var operation = storeQueue.then(function () { return new Promise(function (resolve) {
       if (storeDisposed || !labelsEnabled) { resolve({ ok: false }); return; }
@@ -1397,7 +1419,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
   function dropDraft(id) { delete S.previewDrafts[previewCacheKey(id)]; }
   function dropSavedDrafts() {
     Object.keys(S.previewDrafts).forEach(function (key) {
-      if (S.previewDrafts[key].saving === (S.previewLabels[key] || '')) delete S.previewDrafts[key];
+      if (S.previewDrafts[key].saving === (acknowledgedLabels[key] || '')) delete S.previewDrafts[key];
     });
   }
   function setPreviewLabel(id, label, retry) {
@@ -1409,7 +1431,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     if (pendingMutations[cacheKey] && pendingMutations[cacheKey].label === desired) return pendingMutations[cacheKey].promise;
     if (!pendingMutations[cacheKey] && (acknowledgedLabels[cacheKey] || null) === desired) return Promise.resolve(true);
     if (!label && failedDeletes[cacheKey]) return Promise.resolve(false);
-    if (label) S.previewLabels[cacheKey] = label; else delete S.previewLabels[cacheKey];
+    if (label) S.previewLabels[cacheKey] = S.unsavedLabels[cacheKey] = label;
+    else { delete S.previewLabels[cacheKey]; delete S.unsavedLabels[cacheKey]; }
     var mutation = { label: desired };
     mutation.promise = notifyPreviewStore('set', id, label).then(function (reply) {
       if (reply.ok) {
@@ -1417,6 +1440,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       }
       if (pendingMutations[cacheKey] !== mutation) return !!reply.ok;
       delete pendingMutations[cacheKey];
+      if (!storeDisposed) delete S.unsavedLabels[cacheKey];
       if (!reply.ok && window.__winvPanelTweaks === S && S.previewStoreResult === receiveStoreResult &&
           getPreviewLabel(id) === desired) {
         if (acknowledgedLabels[cacheKey]) S.previewLabels[cacheKey] = acknowledgedLabels[cacheKey]; else delete S.previewLabels[cacheKey];
@@ -1431,6 +1455,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
   function clearAllPreviewLabels() {
     clearRequested = true;
     S.previewLabels = Object.create(null);
+    S.unsavedLabels = Object.create(null);
     S.previewDrafts = Object.create(null);
     notifyPreviewStore('clear').then(function (reply) { if (reply.ok) acknowledgedLabels = Object.create(null); });
     each(kItemSelector, null, function (li) { clearPreviewDisplay(li); closePreviewEditor(li); });
@@ -1440,7 +1465,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     if (!reply.ok || S.previewStoreResult !== receiveStoreResult) return;
     acknowledgedLabels = Object.create(null);
     Object.keys(S.previewLabels).forEach(function (key) {
-      if (!storeEdits[key]) delete S.previewLabels[key];
+      if (!storeEdits[key]) { delete S.previewLabels[key]; delete S.unsavedLabels[key]; }
     });
     Object.keys(reply.labels || {}).forEach(function (id) {
       acknowledgedLabels[previewCacheKey(id)] = reply.labels[id];
@@ -1484,7 +1509,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
 
   function clearPreviewDisplay(li) {
     if (!li) return;
-    li.classList.remove('winv-has-preview-label');
+    li.removeAttribute('data-winv-labeled');
     each('.winv-preview-label', li,
       function (e) { if (e.parentNode) e.parentNode.removeChild(e); });
     restoreRowName(li);
@@ -1493,23 +1518,33 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
   // Windows names a row for screen readers with the clip's text, adds that it
   // is pinned, and sets the name again whenever it refreshes the row. A masked
   // row gets the name Windows builds when the clip's text is the label.
-  // Windows' method is wrapped, so a refresh does not bring the text back.
+  // Windows' method is wrapped, so its binding never receives the text.
   function maskOf(item) {
     if (!labelsEnabled || !item || !ko.isObservable(item.isPinned)) return null;
     var id = itemId(item);
     return id && isPinned(item) && isTextHistoryItem(item) && !isPreviewRevealed(id) ? getPreviewLabel(id) : null;
   }
   var kNameToken = '\uE000winv\uE000';
-  function maskedName(item, label, method) {
+  function maskedName(item, label, method, args) {
     try {
       // The stand-in reads the item but keeps what Windows writes to itself.
-      var name = method.call(Object.create(item, {
+      var name = method.apply(Object.create(item, {
         label: { value: kNameToken }, lastAriaLabel: { value: kNameToken, writable: true }
-      }));
+      }), args || []);
       if (typeof name === 'string' && name.indexOf(kNameToken) >= 0) return name.split(kNameToken).join(label);
     } catch (e) { /* A changed Windows method: the label alone is the name. */ }
     return label;
   }
+  // Wrapped once per page and kept while the script runs again, because Windows
+  // can set a name at any time in between. The wrapper asks the latest run, so
+  // wrappers never nest, and only clearPinned takes it away.
+  S.rowName = function (item, method, args) {
+    var label = maskOf(item);
+    if (!label) return method.apply(item, args);
+    // Called all the same, so Windows' binding follows what it followed before.
+    try { method.apply(item, args); } catch (e) {}
+    return maskedName(item, label, method, args);
+  };
   function wrapNameMethod(item) {
     var method = item && item.getAriaLabel, owner = item;
     if (typeof method !== 'function' || method.winvNative) return;
@@ -1517,21 +1552,33 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     var saved = owner && Object.getOwnPropertyDescriptor(owner, 'getAriaLabel');
     if (!saved || !saved.configurable || !saved.value) return;
     var wrapper = function () {
-      // Always called, so Windows' binding follows what it followed before.
-      var name = method.apply(this, arguments), label = maskOf(this);
-      return label ? maskedName(this, label, method) : name;
+      return S.rowName ? S.rowName(this, method, arguments) : method.apply(this, arguments);
     };
     wrapper.winvNative = method;
     Object.defineProperty(owner, 'getAriaLabel', { value: wrapper, configurable: true, enumerable: saved.enumerable, writable: true });
-    S.subs.push({ dispose: function () {
-      if (owner.getAriaLabel === wrapper) Object.defineProperty(owner, 'getAriaLabel', saved);
-    } });
+    (S.nameHooks = S.nameHooks || []).push({ owner: owner, wrapper: wrapper, saved: saved });
+  }
+  // Knockout tells 'spectate' subscribers of new lists and items before it
+  // draws them, so their methods are wrapped by the time a row gets its name.
+  var nameWatches = [];
+  function unwatchNames() { nameWatches.forEach(function (watch) { watch.dispose(); }); nameWatches = []; }
+  function wrapNames(items) { if (Array.isArray(items)) items.forEach(wrapNameMethod); }
+  function wrapNamesOf(views) {
+    unwatchNames();
+    (views || []).forEach(function (view) {
+      if (!view || !view.config || ko.unwrap(view.config.datasource) !== 7) return;
+      wrapNames(view.itemsToBind);
+      if (!ko.isObservable(view.items)) return;
+      wrapNames(view.items.peek());
+      nameWatches.push(view.items.subscribe(wrapNames, null, 'spectate'));
+    });
   }
   function maskRowName(li, label) {
     var item = ko.dataFor(li), current = li.getAttribute('aria-label'), kept = li.__winvRowName;
     wrapNameMethod(item);
     var method = nameMethod(item), name = method ? maskedName(item, label, method) : label;
-    if (!kept || current !== kept.masked) kept = li.__winvRowName = { native: current };
+    // A new row can have the masked name from the start; its own is not known then.
+    if (!kept || current !== kept.masked) kept = li.__winvRowName = { native: method && current === name ? undefined : current };
     kept.masked = name;
     if (current !== name) li.setAttribute('aria-label', name);
   }
@@ -1556,7 +1603,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       content.insertBefore(preview, actions || null);
     }
     if (preview.textContent !== label) preview.textContent = label;
-    li.classList.add('winv-has-preview-label');
+    li.setAttribute('data-winv-labeled', '');
     maskRowName(li, label);
   }
 
@@ -3053,11 +3100,11 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           // one line in the same row.
           customLines ? tall + '{height:auto!important;min-height:' + u(rowHeight + 20 * (minLines - 1)) + '!important}' +
             tall + ' .clipboard-history-items-list-item-content{height:auto!important}' +
-            tall + ':not(.winv-has-preview-label) .clipboard-history-items-list-item-text{display:-webkit-box!important;-webkit-box-orient:vertical;-webkit-line-clamp:' + maxLines +
+            tall + ':not([data-winv-labeled]) .clipboard-history-items-list-item-text{display:-webkit-box!important;-webkit-box-orient:vertical;-webkit-line-clamp:' + maxLines +
             '!important;max-height:' + u(20 * maxLines) + '!important;margin:' + u((rowHeight - 20) / 2) + ' 0!important;white-space:pre-wrap!important;word-wrap:break-word;overflow-wrap:break-word}' : '',
           normal + ' .winv-preview-label:before{display:none}',
           // A label masks the original text.
-          list + ' .winv-has-preview-label .clipboard-history-items-list-item-text{display:none!important}',
+          list + ' [data-winv-labeled] .clipboard-history-items-list-item-text{display:none!important}',
           normal + '[data-winv-row="cmd"] .clipboard-history-items-list-item-text{font-family:' + mono + '}',
           // Icon fonts have no angle-bracket code glyph, so the code mark is text.
           normal + '[data-winv-row="cmd"] .clipboard-history-items-list-item-content:before{font:' + u(14) + '/1 ' + mono + ';letter-spacing:' + u(-1) + '}',
@@ -3180,7 +3227,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           command: [
             rowSel(':not(:last-child)') + '{border-bottom:1px solid ' + c.line + '!important;border-radius:0!important}',
             // The rule is part of the row's height, also when lines set it.
-            tall + ':not(:last-child):not(.winv-has-preview-label) .clipboard-history-items-list-item-text{margin-bottom:calc(' + u((rowHeight - 20) / 2) + ' - 1px)!important}',
+            tall + ':not(:last-child):not([data-winv-labeled]) .clipboard-history-items-list-item-text{margin-bottom:calc(' + u((rowHeight - 20) / 2) + ' - 1px)!important}',
             lit + '{border-radius:' + r + '!important}',
             rowSel(':focus:before') + ',' + rowSel(':hover:before') + '{content:""!important;display:block!important;position:absolute!important;left:0!important;top:' + u(8) + '!important;bottom:' + u(8) +
               '!important;right:auto!important;width:' + u(3) + '!important;height:auto!important;margin:0!important;border:0!important;border-radius:' + u(2) + '!important;background:' + c.accent + '!important;opacity:1!important;z-index:23}',
@@ -3756,6 +3803,9 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     S.pinnedPass = schedule;
     S.runPassSync = pass;
     S.subs.push({ dispose: function () {
+      // Rows the observer has not been told of yet are recorded as masked too,
+      // or unloading would not know that they need their names back.
+      if (labelsEnabled) maskLabeledRows();
       document.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener('keyup', onKeyUp, true);
       document.removeEventListener('mousedown', onMouseDown, true);
@@ -3779,6 +3829,14 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         else reconcilePreviewLabels(views);
         schedule();
       }));
+    }
+    if (labelsEnabled) {
+      if (expandedView && ko.isObservable(expandedView.viewLists)) {
+        wrapNamesOf(expandedView.viewLists.peek());
+        S.subs.push(expandedView.viewLists.subscribe(wrapNamesOf, null, 'spectate'), { dispose: unwatchNames });
+      }
+      // Rows drawn just before this run were not seen by its observer.
+      maskLabeledRows();
     }
     schedule();
   }
