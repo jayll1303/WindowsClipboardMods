@@ -2552,7 +2552,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         paper: {
           light: {bg:'#f8f0e7',card:'#fffdf9',ink:'#2b2118',muted:'#6b5a4b',line:'#dfd1c1',sel:'#f1e2d2',accent:'#c4501b',onAccent:'#ffffff',hover:'#ad4415',press:'#963a10'},
           row: 74, font: 14, mark: 22, gap: 10, margin: 12, inset: 22, end: 12, act: 5, radius: 8, menuRow: 34, thumbs: true, pop: [150, 0, 6, 0],
-          grid: { gap: 8, image: 92, edge: 0 },
+          grid: { gap: 8, image: 92, edge: 0, beside: [50, 31, 18] },
           kinds: { cmd:'1', note:0xE70B, pin:0xE718 },
           placeholder: 'Search clipboard',
           title: { style:'plain', text:'Clipboard', other:'Emoji and more' }
@@ -2561,7 +2561,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         neo: {
           light: {bg:'#fdf6ea',card:'#ffffff',ink:'#111111',muted:'#4a4a4a',line:'#111111',sel:'#ffe600',accent:'#111111',onAccent:'#ffffff',hover:'#333333',press:'#000000'},
           row: 76, font: 14, mark: 22, gap: 8, margin: 14, inset: 22, end: 8, act: 6, radius: 0, menuRow: 34, thumbs: true, pop: [90, -4, -4, 1],
-          grid: { gap: 11, image: 106, edge: 2 },
+          grid: { gap: 11, image: 106, edge: 2, beside: [58, 35, 15] },
           kinds: { cmd:'>_', note:0xE70B, pin:0xE718 },
           placeholder: 'Search clipboard',
           title: { style:'caps', text:'Clipboard', other:'Emoji and more' }
@@ -2847,6 +2847,10 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       function press(e) { pressed = e.type === 'mousedown'; }
       // Keyboard focus inside a scrolling popup is kept in view.
       function revealFocus(e) {
+        rows.forEach(function (row) {
+          var bar = row.querySelector('.clipboard-history-items-list-item-actions-primary-view');
+          attr(row, 'data-winv-held', bar && bar.contains(e.target) ? '' : null);
+        });
         if (rows.indexOf(e.target) >= 0) {
           var row = e.target;
           revealRow(row);
@@ -3184,6 +3188,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         var n = bar ? bar.querySelectorAll('.clipboard-history-items-list-item-action').length : 0;
         var current = +(listNode.getAttribute('data-winv-fit') || 0);
         var glyphs = bar ? bar.getBoundingClientRect().width / k - n * (current >= 2 ? 8 : 14) : 0;
+        // What a line of text leaves free for them.
+        if (bar) listNode.style.setProperty('--winv-actions', Math.ceil(glyphs + n * 14 + 4) + 'px');
         var room = 99;
         for (var level = 0; level < 3; level++) {
           var fits = true;
@@ -3211,7 +3217,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         return level ? String(level) : null;
       }
       function undecorate(row) {
-        attr(row, 'data-winv-row', null); attr(row, 'data-winv-pinned', null); attr(row, 'data-winv-named', null);
+        attr(row, 'data-winv-held', null); attr(row, 'data-winv-row', null); attr(row, 'data-winv-pinned', null); attr(row, 'data-winv-named', null);
         each(kMenu, row, unplace);
         flag(row, 'winv-theme-acting', false);
         ['data-winv-tone','data-winv-wide','data-winv-solid','data-winv-cut'].forEach(function (n) { attr(row, n, null); });
@@ -3241,6 +3247,8 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
         var chip = normal + '[data-winv-index]:after', tall = normal + '.winv-text-card';
         var scale = ' * var(--expanded-view-scale-ratio,1) * var(--debug-text-scale-factor,1))';
         var u = function (n) { return 'calc(' + n + 'px' + scale; };
+        // A length plus the room of a row's actions (see fitLevel).
+        var past = function (n) { return 'calc((' + n + 'px + var(--winv-actions,64px))' + scale; };
         var r = u(preset.radius);
         // From the panel's edge, inside the theme's frame.
         var side = function (n) { return preset.frame ? 'calc(' + preset.frame + 'px + ' + n + 'px' + scale : u(n); };
@@ -3338,11 +3346,29 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           // Several lines end before the actions, which would hide the end of each
           // one. A narrow row (see fitLevel) needs that room for the text.
           customLines && maxLines > 1 && !grid ? ['', '[data-winv-index]', '[data-winv-pinned]', '[data-winv-index][data-winv-pinned]'].map(function (state, i) {
-            var room = (i % 2 ? preset.act - preset.end : 6 - pad) + 64 - (i > 1 && !preset.codes ? 30 : 0);
-            return ['.clipboard-history-items-list-item-text', '.winv-preview-label'].map(function (part) {
-              return list + '[data-winv-roomy] .clipboard-history-items-list-item.winv-text-card' + state + ':not(.winv-preview-editing) .clipboard-history-items-list-item-content ' + part;
-            }).join(',') + '{margin-right:' + u(room) + '!important}';
+            return ['.clipboard-history-items-list-item-text', '.winv-preview-label'].map(function (part, label) {
+              // The pin after a pinned clip's text takes 30, unless the theme draws
+              // none there: a label may have it as its icon.
+              var pin = i > 1 && !preset.codes && !(label && preset.kinds && preset.kinds.pin);
+              return list + '[data-winv-roomy] .clipboard-history-items-list-item.winv-text-card' + state + ':not(.winv-preview-editing) .clipboard-history-items-list-item-content ' + part +
+                '{margin-right:' + past((i % 2 ? preset.act - preset.end : 6 - pad) - (pin ? 30 : 0)) + '!important}';
+            }).join('');
           }).join('') : '',
+          // A line of text on the selected row ends with an ellipsis before the
+          // actions. It starts where it did, and the pin after it takes no room, so
+          // only its end changes. The narrowest rows (see fitLevel) keep theirs.
+          grid ? '' : (function () {
+            function lit(prefix, index, part) {
+              return [':hover', ':focus', '[data-winv-held]'].map(function (state) {
+                return 'body:not([dir=rtl]) ' + list + prefix + ' .clipboard-history-items-list-item' + index + state + ':not(.winv-preview-editing)' + (customLines && maxLines > 1 ? ':not(.winv-text-card)' : '') + part;
+              }).join(',');
+            }
+            var box = ' .clipboard-history-items-list-item-content', wide = ':not([data-winv-fit])', tight = '[data-winv-fit="1"]';
+            return lit(wide, '', box) + ',' + lit(tight, '', box) + '{padding-right:' + past(6) + '!important}' +
+              lit(wide, '[data-winv-index]', box) + '{padding-right:' + past(preset.act) + '!important}' +
+              lit(tight, '[data-winv-index]', box) + '{padding-right:' + past(20) + '!important}' +
+              lit('', '[data-winv-pinned]:not([data-winv-row="img"]):not([data-winv-row="file"])', box + ':after') + '{margin-right:' + u(-22) + '}';
+          })(),
           normal + ' .winv-preview-label:before{display:none}',
           // A label masks the original text.
           list + ' [data-winv-labeled] .clipboard-history-items-list-item-text{display:none!important}',
@@ -3534,7 +3560,17 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           kind('url mail cmd hex note txt pin', '[data-winv-pinned]' + caption) + '{position:absolute;margin:0;font-size:' + u(12) + ';color:inherit}',
           bar + '{top:auto;bottom:auto;right:' + u(preset.act) + ';height:auto;background:transparent;color:' + c.ink + '}',
           'body[dir=rtl] ' + bar.split(',').join(',body[dir=rtl] ') + '{right:auto;left:' + u(preset.act) + '}',
-          action + '{padding:' + u(3) + ' ' + u(5) + '!important}',
+          bar + '{height:' + u(grid.beside[2]) + '}',
+          action + '{position:relative;box-sizing:border-box;height:100%!important;min-height:0!important;display:flex!important;align-items:center;padding:0 ' + u(5) + '!important}',
+          action + ' .clipboard-history-items-list-item-action-icon{font-size:' + u(grid.beside[2] - 3) + '!important;line-height:1!important;height:auto!important}',
+          // So low a button also takes clicks a little above and below it.
+          action + ':before{content:"";position:absolute;top:' + u(-6) + ';bottom:' + u(-6) + ';left:0;right:0}',
+          // The actions stand beside the Alt label, in the strip of the card that no
+          // text reaches, and are as high as the label.
+          [[normal, grid.beside[0]], [narrow, grid.beside[1]]].map(function (one) {
+            var end = one[0] + '[data-winv-index] .clipboard-history-items-list-item-actions-primary-view';
+            return end + '{right:' + u(one[1]) + '}body[dir=rtl] ' + end + '{right:auto;left:' + u(one[1]) + '}';
+          }).join(''),
           chips + '{top:auto!important;transform:none;color:' + c.ink + '!important}',
           narrow + '[data-winv-index]:after{content:attr(data-winv-index)!important}',
           ['cmd','note'].concat(name === 'paper' ? 'pin' : []).map(function (k) { return narrow + '[data-winv-row="' + k + '"]' + mark; }).join(',') + '{display:none!important}'
@@ -3737,7 +3773,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             'body[dir=rtl] ' + chips.split(',').join(',body[dir=rtl] ') + '{right:auto!important;left:' + u(6) + '!important}',
             kind('url mail cmd hex note txt pin', '[data-winv-pinned]' + caption) + '{left:' + u(8) + ';bottom:' + u(9) + '}',
             kind('img', caption) + ',' + kind('pin', '[data-winv-pinned]' + caption) + '{display:none}',
-            bar + '{top:' + u(5) + ';border-radius:' + u(6) + '}',
+            bar + '{bottom:' + u(6) + ';border-radius:' + u(5) + '}',
             rowSel(':hover .clipboard-history-items-list-item-actions-primary-view') + ',' + rowSel(':focus .clipboard-history-items-list-item-actions-primary-view') + '{background:#fbf3e9;box-shadow:0 0 0 1px rgba(90,58,28,.14)}',
             '.winv-theme-footer{height:' + u(8) + ';padding:0;border-top:0}',
             pop + ',.winv-theme-menu{border-radius:' + u(10) + '}'
@@ -3789,11 +3825,9 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
             'body[dir=rtl] ' + chips.split(',').join(',body[dir=rtl] ') + '{right:auto!important;left:' + u(7) + '!important}',
             kind('url mail cmd hex note txt', '[data-winv-pinned]' + caption) + '{right:' + u(57) + ';top:' + u(11) + '}',
             kind('pin', '[data-winv-pinned]' + caption) + '{display:none}',
-            bar + '{bottom:' + u(7) + ';right:' + u(7) + ';border-radius:0}',
-            // Under the last line of a text, not over it.
-            customLines ? rowSel('.winv-text-card .clipboard-history-items-list-item-actions-primary-view') + '{bottom:' + u(3) + '}' + rowSel('.winv-text-card .clipboard-history-items-list-item-actions-primary-view>.clipboard-history-items-list-item-action') + '{padding-top:' + u(1) + '!important;padding-bottom:' + u(1) + '!important}' : '',
-            // On an image they stand over the strip, so its name stays readable.
-            rowSel('[data-winv-row="img"] .clipboard-history-items-list-item-actions-primary-view') + '{bottom:' + u(34) + '}',
+            bar + '{top:' + u(9) + ';border-radius:0}',
+            // They would cut the mark of a narrow card in half.
+            [':hover', ':focus'].map(function (state) { return ['url', 'mail', 'file', 'pin'].map(function (k) { return narrow + '[data-winv-row="' + k + '"]' + state + mark; }).join(','); }).join(',') + '{visibility:hidden}',
             rowSel(':hover .clipboard-history-items-list-item-actions-primary-view') + ',' + rowSel(':focus .clipboard-history-items-list-item-actions-primary-view') + '{background:#ffffff;box-shadow:0 0 0 2px #111111}',
             action + '{border-radius:0!important}',
             action + ':hover{background:#ffe600!important}',
@@ -3923,6 +3957,7 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
           listNode.classList.remove('winv-theme-footed');
           listNode.style.removeProperty('padding-bottom');
           ['data-winv-fit','data-winv-roomy','data-winv-columns','data-winv-narrow','data-winv-moved'].forEach(function (n) { listNode.removeAttribute(n); });
+          listNode.style.removeProperty('--winv-actions');
           each('.clipboard-history-items-list-item', listNode, undecorate);
         }
         listNode = null;
