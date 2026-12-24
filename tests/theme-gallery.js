@@ -19,8 +19,11 @@
     var request = JSON.parse(payload);
     messages.push(request);
     var s = window.__winvPanelTweaks;
-    if (s && s.previewStoreResult) s.previewStoreResult({ request: request.request, session: request.session, ok: true, labels: {} });
+    if (s && s.previewStoreResult) s.previewStoreResult({ request: request.request, session: request.session, ok: true, labels: galleryLabels });
   };
+  // The store answers with the labels the page started with.
+  // The Command replay stays as first recorded, without a label.
+  var galleryLabels = gallery.owner && gallery.theme === 'command' ? {} : { 'g-label': 'Work email' };
   function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
   function lastMessage(op) {
     for (var i = messages.length - 1; i >= 0; i--) if (messages[i].op === op) return messages[i];
@@ -59,8 +62,17 @@
     { id: 'g-hex', label: '#E97752' },
     { id: 'g-note', label: 'Meet at 10 tomorrow' },
     { id: 'g-file', kind: 'file', label: 'Preview not available' },
-    { id: 'g-path', label: '/home/prod/voicebot/chore-working-trai/VQC/scores.json' },
+    { id: 'g-path', label: '/srv/projects/sample-app/reports/2026-12/scores.json' },
     { id: 'g-long', label: '// ==WindhawkMod==\n// @id              winv-panel-tweaks\n// @name Win+V Panel Tweaks' }
+  ];
+
+  if (gallery.longClips) items = [
+    { id: 'g-shot', kind: 'image', label: 'Image' },
+    { id: 'g-path', label: '/srv/projects/sample-app/releases/2026-12/reports/summary-final.json' },
+    { id: 'g-code', label: 'function total(items) {\n  return items.reduce(function (sum, item) { return sum + item.price * item.count; }, 0);\n}' },
+    { id: 'g-label', label: 'Deploy checklist', pinned: true },
+    { id: 'g-cmd', label: 'git log --oneline --graph --decorate --all --max-count=40' },
+    { id: 'g-url', label: 'https://docs.example.com/guides/getting-started/installation#windows' }
   ];
 
   window.runPreviewTests = function () {
@@ -70,7 +82,7 @@
     // What Windows reports and publishes as CSS variables for a WebView of
     // this height (refreshCssVariables, with no collapsed view).
     function reportSize(height) {
-      var info = { totalViewWidth: 360, totalViewHeight: height, collapsedViewHeight: 0 };
+      var info = { totalViewWidth: gallery.panelWidth, totalViewHeight: height, collapsedViewHeight: 0 };
       provider.onContainerViewSizeInfoUpdated(info);
       var r = provider.scalingInfo(), a = provider.referenceDimensions();
       document.getElementById('viewmodel-css-variables').textContent = ':root{--debug-text-scale-factor:1;--text-scale-factor:1;' +
@@ -131,14 +143,14 @@
         return later({ size: 1, 0: { name: 'Project notes.docx' } }); } } }
     ]); } };
     var settings = gallery.owner ? Object.assign({}, gallery.config, {
-      themeOptions: gallery.options || '', effects: false, animations: false, lightTheme: !!gallery.light,
+      animations: false, lightTheme: !!gallery.light,
       labels: {}, labelToken: 'gallery-token'
     }) : Object.assign({}, scalingAssets.configs.filter(function (entry) {
       return entry.width === gallery.width && entry.height === 100 && !entry.scaleContent && entry.itemScale === 100;
     })[0].config, {
-      itemScale: gallery.itemScale || 100, theme: gallery.theme, themeOptions: gallery.options || (gallery.mode ? '0.' + (gallery.mode === 'light' ? 2 : 3) : ''), clipboardSearch: true, quickPaste: true,
-      pinnedView: true, pinnedButton: true, effects: true, animations: false, lightTheme: !!gallery.light,
-      labels: { 'g-label': 'Work email' }, labelToken: 'gallery-token'
+      itemScale: gallery.itemScale || 100, theme: gallery.theme, clipboardSearch: true, quickPaste: true,
+      pinnedView: true, pinnedButton: true, animations: false, lightTheme: !!gallery.light,
+      labels: galleryLabels, labelToken: 'gallery-token'
     });
     window.eval(scalingAssets.script.replace('%CONFIG%', JSON.stringify(settings)));
     // Text whose contrast with the color behind it is under WCAG AA.
@@ -242,7 +254,7 @@
 
     // Gives the WebView a height through the host and waits for it.
     function resize(height) {
-      window.__winvHostResize = '360,' + height;
+      window.__winvHostResize = gallery.panelWidth + ',' + height;
       var start = Date.now();
       return new Promise(function (resolve) {
         (function poll() {
@@ -309,7 +321,7 @@
         return { passed: 1, failed: errors.length, tests: [], errors: errors,
           rect: { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight },
           contrast: contrastIssues(panel),
-          owner: { opens: opens, view: window.innerHeight, paint: paint ? paint.label : '', parts: sent ? sent.label : '',
+          owner: { opens: opens, view: window.innerHeight, paint: paint ? paint.label : '', title: paint ? paint.id : '', parts: sent ? sent.label : '',
             whole: rows.filter(function (row) { var b = row.getBoundingClientRect(); return b.top >= 0 && b.bottom <= hintsTop + 1; }).length,
             tabs: Math.round(tabs.bottom), header: Math.round(host.top) + '-' + Math.round(host.bottom),
             firstRow: first ? Math.round(first.top) : -1, step: rows[1] ? Math.round(rows[1].getBoundingClientRect().top - first.top) : 0,

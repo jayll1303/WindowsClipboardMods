@@ -11,14 +11,20 @@ Windows' legacy EdgeHTML WebView, the same rendering engine as the Win+V panel.
 It reads the clipboard panel's installed `app.appx` for its real CSS, Knockout
 and `ViewDimensionsProvider`. These Microsoft assets are not copied into git.
 If the package layout changes, extraction fails rather than using fallback CSS.
-The runner also builds and runs `preview-storage.test.cpp` and
-`preview-bridge.test.cpp`.
+The runner also builds and runs `preview-storage.test.cpp`,
+`preview-bridge.test.cpp` and `title-row.test.cpp`.
 
 `-Compiler`, `-Package` and `-Source` can override the detected paths. Set
 `WINV_TEST_ONLY` to a pattern to run only the preview scenarios whose names
-match it, while iterating; the full run leaves it unset. Results,
-the generated HTML fixture and a screenshot are saved in a unique directory
+match it, while iterating; the full run leaves it unset and shares the
+scenarios among six hidden hosts, because one would pass the host's 10-minute
+limit. The merged results (`results.json`), the generated HTML fixtures and a
+screenshot are saved in a unique directory
 under `%LOCALAPPDATA%\Temp\opencode`. The runner closes its own WebView process.
+`owned-webview-processes.h` also ends the `Win32WebViewHost.exe` Windows starts for
+each test host, which would stay behind, even when a host crashes or is stopped.
+It finds it by the window it puts into the test's own window, checks that window,
+its process id and the program's name again, and touches no other process.
 It never accesses clipboard content, installs hooks, or changes Windhawk state.
 
 Run the standalone script checks with Node.js.
@@ -39,7 +45,7 @@ checks) only while Clipboard is the sole tab and the current view, show it
 when Win+. selects Emoji, restore it on a live settings change and on
 disable, and keep search, the pinned view and Alt+1 working. A size-provider
 case checks that the scale override applies without waiting for a new size.
-A Command theme case hides the tab row, shows it again for Win+. on Emoji,
+One case per theme hides the tab row, shows it again for Win+. on Emoji,
 keeps search and Alt+1 in filtered order, and removes the theme on disable.
 The tests use synthetic items and events. They run
 without starting EdgeHTML or accessing Windhawk or the live clipboard.
@@ -134,7 +140,7 @@ draft can still be saved. A final nontext type (`NoPreview=1` or `Image=3`), or
 unpinning, clears metadata and closes the editor. A moved final text row closes
 the editor and releases delegation while preserving the saved label.
 
-The host awaits the preview suite's promise with a 90-second bound (individual
+The host awaits the preview suite's promise with a 600-second bound (individual
 navigation/script operations retain their 30-second bound) and always
 closes its own WebView. Scenarios yield through real timer/observer turns between
 opening, typing, saving, deleting and unpinning, and check for idle mutation
@@ -220,7 +226,7 @@ the native operation on the original history item.
 
 ## Coverage
 
-- 166 native settings cases include the production C++ source with in-memory
+- 283 native settings cases include the production C++ source with in-memory
   settings. They check input limits/defaults, visible item and text line
   limits, `scaleContent` to `keepScale` mapping (panel width or fitted items),
   independence of panel width and item size, the tab row flag, and the panel
@@ -233,17 +239,19 @@ the native operation on the original history item.
   size, at 100% and 200% width, placed at once or when next shown, they check
   that the panel always opens at a size inside the work area, is centered only
   when CenterScreen is offered, keeps a wider size, and leaves the limit of
-  other position types as Windows set it. Two of them turn centering on while
+  other position types as Windows set it. 111 compare every setting off its
+  default with each theme and with Windows default: apart from the theme's name
+  the page and the panel get the same. Two of them turn centering on while
   the mod runs. 30 more give CenterScreen an unusable size (one of its two
   sizes zero, negative, NaN or infinite, or both), make HasKey or Lookup fail,
   or leave out the HasKey symbol, and check that the panel keeps the caret
   placement inside the work area and that the log gives the matching reason.
-  Sixteen more check the theme setting: only Command is offered; Windows
-  default, an empty value, the eight presets left out of this release and
+  Seventeen more check the theme setting: the three themes are offered; Windows
+  default, an empty value, the seven presets left out of this release and
   invalid values leave the page configuration exactly as without a theme;
-  Command adds only its name and keeps width, item and line limits, position
+  a theme adds only its name and keeps width, item and line limits, position
   and the tab row flag; and a fitted height keeps the 32-DIP title row, also
-  while a theme hides it. Two more open a Command panel at 200% width,
+  while a theme hides it. Four more open each theme's panel at 200% width,
   centered, with fitted items and the title row hidden, placed at once or
   later: it stays centered and wide and keeps the fitted height. Four more
   release a WebView that went away and forget its title row state and theme
@@ -258,13 +266,15 @@ the native operation on the original history item.
   off, width-only changes, newly rendered rows, resetting to 100%, disabling
   the mod, the normal scale on the first open when the page got its size
   before the script, scaling changes without a new panel size, and removing
-  the tab row without a gap when only Clipboard is left. Two more repeat the
-  scale rules with Command (default, wider, fitted and tall panels with and
+  the tab row without a gap when only Clipboard is left. Two more per theme
+  repeat the scale rules (default, wider, fitted and tall panels with and
   without content scaling, including a live change) and the gapless tab row
-  removal under Command.
-- 170 defined asynchronous preview scenarios. Thirty-seven are Command theme cases
+  removal under it.
+- 384 defined asynchronous preview scenarios. 88 hold the settings contract
+  and about 155 are theme cases
   (see [Clipboard themes](#clipboard-themes)), one checks that Windows default
-  gives the panel back to Windows' height once item fitting is off; the others retain the original 19 label,
+  gives the panel back to Windows' height once item fitting is off; the others
+  retain the original 19 label,
   persistence, cleanup and failure-handling cases; add 16 native delegation,
   keyboard, composition and teardown cases; cover 45 menu/editor geometry
   combinations; add nine native rectangle/replacement regressions; and add 12
@@ -317,8 +327,79 @@ history. Those behaviors still require live Windhawk testing.
 
 ## Clipboard themes
 
-1.7.0 ships the theme engine with one theme, Command, and one layout, List.
-The thirty-three EdgeHTML theme cases use synthetic items and Windows' installed CSS:
+**The settings contract.** A theme changes only the look, so 22 scenarios run
+once for Windows default and once for every entry the script has in `presets`;
+a new theme is covered without being listed. Expected values come from what a
+setting promises. They check:
+
+- the asked height and the whole clips the page then shows for minimum and
+  maximum items from 1 to 20, fewer clips than the minimum, 100% to 200% clip
+  size, search and the hidden tab row, that the height stands still at 1.25x,
+  1.5x and 1.75x display scale, and that 0 asks for no height;
+- row height and shown text for eight pairs of text line limits at 100% and
+  150%, with masked labels, images and files, and the default pair;
+- item limits and text line limits together, with rows of mixed height;
+- clip size and panel scale: rows scale, their width and the header do not;
+- the quick-paste marks on the first nine visible clips at 16 widths and sizes,
+  and none with the setting off;
+- the Pinned button, the pinned shortcut, the search box and its keys;
+- each hidden tab alone and all five;
+- settings changed while the panel is open against a fresh start;
+- a panel of one clip that grows only while the label editor is open;
+- the name of a masked clip. The fixture binds rows as Windows does and runs
+  Windows' own `getAriaLabel`, taken from the installed package. The clip's text
+  may be in no name, description, title, tooltip or shown text, nor in anything
+  announced on focus: after a refresh, a new list, removal, a new label and a
+  settings change. "Show original", removing the label, unpinning and unloading
+  give back exactly the name Windows builds;
+- that no `aria-label` with the text of a labeled clip is ever written, and no
+  frame shows it. The scenarios record every `setAttribute` as it happens, since
+  an observer only sees the last name. They apply settings and themes in the same
+  turn as refreshed rows, emptied and new lists, clips whose type Windows does not
+  know yet and items of another class, 40
+  times in a row, while a label is saved or removed, and unload during a refresh;
+- that the mask of a clip comes off only once the store has confirmed that its
+  label is gone. A table runs save, clear, clear all, save then clear and clear
+  then save against a store that answers, fails, never gets the write or stores it
+  without an answer, each without a re-apply, with one before the answer, and with
+  the new run's first question held back. Names and shown text are recorded as
+  they are written; the last request wins, and the next run shows what is stored;
+- that unloading goes on when Windows' method fails for some of the clips;
+- an open label editor while Windows refreshes its row;
+- the draft of a label over changes of settings and theme, also while a save is
+  under way (lost, stored, stored late), for its own clip only, until Save,
+  Cancel, Escape, a click elsewhere, or the clip is gone.
+
+Not part of the contract, because Windows default leaves scrolling to Windows:
+for each theme, a clip taller than the list shows its top right under the header
+when Up, Down, Page Up, Page Down, Home or End focuses it, with search on and
+off, one and three items, and 100% and 150% clip size.
+
+1.7.0 ships three themes, Command, Compact and Terminal, on one engine. The
+EdgeHTML theme cases use synthetic items and Windows' installed CSS.
+`eachTheme` runs a case for each of them; `LOOKS` holds the sizes, colors and
+texts that differ. The two long sweeps below run in full for Command and, to
+keep the suite short, over half of the combinations for Compact and Terminal:
+the half that still pairs every value with every pair of the others. Set
+`WINV_TEST_FULL` to run all of them, as before a release. "Command" below
+stands for any theme, except for the concept's details:
+
+- Compact draws its concept's details: the rule under the tabs, the shorter
+  search placeholder (Windows default gets its own back), no key hints, its
+  type icons, the eyedropper in the clip's color, the type icon for a named
+  image and a thumbnail in its place for an unnamed one, unboxed Alt labels, a
+  bar on the selected row only, and nine rows within 312 px of header and list.
+- Compact is light while Windows is dark. Every color variable Windows' installed
+  CSS uses is set to a marker color; none may show in the panel, in parts of
+  Windows' other tabs, or in any frame while the panel opens, changes tabs and
+  closes. Text there has a contrast of at least 4.5:1, also the text Windows
+  writes in the search and label fields. With Windows light every color is the
+  same. Command, Windows default and an unload give the variables back.
+- Terminal draws its concept's details: the double frame at 4 and 8 px, the
+  type codes, brackets on the open tab, its key hints, unboxed Alt labels and
+  the inverted row.
+- Native, Command, Compact and Terminal, switched in every order while the panel is
+  open, each look the same as the first time, without leftovers.
 
 - Command draws one-line rows of the same height under the search bar and
   tabs, with the right type per row (labeled pin, text, hex swatch, link,
@@ -328,8 +409,6 @@ The thirty-three EdgeHTML theme cases use synthetic items and Windows' installed
 - Windows default and unknown theme names (left-out presets, wrong case,
   empty, markup) leave the native panel's geometry and colors unchanged, also
   after switching from Command back to Windows default.
-- Saved layouts this release lacks (Grid, Shelf, Split, invalid strings) fall
-  back to List, and the Layout control lists only List.
 - With search off the tabs and menu share one row and Alt+2 pastes the second
   row; with search on, typing filters, the chips renumber, Alt+1 pastes the
   first filtered row, and the first Escape clears the filter without closing.
@@ -343,8 +422,11 @@ The thirty-three EdgeHTML theme cases use synthetic items and Windows' installed
   unthemes an open menu.
 - With Maximum visible items 3 and Minimum visible items 5, the fitted height
   covers three Command rows, two missing rows measured as Command rows (not
-  Windows cards), the key hints and the title row. Text line limits do not
-  apply to Command rows.
+  Windows cards), the key hints and the title row.
+- With text line limits other than 3 and 3, the text, label, thumbnail, "..."
+  and Pin of every row are centered on it, a long label stays on one line, and
+  a long link wraps inside its row. Without item limits, a clip too long for the
+  panel stays in view under a short one.
 - Inside Windows' list wrappers, the rows' left and right edges line up with
   the search field and the tabs at 280, 360 and 540 px and at 1x and 1.5x
   scale, inset by the scaled margin on both sides.
@@ -384,15 +466,16 @@ The thirty-three EdgeHTML theme cases use synthetic items and Windows' installed
 - The clip menu's Pin and Unpin use Windows' own action, and Delete reaches
   Windows' action, without pasting.
 - Opening the panel (the production open script) clears the search, closes
-  Theme settings, opens Pinned for the pinned shortcut and All for Win+V, and
+  the header menu, opens Pinned for the pinned shortcut and All for Win+V, and
   focuses search.
-- The System appearance follows Windows light and dark mode; high contrast
-  colors are present.
+- Command follows Windows' light and dark mode, also when it changes between
+  two opens, fades in only while Windows' animations are on, has high contrast
+  colors, and ignores options an earlier build saved.
 - In a panel fitted to one labeled clip (150 px of list), the clip menu, the
-  header menu, Theme settings and the label editor stay inside the panel on
-  both axes and scroll; arrow keys reach Delete and Apply and keep them in
+  header menu and the label editor stay inside the panel on
+  both axes and scroll; arrow keys reach Delete and keep it in
   view, and every action is on top at its center.
-- The same four popups keep every control inside the panel and on top at its
+- The same three popups keep every control inside the panel and on top at its
   center over 64 combinations: panel width 50% and 100%, clip size 50%, 100%,
   150% and 200%, a panel fitted to one clip and the default height, search on
   and off, and the first and last clip of a scrolled list. The run also notes
@@ -411,6 +494,10 @@ The thirty-three EdgeHTML theme cases use synthetic items and Windows' installed
   scroll of the buttons), the editor, its draft and the field's position stay,
   the message shows, the buttons' area still holds Save, and pressing Save
   again after several frames stores the draft.
+- Rows stay hidden behind the header and the key hints from edge to edge as the
+  list scrolls, with search on and off, light and dark, at several widths and
+  scales. The row Page Up or Page Down selects ends clear of both. Alt labels
+  stay on the first nine clips.
 - After the arrow keys reach Delete in a scrolling clip menu, a scroll back to
   the top stays through placement passes, and the next arrow key shows the
   item it focuses.
@@ -419,8 +506,8 @@ The thirty-three EdgeHTML theme cases use synthetic items and Windows' installed
   (three at 200%, where a pinned clip's 148 px row cannot hold more), and at
   least twice the font size beside the ... and Pin of a focused clip, which
   stay on top inside the row. Widening the panel or switching to Windows
-  default drops the steps. With the Alt chips hidden, Alt+2 still pastes the
-  second clip. At 360 px and 50% and 100% the padding, chips, thumbnail and
+  default drops the steps. The Alt chips shorten to their number, clear of the
+  text and the actions, also right to left, and Alt+2 pastes the second clip. At 360 px and 50% and 100% the padding, chips, thumbnail and
   action positions are unchanged.
 - Clip details are read only for image and no-preview clips without a label:
   a labeled clip is never read, a result that arrives after the clip got a
@@ -430,16 +517,40 @@ The thirty-three EdgeHTML theme cases use synthetic items and Windows' installed
   result arrives after the filter hid it, and it is read once search clears.
 - Windows' tabs stay in the theme's colors, hidden tabs stay hidden, and the
   hidden tab row stays hidden under the theme.
-- The header "..." menu forwards Clear all and opens Theme settings; Escape
-  closes it without closing the panel. Theme settings keyboard handling,
-  Cancel, a failed save, Retry and Apply are checked with the Appearance
-  control.
+- When Windows rebuilds the list, no frame shows a native row: after a slow
+  load, reopening before the first list came, and in the Pinned view. A row
+  the theme can't read does not keep the page busy. Clip details stay for
+  clips that are still there.
+- An empty history, and a list that never comes within three seconds while the
+  panel is open, take the key hints away; the next list brings the theme back
+  in its first frame. A panel closed while loading keeps the theme and is ready
+  at the next open.
+- Another theme, Windows default or an unload while the list loads leaves
+  nothing behind, and nothing runs later.
+- Emoji takes the theme's header and key hints away and back again; the tabs
+  don't move and Emoji's list starts at Windows' own height.
+- High contrast, with its rules applied as if it were on, uses Windows' colors,
+  doesn't paint the title row and hides Terminal's frame. Turned on between two
+  opens it gives the title row back, and turned off the theme returns. Without Windows'
+  animations nothing is animated.
+- Windows default draws a rebuilt list from its timer only, as in 1.6.0, and
+  sends no title.
+- The header "..." menu forwards Clear all, by mouse and by Enter, and Escape
+  closes it without closing the panel. It is not there in the Pinned view.
 
-The native storage suite checks that Command's options are stored per Windows
-account, survive clearing labels, and that other preset names and unsafe
-option strings are rejected.
+`title-row.test.cpp` builds the panel's title row from real XAML elements in a
+hidden window and runs the production title code on them: each theme's title
+with its texts, colors and insets, Terminal's frame, reopening, elements XAML
+created again, and an exact restore on a theme change, Windows default and
+unload, and that high contrast gets the row's colors back. The WebView's
+background under Compact is checked on a stand-in, because a WebView does not
+work in that window. It never shows a window or takes focus. With a file name as its first
+argument it draws the row into that file instead.
 
-To compare Command with its concept image, render it at the panel's default
+The native storage suite checks that theme options an earlier build saved are
+neither passed to the page nor changed.
+
+To compare a theme with its concept image, render it at the panel's default
 size:
 
 ```powershell
@@ -448,8 +559,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-scaling-tests.ps1 
 
 `theme-gallery.js` uses Windows' installed CSS, the production script and
 synthetic clips, so its pictures are test renders, not screenshots of the live
-panel. Add `:light` for light Windows tokens, `=light` or `=dark` for the
-theme's Appearance, `+menu` to open the labeled clip's menu or `+edit` for its
+panel. Add `:light` for light Windows tokens, `+menu` to open the labeled clip's menu or `+edit` for its
 label editor. `@50` sets Panel width in percent and `*200` Clipboard item size,
 in that order, e.g. `command@50*200`. `-GalleryOut` chooses the output folder. Low-contrast text is
 printed as `LOW CONTRAST`.
@@ -461,14 +571,19 @@ host resizes the WebView the way the panel does: the requested height minus
 the 32 DIP title row. It opens the panel twice, with the clipboard view out
 of the DOM between opens, prints each open's requested heights, the fit and
 the layout, and frames the WebView with the title row in the color the page
-sent, next to `docs/theme-concepts/command.png`. `-Owner old -Source <file>`
+sent, next to the theme's concept. The title row is drawn by the production
+code on real XAML elements. `-OwnerTheme compact` or `terminal` picks the
+theme; `-OwnerSetup default` or `search` replays the default settings, without and
+with search; `-OwnerWidth`, `-OwnerItemScale`, `-OwnerLight` and
+`-OwnerLongClips` change one thing each. `-Owner old -Source <file>`
 replays an earlier release, which took the title row out of the request and
 whose WebView kept its height, centered with a strip above and below. The
-frame is a model of Windows' XAML, built from the owner's measurements; the
-XAML itself does not run here.
+frame is a model of Windows' XAML, built from the owner's measurements;
+Windows' own XAML does not run here.
 
 These tests do not run in the live panel: the title row's paint, the XAML
-sizes the layout log reports, the theme's colors over the real host and
-Translucent need a live check. The owner checked the 1.7.0 build in the live
-panel with their own setup (about 1.25 display scale, search off, hidden tabs,
-five items) and found it good; other setups are covered by these tests only.
+sizes the layout log reports and the theme's colors over the real host need a
+live check. The owner checked the look of the three themes and the opening in
+the live panel with their own setup (about 1.25 display scale, search off,
+hidden tabs, five items) and found them good; other setups are covered by
+these tests only.

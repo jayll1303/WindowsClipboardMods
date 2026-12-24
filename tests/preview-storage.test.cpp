@@ -482,25 +482,18 @@ void ValidationTests() {
 }
 
 void MessageTests() {
-    Test("Theme options use bounded preset names and separate account storage", [] {
+    Test("Theme options an earlier build saved are neither read, written nor removed", [] {
+        auto name = PreviewStorageName(L"Theme.command");
+        storage.values[name] = std::wstring(L"2.4.2.3.3.3.4.ff0000");
+        g_theme = L"command";
+        g_pageConfig = L"{hidden:[]}";
+        auto script = CurrentScript(true);
+        g_theme.clear();
+        Check(script.find(L"2.4.2.3.3.3.4") == script.npos, "Saved options reached the page");
         auto request = Request(L"theme");
-        WithLabel(request, L"command", L"0.2.0.3.1.0.0.abcdef");
-        Reply(request, true);
-        Check(ThemeOptions(L"command") == L"0.2.0.3.1.0.0.abcdef", "Theme save failed");
-        Check(ClearPreviewLabels() && !ThemeOptions(L"command").empty(), "Labels erased theme");
-        // Presets this release does not offer are neither written nor read.
-        WithLabel(request, L"studio", L"4.2.0.0.0.0.0");
+        WithLabel(request, L"command", L"0.2.0.0.0.0.0");
         Ignored(Message(request));
-        Check(ThemeOptions(L"studio").empty(), "Unknown preset stored");
-        WithLabel(request, L"command", L"';alert(1)");
-        Ignored(Message(request));
-        WithLabel(request, L"command", std::wstring(33, L'1'));
-        Ignored(Message(request));
-        WithLabel(request, L"PreviewLabelSlots", L"1");
-        Ignored(Message(request));
-        Check(ThemeOptions(L"command") == L"0.2.0.3.1.0.0.abcdef", "Rejected options replaced the saved ones");
-        g_previewStoragePrefix = L"other.";
-        Check(ThemeOptions(L"command").empty(), "Account leaked");
+        Check(ClearPreviewLabels() && std::get<std::wstring>(storage.values[name]) == L"2.4.2.3.3.3.4.ff0000", "Saved options changed");
     });
     Test("SID namespaces isolate reads hello writes and clear across accounts", [] {
         g_previewStoragePrefix = L"test-user-a.";
@@ -708,11 +701,28 @@ void MessageTests() {
                                        Case{L"rgba(1,2,3,1) x", false, {}},
                                        Case{L"var(--system-accent-color)", false, {}}}) {
             auto request = Request(L"paint");
-            WithLabel(request, L"", text);
+            WithLabel(request, L"plain|#f1f4f9|#a8b2c2|22|Clipboard|Win+V", text);
             PanelReport report;
             HandlePreviewStoreMessage(Message(request), &report);
             Check(report.color.has_value() == ok && (!ok || *report.color == color),
                   "A theme color was parsed wrongly");
+            Check((report.title.text == L"Clipboard" && report.title.inset == 22) == ok, "The title did not come with its color");
+        }
+        auto request = Request(L"paint");
+        WithLabel(request, L"plain|#f1f4f9|no color|22|Clipboard|Win+V", L"#151926");
+        PanelReport report;
+        HandlePreviewStoreMessage(Message(request), &report);
+        Check(!report.color && !report.unpainted, "An invalid title was taken");
+    });
+    Test("high contrast gives the title row back only with an empty paint message", [] {
+        struct Case { PCWSTR title; PCWSTR color; bool ok; };
+        for (auto [title, color, ok] : {Case{L"", L"", true}, Case{L"", L"#e6effc", false},
+                                        Case{L"plain|#0c0f14|#4f5969|22|Clipboard|Win+V", L"", false}}) {
+            auto request = Request(L"paint");
+            WithLabel(request, title, color);
+            PanelReport report;
+            HandlePreviewStoreMessage(Message(request), &report);
+            Check(report.unpainted == ok && !report.color, "The title row was given back wrongly");
         }
     });
 }

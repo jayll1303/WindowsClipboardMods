@@ -46,7 +46,11 @@ window.runPreviewTests = function () {
     f.storeMessages = f.storeMessages || []; f.storeMessages.push(request);
     if (f.dropStore) return;
     if (f.holdStoreOp === request.op) { f.heldStore = f.heldStore || []; f.heldStore.push(payload); return; }
-    var ok = !f.failStore;
+    // 'hold', 'drop' (never arrives), 'fail', or 'silent' (stored, no answer).
+    var answer = f.storeRule ? f.storeRule(request) : '';
+    if (answer === 'hold') { f.heldStore = f.heldStore || []; f.heldStore.push(payload); return; }
+    if (answer === 'drop') return;
+    var ok = !f.failStore && answer !== 'fail';
     if (ok && request.op === 'set') {
       var key = storageKey(request.id);
       if (request.label) f.storage.setItem(key, request.label);
@@ -56,6 +60,8 @@ window.runPreviewTests = function () {
         if (key.indexOf('winv-panel-tweaks.preview.') === 0) f.storage.removeItem(key);
       });
     }
+    if (answer === 'silent') return;
+    if (f.onStoreReply) f.onStoreReply(request, ok);
     if (window.__winvPanelTweaks && window.__winvPanelTweaks.previewStoreResult) {
       window.__winvPanelTweaks.previewStoreResult({ request: request.request, session: request.session, ok: ok,
         labels: nativeLabels(f.storage) });
@@ -80,8 +86,11 @@ window.runPreviewTests = function () {
     var Telemetry = { YT: { traceInfo: function () {} }, iK: Error };
     var SuggestionUi = { ol: { 7: 'ClipboardHistory' }, Gk: { ItemsDeleted: 0, ItemChanged: 1, ItemDeletedAndChanged: 2, DiffNotSupported: 3 } };
     var KnockoutExtension = { KnockoutExtension: { notifyReplacementInArrayToSubscribers: eval('(' + scalingAssets.nativeNotifyReplacement + ')') } };
+    var Velocity = { u: { instance: { isEnabled: function () { return true; } } } }, FeatureGroup = { m: {} };
+    var Automation = { buildAriaLabelForMultipleAnnouncements: function (a, b) { return [a, b].filter(Boolean).join(', '); } };
+    var Resources = { Q: function () { return { ClipboardHistory_ItemPinned: function () { return 'Pinned'; } }; } };
     return {
-      Item: eval('(function(){class ClipboardHistoryItem{' + scalingAssets.nativeHistoryItemDiffMethods + '};return ClipboardHistoryItem;})()'),
+      Item: eval('(function(){class ClipboardHistoryItem{' + scalingAssets.nativeHistoryItemDiffMethods + scalingAssets.nativeHistoryItemName + '};return ClipboardHistoryItem;})()'),
       getDiff: eval('(' + scalingAssets.nativeGetDiff + ')'), applyDiff: eval('(' + scalingAssets.nativeApplyDiff + ')')
     };
   })();
@@ -273,7 +282,9 @@ window.runPreviewTests = function () {
     function add(id, original, pinned, kind) {
       var item = Object.assign(new nativeDiff.Item(), {
         id: id, datasource: 7, isPinned: ko.observable(pinned !== false), label: ko.observable(original || 'Synthetic original'),
-        isPinUnpinInProgress: ko.observable(false),
+        isPinUnpinInProgress: ko.observable(false), lastAriaLabel: '', setSize: ko.observable(1),
+        cssClassNames: ko.observable('expanded-view-list-item clipboard-history-items-list-item'),
+        isItemBeingRemovedFromList: ko.observable(false), isItemSubsequentToItemBeingRemovedFromList: ko.observable(false),
         previewType: ko.observable(kind === 'image' ? 3 : kind === 'none' ? 1 : 2),
         secondaryShown: ko.observable(false), nativeCount: ko.observable(2), nativeTextLabels: ko.observable(true), selected: 0,
         nativeActions: ko.observableArray(['Paste as Text', 'Delete']), nativeActionsClicked: 0,
@@ -284,7 +295,9 @@ window.runPreviewTests = function () {
       li.className = 'expanded-view-list-item clipboard-history-items-list-item';
       li.setAttribute('ux-test-class', 'expanded-view-list-item');
       li.setAttribute('tabindex', '0');
-      li.setAttribute('data-bind', "style: {'--secondary-view-item-count': nativeCount}");
+      // One binding, as in Windows: a change of any of these sets them all again.
+      li.setAttribute('data-bind', "attr: {'aria-label': getAriaLabel(), 'aria-setsize': setSize(), 'aria-live': 'polite', 'class': cssClassNames}, " +
+        "style: {'--secondary-view-item-count': nativeCount}");
       var preview = kind === 'image' ? '<div class="clipboard-history-items-list-item-imageframe"><img class="synthetic-image" alt="Synthetic image"></div>' :
         kind === 'none' ? '<div class="clipboard-history-items-list-item-no-preview">No preview</div>' :
         '<span class="clipboard-history-items-list-item-text" data-bind="text:label"></span>';
@@ -304,6 +317,7 @@ window.runPreviewTests = function () {
       entries.push(entry); return entry;
     }
     return activeFixture = { host: host, list: list, owner: owner, native: native, add: add, storage: storage,
+      entries: function () { return entries; },
       enableNativeTemplate: function (entry) {
         // Same template/foreach/afterRender contract as the installed history
         // list, including its real Knockout arrayChange subscription and DOM.
@@ -374,10 +388,15 @@ window.runPreviewTests = function () {
   function test(name, callback) {
     // WINV_TEST_ONLY runs the matching scenarios only, while iterating.
     if (window.__winvTestOnly && !new RegExp(window.__winvTestOnly, 'i').test(name)) return;
+    // The runner shares the scenarios among several hosts.
+    if (window.__winvTestSkip && new RegExp(window.__winvTestSkip, 'i').test(name)) return;
     sequence = sequence.then(function () {
-      var fixture = render(memoryStorage());
+      var fixture = render(memoryStorage()), started = Date.now();
+      look = LOOKS.Command;
+      // Each case starts at Windows' normal scale, whichever case ran before it.
+      cssVariables('--expanded-view-scale-ratio:1;--debug-text-scale-factor:1');
       return Promise.resolve().then(function () { return callback(fixture); }).then(function () {
-        tests.push({ name: name, passed: true }); return cleanup(fixture);
+        tests.push({ name: name, passed: true, ms: Date.now() - started }); return cleanup(fixture);
       }, function (error) {
         tests.push({ name: name, passed: false, error: String(error.stack || error.message || error) }); return cleanup(fixture);
       });
@@ -1699,17 +1718,57 @@ window.runPreviewTests = function () {
 
   function each(nodes, callback) { Array.prototype.forEach.call(nodes, callback); }
   function themeArtifacts() {
-    return document.querySelectorAll('.winv-theme-more,.winv-theme-all,.winv-theme-footer,.winv-theme-menu,.winv-theme-dialog,#winv-theme-style,' +
-      '.winv-theme-list,.winv-theme-header,.winv-theme-header-host,.winv-theme-header-plain,.winv-theme-acting,.winv-theme-pin-cell,[data-layout],[data-winv-row],[data-winv-glyph],[data-winv-caption],[data-winv-place]').length +
+    return document.querySelectorAll('.winv-theme-more,.winv-theme-all,.winv-theme-footer,.winv-theme-menu,#winv-theme-style,' +
+      '.winv-theme-list,.winv-theme-header,.winv-theme-header-host,.winv-theme-header-plain,.winv-theme-acting,.winv-theme-pin-cell,[data-winv-row],[data-winv-glyph],[data-winv-caption],[data-winv-named],[data-winv-place]').length +
       (document.body.classList.contains('winv-theme') || document.body.classList.contains('winv-theme-on') ? 1 : 0) +
       (document.body.style.getPropertyValue('--winv-theme-top') || document.body.style.getPropertyValue('--winv-theme-bottom') ? 1 : 0);
   }
-  function command(settings) {
-    return Object.assign({}, config, {theme:'command', quickPaste:true, clipboardSearch:true, pinnedView:true, pinnedButton:true}, settings || {});
+  // What a theme test needs to know of each theme: its row and key hint
+  // heights, row padding, palette and how its narrow rows step down. frameEdge is the
+  // width of Terminal's frame, which does not follow the panel scale.
+  var LOOKS = {
+    Command: { name:'command', title:'caps|#eceef8|#262b3b|26|', row:48, hints:32, out:0, tab:0, pad:10, end:58, act:54, font:14, frame:60,
+      light:'rgb(244, 245, 251)', dark:'rgb(21, 25, 38)', step180:'2', chipSize:100 },
+    Compact: { name:'compact', title:'plain|#0c0f14|#4f5969|22|', row:26, hints:6, out:8, tab:0, pad:10, end:52, act:48, font:13, frame:24,
+      light:'rgb(230, 239, 252)', dark:'rgb(230, 239, 252)', step180:'1', chipSize:150 },
+    Terminal: { name:'terminal', title:'frame|#58f985|#58f985|22|', text:'C:\\> clipboard', cursor:'\u2588', other:'C:\\>', bracket:3, edge:3, frameEdge:9, row:38, hints:45, out:0, tab:0, pad:10, end:58, act:54, font:14, frame:46,
+      light:'rgb(1, 15, 11)', dark:'rgb(1, 15, 11)', step180:'1', chipSize:100 }
+  };
+  var look = LOOKS.Command;
+  // One scenario per theme; Command in the name stands for the theme.
+  function eachTheme(name, callback) {
+    Object.keys(LOOKS).forEach(function (key) {
+      test(name.replace(/Command/g, key), function (f) { look = LOOKS[key]; return callback(f); });
+    });
+  }
+  // The long sweeps run in full for Command. Compact and Terminal, on its engine,
+  // take the half that still pairs every value with every pair of other values;
+  // WINV_TEST_FULL runs all of it.
+  function sweep(combos) {
+    if (look === LOOKS.Command || window.__winvTestFull) return combos;
+    return combos.filter(function (c) { return c.parity % 2 === 0; });
+  }
+  function themed(settings) {
+    return Object.assign({}, config, {theme:look.name, quickPaste:true, clipboardSearch:true, pinnedView:true, pinnedButton:true}, settings || {});
+  }
+  function contrast(a, b) {
+    var l = [a, b].map(function (color) {
+      var v = color.map(function (c) { c /= 255; return c <= .03928 ? c / 12.92 : Math.pow((c + .055) / 1.055, 2.4); });
+      return .2126 * v[0] + .7152 * v[1] + .0722 * v[2] + .05;
+    });
+    return Math.max(l[0], l[1]) / Math.min(l[0], l[1]);
+  }
+  // Windows' Clear all, which the theme's header menu holds.
+  function clearAll(f, action) {
+    var node = f.host.querySelector('.category-header-container').appendChild(document.createElement('div'));
+    node.className = 'category-header-action';
+    node.innerHTML = '<button class="category-header-action-content">Clear all</button>';
+    if (action) node.firstChild.addEventListener('click', action);
+    return node;
   }
   function rowBox(entry) { var r = entry.row.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(); }
 
-  test('Command draws one-line typed rows under a search bar and restores the native list', function (f) {
+  eachTheme('Command draws one-line typed rows under a search bar and restores the native list', function (f) {
     document.getElementById('viewmodel-css-variables').textContent = ':root{--expanded-view-scale-ratio:1;--debug-text-scale-factor:1}';
     var a = f.add('theme-a','Hidden original'), b = f.add('theme-b','Second\n  line');
     var hex = f.add('theme-hex','#E97752',false), url = f.add('theme-url','github.com/jayll1303',false);
@@ -1717,15 +1776,26 @@ window.runPreviewTests = function () {
     var long = f.add('theme-long','// ==WindhawkMod==\n// @id              winv-panel-tweaks\n// @name Win+V Panel Tweaks',false);
     f.storage.setItem(storageKey(a.item.id), 'Work email');
     var list = a.row.parentNode, header = f.host.querySelector('.category-header-container');
+    // Not at the clip size an earlier case left.
+    script(scalingAssets.restore);
+    clearAll(f);
     var nativeBox = rowBox(long);
-    script(command({lightTheme:true, effects:true, animations:true}));
+    script(themed({lightTheme:true, animations:true}));
     return settle().then(function () {
-      assert(list.getAttribute('data-layout') === '1' && list.classList.contains('winv-theme-list'),'Command is not a list');
+      assert(list.classList.contains('winv-theme-list'),'Command is not a list');
       assert(a.row.getAttribute('data-winv-index') === '1' && !nativeTextShown(a),'mask or shortcut missing');
       assert(a.row.querySelector('.winv-preview-label').textContent.indexOf('Work email') >= 0,'label not shown');
       var kinds = [[a,'pin'],[b,'txt'],[hex,'hex'],[url,'url'],[cmd,'cmd'],[mail,'mail'],[long,'txt']];
       kinds.forEach(function (k) { assert(k[0].row.getAttribute('data-winv-row') === k[1],'wrong row type for ' + k[0].item.id); });
-      assert(hex.row.style.getPropertyValue('--winv-swatch').toLowerCase() === '#e97752','missing swatch');
+      // Command draws the color as a swatch. Compact's eyedropper has it, darkened
+      // just enough (3:1) to show on the light panel.
+      var swatch = hex.row.style.getPropertyValue('--winv-swatch').toLowerCase();
+      if (look !== LOOKS.Compact) assert(swatch === '#e97752','missing swatch');
+      else {
+        var rgb = [1,3,5].map(function (i) { return parseInt(swatch.substr(i,2),16); });
+        var ratio = contrast(rgb, look.light.match(/\d+/g).map(Number));
+        assert(ratio >= 3 && ratio < 4 && rgb[0] > rgb[1] && rgb[1] > rgb[2],'eyedropper color ' + swatch + ' at ' + ratio);
+      }
       // Search, menu and tabs sit above the rows instead of under them.
       assert(header.querySelector('.winv-search-wrap') && header.querySelector('.winv-theme-more') &&
         header.querySelector('.winv-theme-all.winv-tab-on'),'missing header controls');
@@ -1749,7 +1819,7 @@ window.runPreviewTests = function () {
       script(scalingAssets.restore);
       assert(!themeArtifacts(),'theme survived disable');
       assert(!hex.row.style.getPropertyValue('--winv-swatch'),'swatch survived disable');
-      assert(rowBox(long) === nativeBox,'native row did not come back');
+      assert(rowBox(long) === nativeBox,'native row did not come back: ' + rowBox(long) + ' instead of ' + nativeBox);
     });
   });
 
@@ -1766,12 +1836,12 @@ window.runPreviewTests = function () {
     return settle().then(function () {
       before = snapshot();
       assert(!themeArtifacts(),'native install drew a theme');
-      ['studio','paper','oled','Command','',null,'<x>'].forEach(function (name) {
+      ['studio','paper','oled','Command','Compact','Terminal','',null,'<x>'].forEach(function (name) {
         script(Object.assign({}, config, {theme:name}));
         assert(!themeArtifacts(),'unknown theme drew a theme: ' + name);
         assert(snapshot() === before,'unknown theme changed the native panel: ' + name);
       });
-      script(command());
+      script(themed());
       return settle();
     }).then(function () {
       assert(themeArtifacts(),'Command did not install');
@@ -1783,34 +1853,11 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command offers only the List layout and falls back from saved layouts it lacks', function (f) {
-    var entry = f.add('layout','Text');
-    var values = ['4.2.0.0.0.0.0', '2', '3.9.9.9.9.9.9', 'x.y', '1.0.0.0.0.0.0.zzzzzz', ''];
-    var chain = settle();
-    values.forEach(function (options) {
-      chain = chain.then(function () {
-        script(command({themeOptions:options}));
-        return settle();
-      }).then(function () {
-        assert(entry.row.parentNode.getAttribute('data-layout') === '1','saved layout ' + options + ' did not fall back to List');
-        assert(document.getElementById('winv-theme-style').textContent.indexOf('data-layout="1"') >= 0,'List styles missing for ' + options);
-      });
-    });
-    return chain.then(function () {
-      var more = f.host.querySelector('.winv-theme-more');
-      more.click(); var items = document.querySelectorAll('.winv-theme-menu button'); items[items.length - 1].click();
-      var layout = document.querySelector('.winv-theme-dialog button');
-      assert(layout.textContent === 'Layout: List','Layout control missing');
-      layout.click();
-      assert(layout.textContent === 'Layout: List','Layout cycled to a layout that does not exist');
-      f.native.press('Escape');
-    });
-  });
-
-  test('Command search on and off keeps the header usable and badges in filtered order', function (f) {
+  eachTheme('Command search on and off keeps the header usable and badges in filtered order', function (f) {
     var first = f.add('first', 'Apple', false), second = f.add('second', 'Banana', false), third = f.add('third', 'Cherry', false);
     var header = f.host.querySelector('.category-header-container');
-    script(command({clipboardSearch:false}));
+    clearAll(f);
+    script(themed({clipboardSearch:false}));
     return settle().then(function () {
       assert(!header.querySelector('.winv-search-wrap') && !header.classList.contains('winv-theme-search'),'search box without search');
       var more = header.querySelector('.winv-theme-more').getBoundingClientRect(), all = header.querySelector('.winv-theme-all').getBoundingClientRect();
@@ -1818,7 +1865,7 @@ window.runPreviewTests = function () {
       assert([first, second, third].map(function (e) { return e.row.getAttribute('data-winv-index'); }).join() === '1,2,3','badges missing');
       f.native.shortcut(50, true, 64); f.native.shortcut(50, false, 64); f.native.shortcut(18, false, 0);
       assert(second.item.selected === 1 && first.item.selected === 0,'Alt+2 without search pasted the wrong row');
-      script(command());
+      script(themed());
       return settle();
     }).then(function () {
       assert(header.querySelector('.winv-search-wrap') && header.classList.contains('winv-theme-search'),'search box missing');
@@ -1841,14 +1888,14 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command keeps clip size, the Pinned view, quick-paste and label editing', function (f) {
+  eachTheme('Command keeps clip size, the Pinned view, quick-paste and label editing', function (f) {
     var loose = f.add('keep-loose', 'Unpinned clip', false), pinned = f.add('keep-pinned', 'Pinned clip');
     f.storage.setItem(storageKey(pinned.item.id), 'Saved label');
     var list = pinned.row.parentNode, small, big;
-    script(command({itemScale:100, clipboardSearch:false}));
+    script(themed({itemScale:100, clipboardSearch:false}));
     return settle().then(function () {
       small = pinned.row.getBoundingClientRect().height;
-      script(command({itemScale:150, clipboardSearch:false}));
+      script(themed({itemScale:150, clipboardSearch:false}));
       return settle();
     }).then(function () {
       big = pinned.row.getBoundingClientRect().height;
@@ -1865,7 +1912,6 @@ window.runPreviewTests = function () {
       return openEditor(pinned);
     }).then(function (input) {
       assert(input && input.value === 'Saved label', 'label editor did not open under the theme');
-      assert(list.getAttribute('data-layout') === '1', 'editing changed the layout');
       assert(!nativeTextShown(pinned), 'editing showed the masked original');
       f.native.press('Escape'); return settle();
     }).then(function () {
@@ -1879,18 +1925,17 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command opens a clip menu without moving the clips', function (f) {
+  eachTheme('Command opens a clip menu without moving the clips', function (f) {
     var a = f.add('menu-a', 'First clip', false), b = f.add('menu-b', 'Second clip', false), c = f.add('menu-c', 'Third clip', false);
     var list = a.row.parentNode, before;
     function boxes() { return [a, b, c].map(rowBox).join('|'); }
     function menuOf(e) { return e.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view'); }
-    script(command({clipboardSearch:false}));
+    script(themed({clipboardSearch:false}));
     return settle().then(function () {
       before = boxes();
       return openMenu(b);
     }).then(function () {
       var menu = menuOf(b), box = menu.getBoundingClientRect();
-      assert(list.getAttribute('data-layout') === '1', 'menu changed the layout');
       assert(boxes() === before, 'clips moved when the menu opened');
       assert(b.row.getAttribute('data-winv-index') === '2', 'shortcut number changed');
       assert(getComputedStyle(menu).position === 'fixed' && getComputedStyle(menu).visibility !== 'hidden', 'menu is not floating');
@@ -1924,12 +1969,12 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command fits visible items by its one-line rows and the key hints', function (f) {
+  eachTheme('Command fits visible items by its one-line rows and the key hints', function (f) {
     var entries = [f.add('fit-a','One', false), f.add('fit-b','Two', false), f.add('fit-c','Three', false)];
-    var settings = command({maxItems:3, minItems:5, minLines:5, maxLines:6, clipboardSearch:false});
+    var settings = themed({maxItems:3, minItems:5, clipboardSearch:false});
     script(settings);
     return settle().then(settle).then(function () {
-      entries.forEach(function (e) { assert(!e.row.classList.contains('winv-text-card'), 'text line limits shaped a Command row'); });
+      entries.forEach(function (e) { assert(!e.row.classList.contains('winv-text-card'), 'the default line limits shaped a Command row'); });
       var rows = entries.map(function (e) { return e.row.getBoundingClientRect(); });
       var step = rows[1].top - rows[0].top, footer = document.querySelector('.winv-theme-footer');
       assert(step > 0 && step < 50 && footer, 'unexpected Command rows');
@@ -1957,10 +2002,10 @@ window.runPreviewTests = function () {
   }
   function cssVariables(text) { document.getElementById('viewmodel-css-variables').textContent = ':root{' + text + '}'; }
 
-  test('Command rows line up with the search field at any panel width and scale', function (f) {
+  eachTheme('Command rows line up with the search field at any panel width and scale', function (f) {
     var entries = [f.add('edge-a','One'), f.add('edge-b','github.com/jayll1303', false), f.add('edge-c','git status', false)];
     var dom = windowsWrappers(f), failures = [];
-    script(command());
+    script(themed());
     return settle().then(function () {
       [280, 360, 540].forEach(function (width) {
         [1, 1.5].forEach(function (ratio) {
@@ -1969,10 +2014,10 @@ window.runPreviewTests = function () {
           window.__winvPanelTweaks.runPassSync();
           var search = dom.header.querySelector('.winv-search-wrap').getBoundingClientRect();
           var tab = dom.header.querySelector('.winv-theme-all').getBoundingClientRect();
-          var host = f.host.getBoundingClientRect(), inset = 16 * ratio;
+          var host = f.host.getBoundingClientRect(), inset = (look.edge || 16) * ratio + (look.frameEdge || 0);
           entries.forEach(function (entry) {
             var row = entry.row.getBoundingClientRect();
-            if (Math.abs(row.left - search.left) > 1 || Math.abs(row.right - search.right) > 1 || Math.abs(tab.left - search.left) > 1)
+            if (Math.abs(row.left - search.left + look.out * ratio) > 1 || Math.abs(row.right - search.right - look.out * ratio) > 1 || Math.abs(tab.left - search.left - look.tab * ratio) > 1)
               failures.push(width + '@' + ratio + ' ' + entry.item.id + ' row ' + Math.round(row.left) + '-' + Math.round(row.right) +
                 ' search ' + Math.round(search.left) + '-' + Math.round(search.right) + ' tab ' + Math.round(tab.left));
           });
@@ -1991,7 +2036,8 @@ window.runPreviewTests = function () {
     var pinnedText = f.add('mark-pinned','Pinned plain text', true);
     f.storage.setItem(storageKey(label.item.id), 'Work email');
     windowsWrappers(f);
-    script(command());
+    clearAll(f);
+    script(themed());
     return settle().then(function () {
       var header = f.host.querySelector('.category-header-container');
       var css = document.getElementById('winv-theme-style').textContent;
@@ -2032,10 +2078,10 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command key hints start below the last whole row when the panel opens', function (f) {
+  eachTheme('Command key hints start below the last whole row when the panel opens', function (f) {
     var entries = [];
     for (var i = 0; i < 30; i++) entries.push(f.add('cut-' + i, 'Clip ' + i, false));
-    script(command({maxItems:0}));
+    script(themed({maxItems:0}));
     return settle().then(function () {
       window.scrollTo(0, window.pageYOffset + f.host.getBoundingClientRect().top - 40);
       window.__winvPanelTweaks.runPassSync();
@@ -2045,7 +2091,7 @@ window.runPreviewTests = function () {
       rows.forEach(function (row, n) {
         assert(row.top >= top - 0.5 || row.bottom <= top + 1, 'row ' + n + ' is cut by the key hints (' + Math.round(row.top) + '-' + Math.round(row.bottom) + ', hints at ' + Math.round(top) + ')');
       });
-      assert(footer.offsetHeight >= 32 && footer.offsetHeight < 32 + step + 1, 'key hints grew past one row: ' + footer.offsetHeight);
+      assert(footer.offsetHeight >= look.hints && footer.offsetHeight < look.hints + step + 1, 'key hints grew past one row: ' + footer.offsetHeight);
       var list = entries[0].row.parentNode;
       assert(parseFloat(getComputedStyle(list).paddingBottom) >= footer.offsetHeight, 'the last row cannot scroll clear of the hints');
       window.scrollTo(0, 0);
@@ -2054,14 +2100,133 @@ window.runPreviewTests = function () {
     });
   });
 
+  test('Compact draws the concept details: a rule under the tabs, type icons, plain Alt labels and nine rows', function (f) {
+    var image = f.add('co-image','Image', false, 'image'), shot = f.add('co-shot','Image', false, 'image');
+    var cmd = f.add('co-cmd','git status', false), hex = f.add('co-hex','#E97752', false), note = f.add('co-note','Meet at 10 tomorrow', false);
+    var long = f.add('co-long','A long clip that keeps going well past the end of its one line row in the panel', false);
+    var label = f.add('co-label','Hidden original'), last = [f.add('co-8','Eight', false), f.add('co-9','Nine', false)];
+    f.storage.setItem(storageKey(label.item.id), 'Work email');
+    window.NativeBridge_8 = { getClipboardItemsAsync: function () {
+      return Promise.resolve([{ id: '{CO-IMAGE}', data: { availableFormats: { size: 1, 0: 'HTML Format' },
+        getHtmlFormatAsync: function () { return Promise.resolve('<img src="https://images.example/lake-cabin.jpg">'); } } }]);
+    } };
+    look = LOOKS.Compact;
+    windowsWrappers(f);
+    script(themed());
+    function pseudo(node, which) { return getComputedStyle(node, which); }
+    function px(value) { return parseFloat(String(value).replace(/^calc\(/, '')); }
+    function content(entry) { return entry.row.querySelector('.clipboard-history-items-list-item-content'); }
+    function frame(entry) { return entry.row.querySelector('.clipboard-history-items-list-item-imageframe'); }
+    return settle().then(settle).then(function () {
+      var header = f.host.querySelector('.category-header-container'), host = header.parentNode;
+      var css = document.getElementById('winv-theme-style').textContent;
+      assert(css.indexOf('-calc(') < 0 && css.indexOf('undefined') < 0 && css.indexOf('NaN') < 0, 'the theme CSS holds an invalid length');
+      assert(pseudo(header.querySelector('.winv-search-wrap'), '::after').display === 'none' && px(getComputedStyle(host).borderBottomWidth) > 0, 'the rule is not under the tabs');
+      assert(searchInput(f).getAttribute('placeholder') === 'Search clipboard', 'wrong search placeholder');
+      assert(pseudo(header.querySelector('.winv-pinned-action .category-header-action-content'), '::before').display === 'none', 'the Pinned tab has a pin');
+      assert(!document.querySelector('.winv-theme-footer').children.length, 'Compact shows key hints');
+      function glyph(entry) { return content(entry).getAttribute('data-winv-glyph'); }
+      assert(glyph(cmd) === '>_' && glyph(hex) === '\uEF3C' && glyph(note) === '\uE90A' && glyph(long) === '\uF000' && glyph(label) === '\uE8EC', 'wrong type icons');
+      // The clip's color, only as much darker as the selected row needs (3:1).
+      var drop = pseudo(content(hex), '::before').color.match(/\d+/g).map(Number), selected = contrast(drop, [196, 220, 251]);
+      assert(selected >= 3 && selected < 3.3 && Math.abs(drop[1] / drop[0] - 119 / 233) < .04 && Math.abs(drop[2] / drop[0] - 82 / 233) < .04, 'the eyedropper has not the clip color: ' + drop + ' at ' + selected);
+      // A named image shows the type icon, an unnamed one itself in the same place.
+      assert(content(image).getAttribute('data-winv-caption') === 'lake-cabin.jpg' && getComputedStyle(frame(image)).display === 'none' &&
+        pseudo(content(image), '::before').display !== 'none', 'a named image has no type icon');
+      var thumb = frame(shot).getBoundingClientRect(), row = shot.row.getBoundingClientRect();
+      assert(thumb.width === 24 && thumb.height < row.height && pseudo(content(shot), '::before').display === 'none', 'an unnamed image does not show itself');
+      var text = long.row.querySelector('.clipboard-history-items-list-item-text').getBoundingClientRect();
+      assert(text.height <= 21 && text.right <= long.row.getBoundingClientRect().right - 40, 'a long clip runs under its Alt label');
+      assert(last[1].row.getAttribute('data-winv-index') === '9' && px(pseudo(last[1].row, '::after').borderTopWidth) === 0, 'the ninth Alt label is missing or boxed');
+      // Nine rows under the search field take less than Windows' 368 px page with its tabs.
+      var used = last[1].row.getBoundingClientRect().bottom - host.getBoundingClientRect().top;
+      assert(used <= 312, 'nine rows and the header take ' + used + ' px');
+      label.row.focus(); window.__winvPanelTweaks.runPassSync();
+      var bar = pseudo(label.row, '::before');
+      assert(bar.display === 'block' && px(bar.width) === 4 && pseudo(note.row, '::before').display === 'none', 'the accent bar is not on the selected row only');
+      script(Object.assign({}, config, {clipboardSearch:true}));
+      return settle();
+    }).then(function () {
+      assert(searchInput(f).getAttribute('placeholder') === 'Search clipboard...', 'Windows default kept the Compact placeholder');
+      delete window.NativeBridge_8;
+    }, function (error) { delete window.NativeBridge_8; throw error; });
+  });
+
+  test('Terminal draws the concept details: one frame, type codes, bracketed tabs, plain Alt labels and an inverted row', function (f) {
+    var label = f.add('te-label','Hidden original'), url = f.add('te-url','github.com/jayll1303', false);
+    var cmd = f.add('te-cmd','git status', false), hex = f.add('te-hex','#E97752', false), note = f.add('te-note','Meet at 10 tomorrow', false);
+    f.storage.setItem(storageKey(label.item.id), 'Work email');
+    look = LOOKS.Terminal;
+    windowsWrappers(f);
+    script(themed());
+    function pseudo(node, which) { return getComputedStyle(node, which); }
+    function content(entry) { return entry.row.querySelector('.clipboard-history-items-list-item-content'); }
+    return settle().then(function () {
+      var header = f.host.querySelector('.category-header-container'), css = document.getElementById('winv-theme-style').textContent;
+      assert(css.indexOf('-calc(') < 0 && css.indexOf('undefined') < 0 && css.indexOf('NaN') < 0, 'the theme CSS holds an invalid length');
+      [[':before', '4px'], [':after', '8px']].forEach(function (line) {
+        var frame = pseudo(document.body, line[0]);
+        assert(frame.position === 'fixed' && frame.left === line[1] && frame.right === line[1] && frame.bottom === line[1] && frame.top === '0px' &&
+          frame.pointerEvents === 'none', 'the frame line is not ' + line[1] + ' from the edges, or takes clicks');
+      });
+      assert([label, url, cmd, hex, note].map(function (e) { return content(e).getAttribute('data-winv-glyph'); }).join() === 'PIN,URL,CMD,HEX,TXT', 'wrong type codes');
+      assert(searchInput(f).getAttribute('placeholder') === 'Search clipboard\u2588', 'wrong search placeholder');
+      var all = header.querySelector('.winv-theme-all'), pinned = header.querySelector('.winv-pinned-action .category-header-action-content');
+      assert(pseudo(all, '::before').content.indexOf('[') >= 0 && pseudo(all, '::before').visibility === 'visible' && pseudo(pinned, '::before').visibility === 'hidden', 'only the open tab stands in brackets');
+      assert(document.querySelector('.winv-theme-footer').textContent === 'Enter PasteEsc Close', 'wrong key hints');
+      assert(parseFloat(String(pseudo(url.row, '::after').borderTopWidth).replace(/^calc\(/, '')) === 0, 'the Alt label is boxed');
+      url.row.focus(); window.__winvPanelTweaks.runPassSync();
+      var on = getComputedStyle(url.row), off = getComputedStyle(note.row);
+      assert(on.backgroundColor === 'rgb(88, 249, 133)' && getComputedStyle(content(url)).color === 'rgb(1, 15, 11)', 'the selected row is not inverted: ' + getComputedStyle(content(url)).color + ' on ' + on.backgroundColor);
+      assert(off.backgroundColor !== on.backgroundColor, 'another row is inverted');
+      assert(parseFloat(String(on.borderTopLeftRadius).replace(/^calc\(/, '')) === 0, 'the selected row is round: ' + on.borderTopLeftRadius);
+      script(Object.assign({}, config, {clipboardSearch:true}));
+      return settle();
+    }).then(function () {
+      assert(searchInput(f).getAttribute('placeholder') === 'Search clipboard...', 'Windows default kept the Terminal placeholder');
+      assert(pseudo(document.body, ':before').content !== '""', 'Windows default kept the frame');
+    });
+  });
+
+  test('switching native, Command, Compact, Terminal and back while the panel is open leaves each look as on its own', function (f) {
+    var entries = [f.add('tri-a','git status', false), f.add('tri-b','Pinned original'), f.add('tri-c','Image', false, 'image')];
+    f.storage.setItem(storageKey('tri-b'), 'Label');
+    windowsWrappers(f);
+    var seen = {}, chain = settle();
+    var shared = {clipboardSearch:true, quickPaste:true, pinnedView:true, pinnedButton:true, minItems:1, maxItems:3};
+    function snapshot() {
+      return entries.map(function (e) {
+        var c = getComputedStyle(e.row.querySelector('.clipboard-history-items-list-item-content'));
+        return [rowBox(e), c.paddingLeft, c.paddingRight, e.row.getAttribute('data-winv-index')].join();
+      }).join(';') + '|' + getComputedStyle(document.body).backgroundColor + '|' + lastHeight(f) + '|' + searchInput(f).getAttribute('placeholder');
+    }
+    ['', 'command', 'compact', 'terminal', 'command', '', 'terminal', 'compact', ''].forEach(function (name) {
+      chain = chain.then(function () {
+        script(Object.assign({}, config, shared, name ? {theme:name} : {}));
+        return settle();
+      }).then(settle).then(function () {
+        var now = snapshot();
+        if (seen[name]) assert(now === seen[name], (name || 'native') + ' changed after a switch: ' + now + ' instead of ' + seen[name]);
+        seen[name] = now;
+        assert(document.querySelectorAll('.winv-theme-footer').length === (name ? 1 : 0) && document.querySelectorAll('#winv-theme-style').length === (name ? 1 : 0), 'theme parts duplicated or left');
+        if (!name) assert(!themeArtifacts(), 'native kept theme state');
+      });
+    });
+    return chain.then(function () {
+      assert(seen.command !== seen.compact && seen.compact !== seen[''] && seen.terminal !== seen.compact, 'the looks do not differ');
+      altDigit(f, 1);
+      assert(entries[0].item.selected === 1, 'Alt+1 failed after switching');
+    });
+  });
+
   // Windows' Up and Down focus the next row that shows anywhere in the list
   // and scroll only when it is outside the list. The fixture cannot run that
   // search, so the rows are focused as it does, with focus().
-  test('Command keeps a row the arrow keys focus clear of the key hints and the header', function (f) {
+  eachTheme('Command keeps a row the arrow keys focus clear of the key hints and the header', function (f) {
     var entries = [];
-    for (var i = 0; i < 30; i++) entries.push(f.add('arrow-' + i, 'Clip ' + i, false));
+    for (var i = 0; i < 60; i++) entries.push(f.add('arrow-' + i, 'Clip ' + i, false));
     var scroller = panelScroller(f, 360, window.innerHeight);
-    script(command({clipboardSearch:false, maxItems:0}));
+    script(themed({clipboardSearch:false, maxItems:0}));
     return settle().then(function () {
       var footer = document.querySelector('.winv-theme-footer'), hints = footer.getBoundingClientRect().top;
       // The first row Windows counts as shown although the key hints cover it.
@@ -2085,7 +2250,125 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command keeps the scrollbar beside the rows and a tight tab bar without search', function (f) {
+  // Rows may start further out than the header (Compact). Whatever scrolls
+  // behind the header or the key hints must stay hidden from edge to edge.
+  eachTheme('Command header and key hints cover the rows behind them at any scroll position', function (f) {
+    var entries = [], failures = [], checked = 0, selected = 0;
+    for (var i = 0; i < 40; i++) entries.push(f.add('behind-' + i, 'Clip ' + i, i % 9 === 4));
+    var scroller = panelScroller(f, 360, 420), chain = Promise.resolve();
+    function checkCovers(where) {
+      var host = document.querySelector('.winv-theme-header-host'), footer = document.querySelector('.winv-theme-footer');
+      [host, footer].forEach(function (cover) {
+        var c = cover.getBoundingClientRect(), top = Math.max(c.top, 0), bottom = Math.min(c.bottom, scroller.getBoundingClientRect().bottom, window.innerHeight);
+        entries.forEach(function (e) {
+          var r = e.row.getBoundingClientRect(), from = Math.max(r.top, top) + .5, to = Math.min(r.bottom, bottom) - .5;
+          if (to <= from) return;
+          if (e.row === document.activeElement) selected++;
+          [r.left + 1, r.left + 5, r.left + r.width / 2, r.right - 5, r.right - 1].forEach(function (x) {
+            [from, (from + to) / 2, to].forEach(function (y) {
+              checked++;
+              var hit = document.elementFromPoint(x, y);
+              if (hit && e.row.contains(hit)) failures.push(where + ': ' + (cover === host ? 'header' : 'key hints') + ' leaves the row open at ' + Math.round(x - r.left) + ' of ' + Math.round(r.width));
+            });
+          });
+        });
+      });
+    }
+    [true, false].forEach(function (search) {
+      [false, true].forEach(function (light) {
+        chain = chain.then(function () {
+          script(themed({clipboardSearch:search, lightTheme:light, maxItems:0}));
+          return settle();
+        }).then(function () {
+          [[280, 1], [360, 1], [360, 1.25], [360, 1.5], [540, 1.8], [540, 2]].forEach(function (size) {
+            scroller.style.width = f.host.style.width = size[0] + 'px';
+            cssVariables('--expanded-view-scale-ratio:' + size[1] + ';--debug-text-scale-factor:1;--total-width-pixels:' + size[0] + 'px');
+            window.__winvPanelTweaks.runPassSync();
+            var where = [search ? 'search' : 'no search', light ? 'light' : 'dark', size.join('*')].join(' '), step = entries[1].row.getBoundingClientRect().height;
+            assert(scroller.scrollWidth <= scroller.clientWidth, where + ': the list scrolls sideways');
+            entries[6].row.focus();
+            // The line above the header, where the list starts between two device
+            // pixels, is hidden by a shadow, which hit tests do not see.
+            var style = getComputedStyle(document.querySelector('.winv-theme-header-host'));
+            assert(style.boxShadow.replace(/#(..)(..)(..)/, function (all, r, g, b) { return 'rgb(' + [r, g, b].map(function (h) { return parseInt(h, 16); }).join(', ') + ')'; }) === '0px -2px 0px ' + style.backgroundColor, where + ': a line of a row can show above the header: ' + style.boxShadow);
+            // The selected row passes behind the header, then the last positions.
+            var host = document.querySelector('.winv-theme-header-host').getBoundingClientRect();
+            var start = scroller.scrollTop + entries[6].row.getBoundingClientRect().top - host.bottom;
+            [.25, .5, .75, 1.1].forEach(function (part) { scroller.scrollTop = Math.round(start + step * part); checkCovers(where); });
+            scroller.scrollTop = 1e6; checkCovers(where + ' end');
+            scroller.scrollTop = 0; checkCovers(where + ' start');
+          });
+        });
+      });
+    });
+    return chain.then(function () {
+      assert(checked > 500 && selected > 20, 'no row ran behind the header or key hints: ' + checked + ', ' + selected);
+      assert(!failures.length, failures.length + ' open spots; ' + failures.slice(0, 4).join('; '));
+    });
+  });
+
+  // Windows' Page Up and Page Down focus a row and scroll afterwards, by a page
+  // less 32 pixels, to where that row just fits the list without a header.
+  eachTheme('Command keeps a row the page keys select clear of the key hints and the header', function (f) {
+    var entries = [], covered = 0, chain = Promise.resolve();
+    for (var i = 0; i < 60; i++) entries.push(f.add('page-' + i, 'Clip ' + i, false));
+    var scroller = panelScroller(f, 360, 420);
+    function page(forward) {
+      var size = scroller.clientHeight, from = scroller.scrollTop, limit = scroller.scrollHeight - size;
+      var to = Math.max(0, Math.min(limit, from + (forward ? 1 : -1) * (size - 32))), edge = scroller.getBoundingClientRect().top;
+      var at = entries.map(function (e) { return e.row; }).indexOf(document.activeElement), found = null;
+      if (to !== from && to > 0 && to < limit) for (var n = at + (forward ? 1 : -1); n >= 0 && n < entries.length && !found; n += forward ? 1 : -1) {
+        var r = entries[n].row.getBoundingClientRect(), y = r.top - edge + from;
+        if (to <= y && y + r.height <= to + size) found = entries[n].row;
+      }
+      found = found || entries[forward ? entries.length - 1 : 0].row;
+      found.focus();
+      scroller.scrollTop = to;
+      var view = clear();
+      if (found.getBoundingClientRect().top < view.top - 1 || found.getBoundingClientRect().bottom > view.bottom + 1) covered++;
+      return found;
+    }
+    function clear() {
+      return { top: document.querySelector('.winv-theme-header-host').getBoundingClientRect().bottom, bottom: document.querySelector('.winv-theme-footer').getBoundingClientRect().top };
+    }
+    [true, false].forEach(function (search) {
+      chain = chain.then(function () {
+        script(themed({clipboardSearch:search, maxItems:0}));
+        scroller.scrollTop = 0;
+        return settle();
+      }).then(function () {
+        entries[0].row.focus();
+        return [true, true, true, false, false, false].reduce(function (last, forward, n) {
+          return last.then(function () {
+            var row = page(forward);
+            return settle().then(function () {
+              var r = row.getBoundingClientRect(), view = clear();
+              assert(document.activeElement === row, 'the page key lost its row');
+              assert(r.top >= view.top - 1 && r.bottom <= view.bottom + 1, (search ? 'search' : 'no search') + ', page ' + n + ': the selected row is at ' + Math.round(r.top) + '-' + Math.round(r.bottom) + ', not in ' + Math.round(view.top) + '-' + Math.round(view.bottom));
+            });
+          });
+        }, Promise.resolve());
+      });
+    });
+    return chain.then(function () { assert(covered, 'no page put its row behind the header or key hints'); });
+  });
+
+  // Quick paste numbers the first nine clips only, wherever the list is.
+  eachTheme('Command shows Alt labels on the first nine clips and none further down', function (f) {
+    var entries = [];
+    for (var i = 0; i < 30; i++) entries.push(f.add('nine-' + i, 'Clip ' + i, false));
+    var scroller = panelScroller(f, 360, 300);
+    script(themed({clipboardSearch:false, maxItems:0}));
+    return settle().then(function () {
+      entries[20].row.focus();
+      scroller.scrollTop = scroller.scrollHeight / 2;
+      return settle();
+    }).then(function () {
+      assert(badges(entries) === '1,2,3,4,5,6,7,8,9' + new Array(22).join(',-'), 'wrong Alt labels: ' + badges(entries));
+    });
+  });
+
+  eachTheme('Command keeps the scrollbar beside the rows and a tight tab bar without search', function (f) {
     var entries = [];
     for (var i = 0; i < 12; i++) entries.push(f.add('bar-' + i, 'Clip ' + i, false));
     var scroller = panelScroller(f, 360, window.innerHeight);
@@ -2094,13 +2377,13 @@ window.runPreviewTests = function () {
     bar.style.height = scroller.clientHeight + 'px';
     scroller.appendChild(bar);
     var before = entries.map(rowBox).join(';');
-    script(command({clipboardSearch:false, maxItems:0}));
+    script(themed({clipboardSearch:false, maxItems:0}));
     return settle().then(function () {
       var host = document.querySelector('.winv-theme-header-host'), footer = document.querySelector('.winv-theme-footer');
       var b = bar.getBoundingClientRect(), h = host.getBoundingClientRect(), row = entries[0].row.getBoundingClientRect();
       assert(host.classList.contains('winv-theme-header-plain'), 'the header without search is not a tab bar');
       assert(b.top >= h.bottom - 1 && b.bottom <= footer.getBoundingClientRect().top + 1, 'the scrollbar runs beside the header or key hints');
-      assert(b.right <= window.innerWidth && b.right >= window.innerWidth - 8, 'the scrollbar is not inside the panel edge');
+      assert(b.right <= window.innerWidth && b.right >= window.innerWidth - 8 - (look.frameEdge || 0), 'the scrollbar is not inside the panel edge');
       assert(b.left >= row.right - 1 || b.left >= window.innerWidth - 16, 'the scrollbar sits over the rows');
       bar.parentNode.removeChild(bar);
       script(scalingAssets.restore);
@@ -2128,28 +2411,28 @@ window.runPreviewTests = function () {
   }
   var ALL_TABS = ['recent', 'emoji', 'gif', 'kaomoji', 'symbol'];
 
-  test('Command fits its rows with the hidden tab row, minimum visible items and a larger scale', function (f) {
+  eachTheme('Command fits its rows with the hidden tab row, minimum visible items and a larger scale', function (f) {
     var nav = document.createElement('div');
     nav.className = 'expanded-view-navigation'; nav.style.height = '40px';
     nav.setAttribute('data-winv-hidden-row', ''); nav.hidden = true;
     f.host.parentNode.insertBefore(nav, f.host);
     var entries = [f.add('scale-a', 'One', false), f.add('scale-b', 'Two', false)];
     cssVariables('--expanded-view-scale-ratio:1.5;--debug-text-scale-factor:1');
-    script(command({hidden:ALL_TABS, hideTabRow:true, minItems:5, maxItems:6, itemScale:150}));
+    script(themed({hidden:ALL_TABS, hideTabRow:true, minItems:5, maxItems:6, itemScale:150}));
     return settle().then(settle).then(function () {
       assert(getComputedStyle(nav).display === 'none' && nav.getBoundingClientRect().height === 0, 'the hidden tab row came back under Command');
       var rows = entries.map(function (e) { return e.row.getBoundingClientRect(); }), step = rows[1].top - rows[0].top;
-      // Density Normal is 48 px per row, times the panel scale and the clip size.
-      assert(Math.abs(step - 48 * 1.5 * 1.5) < 2, 'rows ignore the scale or the clip size: ' + step);
+      // The theme's default density sets the row height, times the panel scale and the clip size.
+      assert(Math.abs(step - look.row * 1.5 * 1.5) < 2, 'rows ignore the scale or the clip size: ' + step);
       var footer = document.querySelector('.winv-theme-footer');
-      assert(Math.abs(footer.offsetHeight - 32 * 1.5) < 2, 'key hints ignore the panel scale: ' + footer.offsetHeight);
+      assert(Math.abs(footer.offsetHeight - ((look.hints - (look.frameEdge || 0)) * 1.5 + (look.frameEdge || 0))) < 2, 'key hints ignore the panel scale: ' + footer.offsetHeight);
       var expected = Math.ceil(32 + rows[1].bottom + 3 * step + footer.offsetHeight + 4), sent = lastHeight(f);
       assert(Math.abs(sent - expected) <= 1, 'fitted height ' + sent + ' does not reserve three scaled Command rows (' + expected + ')');
-      script(command({hidden:ALL_TABS, hideTabRow:true, minItems:5, maxItems:6, itemScale:100}));
+      script(themed({hidden:ALL_TABS, hideTabRow:true, minItems:5, maxItems:6, itemScale:100}));
       return settle();
     }).then(function () {
       var rows = entries.map(function (e) { return e.row.getBoundingClientRect(); }), step = rows[1].top - rows[0].top;
-      assert(Math.abs(step - 48 * 1.5) < 2, 'a live clip size change did not resize the rows: ' + step);
+      assert(Math.abs(step - look.row * 1.5) < 2, 'a live clip size change did not resize the rows: ' + step);
       var footer = document.querySelector('.winv-theme-footer');
       var expected = Math.ceil(32 + rows[1].bottom + 3 * step + footer.offsetHeight + 4);
       assert(Math.abs(lastHeight(f) - expected) <= 1, 'fitted height did not follow the live clip size change');
@@ -2163,11 +2446,11 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command search inside the Pinned view numbers and pastes only matching pinned clips', function (f) {
+  eachTheme('Command search inside the Pinned view numbers and pastes only matching pinned clips', function (f) {
     var loose = f.add('sp-loose', 'Alpha loose', false), first = f.add('sp-first', 'Alpha pinned');
     var other = f.add('sp-other', 'Beta pinned'), second = f.add('sp-second', 'Alpha second');
     var all = [loose, first, other, second];
-    script(command());
+    script(themed());
     return settle().then(function () {
       f.host.querySelector('.winv-pinned-action button').click();
       return settle();
@@ -2192,10 +2475,10 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command search finds a labeled clip by its label and its original while the label keeps masking it', function (f) {
+  eachTheme('Command search finds a labeled clip by its label and its original while the label keeps masking it', function (f) {
     var plain = f.add('ls-plain', 'Something else', false), labeled = f.add('ls-label', 'secret original token');
     f.storage.setItem(storageKey(labeled.item.id), 'Work email');
-    script(command());
+    script(themed());
     return settle().then(function () {
       return typeSearch(f, 'work');
     }).then(function () {
@@ -2214,13 +2497,13 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('switching between Windows default and Command while the panel is open keeps the settings and the view', function (f) {
+  eachTheme('switching between Windows default and Command while the panel is open keeps the settings and the view', function (f) {
     var loose = f.add('sw-loose', 'Apple loose', false), pinned = f.add('sw-pin', 'Apple pinned original');
     var other = f.add('sw-other', 'Banana pinned');
     var all = [loose, pinned, other];
     f.storage.setItem(storageKey(pinned.item.id), 'Apple label');
     var shared = {clipboardSearch:true, quickPaste:true, pinnedView:true, pinnedButton:true, itemScale:150, minItems:5, maxItems:3, hidden:['gif']};
-    var nativeSettings = Object.assign({}, config, shared), commandSettings = command(shared);
+    var nativeSettings = Object.assign({}, config, shared), commandSettings = themed(shared);
     var nativeBox, nativeHeight, nativeStyle;
     function viewKept(label) {
       assert(getComputedStyle(loose.row).display === 'none' && getComputedStyle(other.row).display === 'none' &&
@@ -2244,7 +2527,7 @@ window.runPreviewTests = function () {
       return settle();
     }).then(function () {
       viewKept('Command');
-      assert(document.body.classList.contains('winv-theme-on') && pinned.row.parentNode.getAttribute('data-layout') === '1', 'Command did not take over');
+      assert(document.body.classList.contains('winv-theme-on'), 'Command did not take over');
       assert(f.host.querySelector('.winv-pinned-on') && !f.host.querySelector('.winv-theme-all.winv-tab-on'), 'Command did not show the Pinned tab as active');
       var row = pinned.row.getBoundingClientRect(), footer = document.querySelector('.winv-theme-footer');
       var expected = Math.ceil(32 + row.bottom + 4 * row.height + footer.offsetHeight + 4);
@@ -2263,7 +2546,7 @@ window.runPreviewTests = function () {
       return settle();
     }).then(function () {
       viewKept('Command again');
-      ['.winv-theme-more', '.winv-theme-all', '.winv-theme-footer', '#winv-theme-style'].forEach(function (sel) {
+      ['.winv-theme-all', '.winv-theme-footer', '#winv-theme-style'].forEach(function (sel) {
         assert(document.querySelectorAll(sel).length === 1, 'switching twice duplicated ' + sel);
       });
       script(scalingAssets.restore);
@@ -2271,9 +2554,9 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command shows image and no-preview clips as rows of the same height', function (f) {
+  eachTheme('Command shows image and no-preview clips as rows of the same height', function (f) {
     var image = f.add('ic-image', 'Image', false, 'image'), none = f.add('ic-none', 'Unused', false, 'none'), text = f.add('ic-text', 'Text', false);
-    script(command());
+    script(themed());
     return settle().then(function () {
       assert(image.row.getAttribute('data-winv-row') === 'img', 'image clip is not an image row');
       var height = text.row.getBoundingClientRect().height;
@@ -2286,7 +2569,7 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command clip menu pins, unpins and deletes through Windows actions without pasting', function (f) {
+  eachTheme('Command clip menu pins, unpins and deletes through Windows actions without pasting', function (f) {
     var pinned = f.add('mp-pinned', 'Pinned clip'), loose = f.add('mp-loose', 'Loose clip', false), clicks = [];
     [pinned, loose].forEach(function (entry) {
       var li = document.createElement('li');
@@ -2297,7 +2580,7 @@ window.runPreviewTests = function () {
       li.addEventListener('click', function (event) { event.stopPropagation(); clicks.push(entry.item.id); entry.item.isPinned(!entry.item.isPinned()); });
     });
     function menuOf(e) { return e.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view'); }
-    script(command({clipboardSearch:false}));
+    script(themed({clipboardSearch:false}));
     return settle().then(function () {
       return openMenu(loose);
     }).then(function () {
@@ -2323,20 +2606,21 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('opening the panel under Command resets the search, closes theme settings and honors the pinned shortcut', function (f) {
+  eachTheme('opening the panel under Command resets the search, closes the header menu and honors the pinned shortcut', function (f) {
     var loose = f.add('po-loose', 'Loose clip', false), pinned = f.add('po-pin', 'Pinned clip');
-    function open(pinnedOnly) { window.eval(scalingAssets.panelOpen + pinnedOnly + ')'); return settle(); }
-    script(command());
+    function open(pinnedOnly) { window.eval(scalingAssets.panelOpen + pinnedOnly + ',false)'); return settle(); }
+    clearAll(f);
+    script(themed());
     return settle().then(function () {
       return typeSearch(f, 'loose');
     }).then(function () {
       assert(getComputedStyle(pinned.row).display === 'none', 'search did not filter');
       var more = f.host.querySelector('.winv-theme-more');
-      more.click(); var items = document.querySelectorAll('.winv-theme-menu button'); items[items.length - 1].click();
-      assert(document.querySelector('.winv-theme-dialog'), 'theme settings did not open');
+      more.click();
+      assert(document.querySelector('.winv-theme-menu'), 'the header menu did not open');
       return open(true);
     }).then(function () {
-      assert(!document.querySelector('.winv-theme-dialog'), 'opening the panel left theme settings open');
+      assert(!document.querySelector('.winv-theme-menu') && !f.host.querySelector('.winv-theme-more'), 'opening Pinned left a menu for Clear all');
       assert(searchInput(f).value === '' && getComputedStyle(pinned.row).display !== 'none', 'opening the panel kept the old search');
       assert(f.host.querySelector('.winv-pinned-on') && getComputedStyle(loose.row).display === 'none', 'the pinned shortcut did not open Pinned');
       assert(pinned.row.getAttribute('data-winv-index') === '1', 'Pinned numbering is wrong after opening');
@@ -2348,11 +2632,11 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command label editor opened from a filtered list takes typing and Escape before the search', function (f) {
+  eachTheme('Command label editor opened from a filtered list takes typing and Escape before the search', function (f) {
     var plain = f.add('le-plain', 'Something else', false), labeled = f.add('le-label', 'secret original token');
     f.storage.setItem(storageKey(labeled.item.id), 'Work email');
     var editor;
-    script(command());
+    script(themed());
     return settle().then(function () {
       return typeSearch(f, 'work');
     }).then(function () {
@@ -2380,24 +2664,36 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command with the System appearance follows Windows light and dark mode', function (f) {
+  eachTheme('Command follows Windows light and dark mode, also when it changes between opens, and ignores saved theme options', function (f) {
     f.add('appearance', 'Text', false);
-    script(command({themeOptions:'0.1', lightTheme:true}));
+    function back() { return getComputedStyle(document.body).backgroundColor; }
+    function open(light) { window.eval(scalingAssets.panelOpen + 'false,' + light + ')'); return settle(); }
+    // An earlier build's saved choices: OLED, translucent, custom accent.
+    script(themed({themeOptions:'2.4.2.3.3.3.4.ff0000', lightTheme:true}));
     return settle().then(function () {
-      assert(getComputedStyle(document.body).backgroundColor === 'rgb(244, 245, 251)', 'System did not use the light palette: ' + getComputedStyle(document.body).backgroundColor);
-      script(command({themeOptions:'0.1', lightTheme:false}));
+      assert(back() === look.light, 'light mode did not use the light colors: ' + back());
+      return open(false);
+    }).then(function () {
+      assert(back() === look.dark, 'the next open kept the light colors: ' + back());
+      return open(true);
+    }).then(function () {
+      assert(back() === look.light, 'the next open kept the dark colors: ' + back());
+      script(themed({lightTheme:false}));
       return settle();
     }).then(function () {
-      assert(getComputedStyle(document.body).backgroundColor === 'rgb(21, 25, 38)', 'System did not use the dark palette: ' + getComputedStyle(document.body).backgroundColor);
+      assert(back() === look.dark, 'dark mode did not use the dark colors: ' + back());
       var css = document.getElementById('winv-theme-style').textContent;
       assert(css.indexOf('@media (-ms-high-contrast:active)') >= 0, 'high contrast colors are missing');
+      assert(css.indexOf('winv-enter') < 0 && css.indexOf('winv-pop 140ms') < 0, 'the theme fades with animations turned off');
+      script(themed({animations:true}));
+      assert((document.getElementById('winv-theme-style').textContent.indexOf('winv-enter') >= 0) === (look === LOOKS.Command), 'only Command fades in');
     });
   });
 
-  test('Command label menu shows the original, brings the label back, saves a new label and clears it', function (f) {
+  eachTheme('Command label menu shows the original, brings the label back, saves a new label and clears it', function (f) {
     var entry = f.add('cl-label', 'secret original token');
     f.storage.setItem(storageKey(entry.item.id), 'Saved preview');
-    script(command({clipboardSearch:false}));
+    script(themed({clipboardSearch:false}));
     return settle().then(function () { return openMenu(entry); }).then(function () {
       assert(entry.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view').getAttribute('data-winv-place') === 'pop', 'the label menu is not the Command popup');
       revealCell(entry).click(); return settle();
@@ -2461,24 +2757,26 @@ window.runPreviewTests = function () {
     ko.applyBindings({ id: entry.item.isPinned() ? 3 : 2 }, li);
     li.addEventListener('click', function (event) { event.stopPropagation(); });
   }
-  // A panel at the top of the window whose list area is the scroller.
+  // A panel at the top of the window whose list area is the scroller. Windows'
+  // list area is no layer of its own, so popups lie over the key hints.
   function panelScroller(f, width, height) {
     windowsWrappers(f);
     var scroller = f.wrapScroll(height);
     scroller.classList.add('expanded-view-content');
-    scroller.style.position = 'fixed'; scroller.style.top = '0'; scroller.style.left = '0'; scroller.style.zIndex = '5';
+    scroller.style.position = 'absolute'; scroller.style.top = '0'; scroller.style.left = '0'; scroller.style.zIndex = 'auto';
     scroller.style.width = width + 'px'; f.host.style.width = width + 'px';
     return scroller;
   }
 
-  test('Command popups stay inside a panel fitted to one clip and scroll to every action', function (f) {
+  eachTheme('Command popups stay inside a panel fitted to one clip and scroll to every action', function (f) {
     var entry = f.add('small-label', 'secret original token');
     f.storage.setItem(storageKey(entry.item.id), 'Work email');
     // Windows' Unpin action, so the menu holds the same five entries as the panel.
     addPinAction(entry);
     // The panel fitted to one labeled clip: 150 px of list under the tabs.
     var scroller = panelScroller(f, 360, 150);
-    script(command({clipboardSearch:false, minItems:1, maxItems:1}));
+    clearAll(f);
+    script(themed({clipboardSearch:false, minItems:1, maxItems:1}));
     function menuOf() { return entry.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view'); }
     return settle().then(function () { return openMenu(entry); }).then(function () {
       var menu = menuOf();
@@ -2503,17 +2801,6 @@ window.runPreviewTests = function () {
       f.native.press('ArrowUp');
       inside(document.activeElement, menu, 'the last header menu item is not in view');
       visibleButtons(menu).forEach(function (b) { reachable(b, scroller, 'header menu item ' + b.textContent); });
-      visibleButtons(menu).pop().click();
-      var dialog = document.querySelector('.winv-theme-dialog');
-      assert(dialog, 'theme settings did not open');
-      var view = { left: scroller.getBoundingClientRect().left, right: scroller.getBoundingClientRect().right, top: 0, bottom: scroller.getBoundingClientRect().bottom };
-      inside(dialog, view, 'theme settings leave the panel');
-      assert(dialog.scrollHeight > dialog.clientHeight + 1, 'theme settings fit, so the small panel was not reproduced');
-      visibleButtons(dialog)[0].focus();
-      f.native.press('ArrowUp');
-      assert(document.activeElement.textContent === 'Apply', 'ArrowUp from the first setting did not reach Apply');
-      inside(document.activeElement, dialog, 'Apply is not scrolled into view');
-      visibleButtons(dialog).forEach(function (b) { reachable(b, view, 'setting ' + b.textContent); });
       f.native.press('Escape');
       return settle();
     }).then(function () {
@@ -2528,22 +2815,30 @@ window.runPreviewTests = function () {
     });
   });
 
+  // The panel grows by the room an open label editor asks for.
+  function giveRoom(entry, scroller) {
+    var room = entry.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view').__winvRoom;
+    if (room) scroller.style.height = scroller.offsetHeight + room - window.innerHeight + 'px';
+    return settle().then(function () { window.dispatchEvent(new Event('resize')); return settle(); });
+  }
+
   // Every popup over the extremes of the valid settings: the smallest (50%)
   // and default panel width, clip size 50% (minimum), 100, 150 and 200%
   // (maximum), a panel fitted to one clip and the default height, search on
   // and off, and the first and last clip of a scrolled list.
-  test('Command popups keep every control reachable across panel widths, clip sizes, heights, search and list ends', function (f) {
+  eachTheme('Command popups keep every control reachable across panel widths, clip sizes, heights, search and list ends', function (f) {
     var entries = [];
     for (var i = 0; i < 8; i++) entries.push(f.add('sweep-' + i, 'Clip number ' + i + ' with some longer text', i === 0 || i === 7));
     f.storage.setItem(storageKey('sweep-0'), 'First label');
     f.storage.setItem(storageKey('sweep-7'), 'Last label');
     addPinAction(entries[0]); addPinAction(entries[7]);
+    clearAll(f);
     var scroller = panelScroller(f, 360, 332), failures = [], notes = [], combos = [];
     [180, 360].forEach(function (width) {
       [50, 100, 150, 200].forEach(function (size) {
         ['one', 'default'].forEach(function (height) {
           [false, true].forEach(function (search) {
-            ['first', 'last'].forEach(function (end) { combos.push({ width: width, size: size, height: height, search: search, end: end }); });
+            ['first', 'last'].forEach(function (end) { combos.push({ parity: [width === 360, size / 50, height === 'one', search, end === 'last'].reduce(function (n, v) { return n + Number(v); }, 0), width: width, size: size, height: height, search: search, end: end }); });
           });
         });
       });
@@ -2553,17 +2848,17 @@ window.runPreviewTests = function () {
     function attempt(name, check) { try { check(); } catch (error) { failures.push(name + ': ' + error.message); } }
     function run(c) {
       var name = c.width + 'px ' + c.size + '% ' + c.height + (c.search ? ' search' : ' no-search') + ' ' + c.end;
-      var entry = c.end === 'first' ? entries[0] : entries[7], view, panel;
+      var entry = c.end === 'first' ? entries[0] : entries[7], view, height;
       function stage(label, next) {
         return function (value) {
           try { return Promise.resolve(next(value)).then(null, function (error) { failures.push(name + ' ' + label + ': ' + error.message); }); }
           catch (error) { failures.push(name + ' ' + label + ': ' + error.message); }
         };
       }
-      if (S().themeDialog) S().themeDialog();
+      if (S().themeMenu) S().themeMenu();
       scroller.style.height = '332px'; scroller.scrollTop = 0;
       f.host.style.width = c.width + 'px'; scroller.style.width = c.width + 'px';
-      script(command({clipboardSearch:c.search, itemScale:c.size}));
+      script(themed({clipboardSearch:c.search, itemScale:c.size, maxItems:c.height === 'one' ? 1 : 0}));
       return settle().then(function () {
         var top = scroller.getBoundingClientRect().top;
         // One visible clip: the list ends under the first clip.
@@ -2572,7 +2867,6 @@ window.runPreviewTests = function () {
         window.__winvPanelTweaks.runPassSync();
         var s = scroller.getBoundingClientRect(), footer = document.querySelector('.winv-theme-footer');
         view = { left: s.left, right: s.right, top: s.top, bottom: Math.min(s.bottom, window.innerHeight - footer.offsetHeight) };
-        panel = { left: s.left, right: s.right, top: 0, bottom: s.bottom };
         // Rows, chips and the search field.
         var row = entry.row.getBoundingClientRect(), text = entry.row.querySelector('.winv-preview-label') || entry.row.querySelector('.clipboard-history-items-list-item-text');
         attempt(name + ' row', function () { inside(entry.row, { left: s.left, right: s.right, top: -1e6, bottom: 1e6 }, 'row is wider than the panel'); });
@@ -2584,6 +2878,7 @@ window.runPreviewTests = function () {
         // The Alt digit chip is drawn in the row's right padding.
         var content = entry.row.querySelector('.clipboard-history-items-list-item-content');
         if (content && content.getBoundingClientRect().right > s.right + 1) notes.push(name + ': the Alt digit chip area is cut off');
+        height = scroller.style.height;
       }).then(stage('clip menu', function () { return openMenu(entry).then(function () {
         var menu = menuOf(entry);
         attempt(name + ' clip menu', function () {
@@ -2593,7 +2888,9 @@ window.runPreviewTests = function () {
         });
         f.native.press('Escape');
         return settle().then(function () { return entry.item.hideSecondaryViewAsync(); }).then(settle);
-      }); })).then(stage('label editor', function () { return openEditor(entry).then(function () {
+      }); })).then(stage('label editor', function () { return openEditor(entry).then(function () { return giveRoom(entry, scroller); }).then(function () {
+        var s = scroller.getBoundingClientRect();
+        view.bottom = Math.min(s.bottom, window.innerHeight - baseHintHeight());
         var menu = menuOf(entry), editor = menu && menu.querySelector('.winv-preview-editor');
         attempt(name + ' label editor', function () {
           assert(editor, 'label editor did not open');
@@ -2603,6 +2900,7 @@ window.runPreviewTests = function () {
         f.native.press('Escape');
         return settle().then(function () { return entry.item.hideSecondaryViewAsync(); }).then(settle);
       }); })).then(stage('header menu', function () {
+        scroller.style.height = height; view.bottom = Math.min(scroller.getBoundingClientRect().bottom, view.bottom);
         var more = f.host.querySelector('.winv-theme-more');
         more.click();
         var menu = document.querySelector('.winv-theme-menu');
@@ -2611,22 +2909,15 @@ window.runPreviewTests = function () {
           inside(menu, view, 'header menu leaves the panel');
           visibleButtons(menu).forEach(function (b) { reachable(b, view, 'header menu item ' + b.textContent); });
         });
-        if (!menu) return settle();
-        visibleButtons(menu).pop().click();
-        var dialog = document.querySelector('.winv-theme-dialog');
-        attempt(name + ' theme settings', function () {
-          assert(dialog, 'theme settings did not open');
-          inside(dialog, panel, 'theme settings leave the panel');
-          visibleButtons(dialog).forEach(function (b) { reachable(b, panel, 'setting ' + b.textContent); });
-        });
         f.native.press('Escape');
         return settle();
       }));
     }
     var chain = settle();
+    combos = sweep(combos);
     combos.forEach(function (c) { chain = chain.then(function () { return run(c); }); });
     return chain.then(function () {
-      samples.push({ name: 'Command popup sweep', combos: combos.length, notes: notes });
+      samples.push({ name: look.name + ' popup sweep', combos: combos.length, notes: notes });
       assert(!failures.length, failures.length + ' unreachable: ' + failures.join(' | '));
     });
   });
@@ -2653,19 +2944,19 @@ window.runPreviewTests = function () {
       f.add('fit-text', 'Plain clip text that is long enough to fill any row width', false),
       f.add('fit-image', 'Image', false, 'image')];
   }
-  // EdgeHTML reports the unscaled font size here, so the theme's 14 px is scaled by the clip size.
-  function emOf(size) { return 14 * size / 100; }
+  // EdgeHTML reports the unscaled font size here, so the theme's text size is scaled by the clip size.
+  function emOf(size) { return look.font * size / 100; }
   function fitOf(f) { return f.host.querySelector('.clipboard-history-items-list').getAttribute('data-winv-fit'); }
 
   // Readable means at least four times the font size, about eight characters
   // of Segoe UI. At 200% a pinned clip's text gets about three times its
   // font size, some six characters, with its pin mark still shown.
-  test('Command keeps clip text readable in the narrowest panel at every clip size, selected or not', function (f) {
+  eachTheme('Command keeps clip text readable in the narrowest panel at every clip size, selected or not', function (f) {
     var entries = fitEntries(f), widths = {}, failures = [], chain = settle();
     entries.forEach(addPinAction);
     windowsWrappers(f); f.host.style.width = '180px';
     [50, 100, 150, 200].forEach(function (size) {
-      chain = chain.then(function () { script(command({itemScale:size})); return settle(); }).then(function () {
+      chain = chain.then(function () { script(themed({itemScale:size})); return settle(); }).then(function () {
         window.__winvPanelTweaks.runPassSync();
         var em = emOf(size), min = (size === 200 ? 3 : 4) * em;
         widths[size + '% step'] = fitOf(f) || '0';
@@ -2688,55 +2979,72 @@ window.runPreviewTests = function () {
     });
     return chain.then(function () {
       // Width and theme changes recalculate the step.
-      f.host.style.width = '360px'; script(command({itemScale:100})); return settle();
+      f.host.style.width = '360px'; script(themed({itemScale:100})); return settle();
     }).then(function () {
       window.__winvPanelTweaks.runPassSync();
       if (fitOf(f) !== null) failures.push('the default width kept step ' + fitOf(f));
       f.host.style.width = '180px'; window.__winvPanelTweaks.runPassSync();
-      // The image row's caption beside its actions needs the smaller thumbnail.
-      if (fitOf(f) !== '2') failures.push('narrowing to 180 px at 100% gave step ' + fitOf(f));
+      // Command's image caption beside its actions needs the smaller thumbnail.
+      if (fitOf(f) !== look.step180) failures.push('narrowing to 180 px at 100% gave step ' + fitOf(f));
       script(Object.assign({}, config, {itemScale:200})); return settle();
     }).then(function () {
       if (fitOf(f) !== null || f.host.querySelector('[data-winv-fit]')) failures.push('Windows default kept a narrow-row step');
-      samples.push({ name: 'Command narrow row text at 180 px', widths: widths });
+      samples.push({ name: look.name + ' narrow row text at 180 px', widths: widths });
       assert(!failures.length, failures.join(' | '));
     });
   });
 
-  test('Command hides the Alt chips on narrow rows and Alt digits still paste', function (f) {
-    var first = f.add('alt-a', 'First clip text', false), second = f.add('alt-b', 'Second clip text', false);
+  eachTheme('Command shortens the Alt chips to their digit on narrow rows, clear of the text and the actions', function (f) {
+    var entries = [f.add('alt-a', 'First clip text that runs on past the end of a narrow row', false),
+      f.add('alt-b', 'Second clip text that runs on past the end of a narrow row', false), f.add('alt-c', 'Image', false, 'image')];
+    entries.forEach(addPinAction);
     windowsWrappers(f); f.host.style.width = '180px';
-    script(command({itemScale:100}));
-    return settle().then(function () {
-      window.__winvPanelTweaks.runPassSync();
-      assert(fitOf(f) === '1', 'narrow rows did not step down to hiding the Alt chip: ' + fitOf(f));
-      assert(second.row.getAttribute('data-winv-index') === '2', 'the second clip lost its shortcut number');
-      assert(getComputedStyle(second.row, ':after').display === 'none', 'the Alt chip still shows');
-      assert(parseFloat(getComputedStyle(second.row.querySelector('.clipboard-history-items-list-item-content')).paddingRight) < 12,
-        'the chip padding was not given back to the text');
+    var cases = [100, 150, 200].map(function (size) { return { size: size }; }).concat({ size: 100, rtl: true }, { size: 200, rtl: true }), steps = [];
+    return eachCase(cases, function (one, check) {
+      document.body.dir = one.rtl ? 'rtl' : 'ltr';
+      script(themed({itemScale:one.size}));
+      return settle().then(function () {
+        window.__winvPanelTweaks.runPassSync();
+        var step = +fitOf(f), k = one.size / 100;
+        steps.push(step);
+        check(step >= (one.size >= look.chipSize ? 1 : 0), 'narrow rows kept the whole Alt chip');
+        entries.forEach(function (e, i) {
+          var chip = getComputedStyle(e.row, ':after'), content = e.row.querySelector('.clipboard-history-items-list-item-content');
+          check(chip.display !== 'none' && String(chip.content).indexOf('Alt') < 0 === step >= 1, 'chip ' + (i + 1) + ' reads ' + chip.content + ' at step ' + step);
+          if (step < 1 || one.rtl) return;
+          // A digit is about eight units wide in every theme's font.
+          var row = e.row.getBoundingClientRect(), edge = row.right - [0, 8, 4, 2][step] * k, digit = edge - 8 * k;
+          check(content.getBoundingClientRect().right - parseFloat(getComputedStyle(content).paddingRight) <= digit + 1, 'the text of clip ' + (i + 1) + ' runs under its digit');
+          var actions = e.row.querySelector('.clipboard-history-items-list-item-actions-primary-view').getBoundingClientRect();
+          check(actions.right <= digit + 1, 'the actions of clip ' + (i + 1) + ' cover its digit');
+        });
+      });
+    }).then(function () {
+      document.body.dir = '';
+      assert(Math.max.apply(null, steps) >= 1, 'no row was narrow: ' + steps);
       altDigit(f, 2);
-      assert(second.item.selected === 1 && first.item.selected === 0, 'Alt+2 did not paste the second clip with the chips hidden');
-    });
+      assert(entries[1].item.selected === 1 && entries[0].item.selected === 0, 'Alt+2 did not paste the second clip');
+    }, function (error) { document.body.dir = ''; throw error; });
   });
 
-  test('Command rows keep their look at the default panel width', function (f) {
+  eachTheme('Command rows keep their look at the default panel width', function (f) {
     var entries = fitEntries(f), failures = [], chain = settle();
     windowsWrappers(f); f.host.style.width = '360px';
     // From 150% a focused image row's actions can leave its caption too
     // little room, depending on Windows' action glyphs.
     [50, 100].forEach(function (size) {
-      chain = chain.then(function () { script(command({itemScale:size})); return settle(); }).then(function () {
+      chain = chain.then(function () { script(themed({itemScale:size})); return settle(); }).then(function () {
         window.__winvPanelTweaks.runPassSync();
         var k = size / 100, plain = entries[1], image = entries[2];
         if (fitOf(f) !== null) failures.push(size + '% stepped to ' + fitOf(f));
         var content = getComputedStyle(plain.row.querySelector('.clipboard-history-items-list-item-content'));
-        if (Math.abs(parseFloat(content.paddingRight) - 58 * k) > 1 || Math.abs(parseFloat(content.paddingLeft) - 10 * k) > 1)
+        if (Math.abs(parseFloat(content.paddingRight) - look.end * k) > 1 || Math.abs(parseFloat(content.paddingLeft) - look.pad * k) > 1)
           failures.push(size + '% padding is ' + content.paddingLeft + ' ' + content.paddingRight);
         if (getComputedStyle(plain.row, ':after').display === 'none') failures.push(size + '% hides the Alt chip');
         var frame = image.row.querySelector('.clipboard-history-items-list-item-imageframe').getBoundingClientRect();
-        if (Math.abs(frame.width - 60 * k) > 1) failures.push(size + '% thumbnail is ' + Math.round(frame.width) + ' px');
+        if (Math.abs(frame.width - look.frame * k) > 1) failures.push(size + '% thumbnail is ' + Math.round(frame.width) + ' px');
         var actions = plain.row.querySelector('.clipboard-history-items-list-item-actions-primary-view').getBoundingClientRect();
-        if (Math.abs(plain.row.getBoundingClientRect().right - actions.right - 54 * k) > 1) failures.push(size + '% actions moved');
+        if (Math.abs(plain.row.getBoundingClientRect().right - actions.right - look.act * k) > 1) failures.push(size + '% actions moved');
       });
     });
     return chain.then(function () { assert(!failures.length, failures.join(' | ')); });
@@ -2758,17 +3066,17 @@ window.runPreviewTests = function () {
   // 150 px and the default height, search on and off, first and last clip.
   // Each case types a draft, tabs through every button and back, scrolls the
   // popup and its buttons to both ends, then saves, cancels or clears.
-  test('Command keeps the label editor and its draft while Tab and scrolling move through its buttons', function (f) {
+  [180, 360].forEach(function (width) { eachTheme('Command keeps the label editor and its draft while Tab and scrolling move through its buttons at ' + width + ' px', function (f) {
     var entries = [], failures = [], combos = [], ids = ['ed-0', 'ed-7'];
     for (var i = 0; i < 8; i++) entries.push(f.add(i === 0 ? 'ed-0' : i === 7 ? 'ed-7' : 'ed-' + i, 'Clip number ' + i + ' with some longer text', i === 0 || i === 7));
     addPinAction(entries[0]); addPinAction(entries[7]);
     var scroller = panelScroller(f, 360, 332);
-    [180, 360].forEach(function (width) {
+    [width].forEach(function (width) {
       [50, 100, 150, 200].forEach(function (size) {
         ['one', 150, 'default'].forEach(function (height) {
           [false, true].forEach(function (search) {
             ['first', 'last'].forEach(function (end) {
-              combos.push({ width: width, size: size, height: height, search: search, end: end, action: ['save', 'cancel', 'clear'][combos.length % 3] });
+              combos.push({ parity: [width === 360, size / 50, height === 'one', search, end === 'last'].reduce(function (n, v) { return n + Number(v); }, 0), width: width, size: size, height: height, search: search, end: end, action: ['save', 'cancel', 'clear'][combos.length % 3] });
             });
           });
         });
@@ -2792,7 +3100,7 @@ window.runPreviewTests = function () {
       ids.forEach(function (key) { f.storage.setItem(storageKey(key), 'Label of ' + key); });
       f.host.style.width = c.width + 'px'; scroller.style.width = c.width + 'px';
       scroller.style.height = '332px'; scroller.scrollTop = 0;
-      script(command({clipboardSearch:c.search, itemScale:c.size}));
+      script(themed({clipboardSearch:c.search, itemScale:c.size, maxItems:c.height === 'one' ? 1 : 0}));
       return settle().then(function () {
         if (c.height === 'one') scroller.style.height = Math.ceil(entries[0].row.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top + 2) + 'px';
         else if (c.height === 150) scroller.style.height = '150px';
@@ -2800,7 +3108,9 @@ window.runPreviewTests = function () {
         window.__winvPanelTweaks.runPassSync();
         f.native.stats.collapses = 0;
         return afterFrames();
-      }).then(function () { return openEditor(entry); }).then(function (input) { return type(input, draft); }).then(afterFrames).then(function () {
+      }).then(function () { return openEditor(entry); }).then(function (input) {
+        return giveRoom(entry, scroller).then(function () { return type(input, draft); });
+      }).then(afterFrames).then(function () {
         if (!check('typing')) return;
         var steps = Promise.resolve();
         [1, 2, 3, 4].forEach(function (n) {
@@ -2856,17 +3166,18 @@ window.runPreviewTests = function () {
       });
     }
     var chain = settle();
+    combos = sweep(combos);
     combos.forEach(function (c, index) { chain = chain.then(function () { return run(c, index); }); });
     return chain.then(function () {
       assert(!failures.length, failures.length + ' of ' + combos.length + ' cases failed: ' + failures.slice(0, 8).join(' | '));
     });
-  });
+  }); });
 
-  test('Command still closes the label editor for Escape, a deleted clip, a hidden panel and a history without the clip', function (f) {
+  eachTheme('Command still closes the label editor for Escape, a deleted clip, a hidden panel and a history without the clip', function (f) {
     var entry = f.add('close-a', 'First clip text'), other = f.add('close-b', 'Second clip text', false);
     f.storage.setItem(storageKey('close-a'), 'Saved');
     windowsWrappers(f);
-    script(command());
+    script(themed());
     function start() {
       f.native.stats.collapses = 0;
       return openEditor(entry).then(function (input) { return type(input, 'Unsaved'); }).then(afterFrames);
@@ -2896,12 +3207,12 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command keeps a menu where the wheel left it and reveals the item the next arrow key focuses', function (f) {
+  eachTheme('Command keeps a menu where the wheel left it and reveals the item the next arrow key focuses', function (f) {
     var entry = f.add('wheel-label', 'secret original token');
     f.storage.setItem(storageKey(entry.item.id), 'Work email');
     addPinAction(entry);
     var scroller = panelScroller(f, 360, 150);
-    script(command({clipboardSearch:false, minItems:1, maxItems:1}));
+    script(themed({clipboardSearch:false, minItems:1, maxItems:1}));
     return settle().then(function () { return openMenu(entry); }).then(function () {
       var menu = popupOf(entry);
       assert(menu.scrollHeight > menu.clientHeight + 1, 'the menu fits, so it cannot scroll');
@@ -2926,13 +3237,13 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command does not read a clip deleted while the lookup is pending when the filter hides every row', function (f) {
+  eachTheme('Command does not read a clip deleted while the lookup is pending when the filter hides every row', function (f) {
     var image = f.add('pend-image', 'Image', false, 'image'), other = f.add('pend-text', 'Alpha text', false);
     var reads = [], answer;
     window.NativeBridge_8 = { getClipboardItemsAsync: function () {
       return new Promise(function (resolve) { answer = resolve; });
     } };
-    script(command());
+    script(themed());
     return settle().then(function () {
       assert(typeof answer === 'function', 'the history lookup did not start');
       return typeSearch(f, 'zzz');
@@ -2949,7 +3260,7 @@ window.runPreviewTests = function () {
     }, function (error) { delete window.NativeBridge_8; throw error; });
   });
 
-  test('Command reads clip details only for clips without a label and forgets clips that leave the history', function (f) {
+  eachTheme('Command reads clip details only for clips without a label and forgets clips that leave the history', function (f) {
     var image = f.add('meta-image', 'Image', false, 'image'), labeled = f.add('meta-label', 'secret original token');
     f.storage.setItem(storageKey(labeled.item.id), 'Work email');
     var reads = [], lists = 0, pending = [], errorsBefore = errors.length;
@@ -2967,7 +3278,7 @@ window.runPreviewTests = function () {
     } };
     function caption(entry) { return entry.row.querySelector('.clipboard-history-items-list-item-content').getAttribute('data-winv-caption'); }
     function release() { var go = pending; pending = []; go.forEach(function (resolve) { resolve(); }); return settle(); }
-    script(command({clipboardSearch:false}));
+    script(themed({clipboardSearch:false}));
     return settle().then(function () {
       assert(lists === 1, 'the history was not read for the image');
       assert(reads.join() === 'meta-image', 'a labeled clip was read: ' + reads.join());
@@ -3021,7 +3332,7 @@ window.runPreviewTests = function () {
 
   // Saving fails, then works: the editor, its draft and the field stay, and
   // Save can be pressed again in the shortest editors.
-  test('Command keeps the label editor, its draft and a reachable Save when saving fails, and a retry saves', function (f) {
+  eachTheme('Command keeps the label editor, its draft and a reachable Save when saving fails, and a retry saves', function (f) {
     var entries = [], failures = [], combos = [];
     for (var i = 0; i < 8; i++) entries.push(f.add('sf-' + i, 'Clip number ' + i + ' with some longer text', i === 0 || i === 7));
     addPinAction(entries[0]); addPinAction(entries[7]);
@@ -3057,7 +3368,7 @@ window.runPreviewTests = function () {
       ids().forEach(function (key) { f.storage.setItem(storageKey(key), 'Label of ' + key); });
       f.host.style.width = c.width + 'px'; scroller.style.width = c.width + 'px';
       scroller.style.height = '332px'; scroller.scrollTop = 0;
-      script(command({clipboardSearch:false, itemScale:c.size}));
+      script(themed({clipboardSearch:false, itemScale:c.size}));
       return settle().then(function () {
         scroller.style.height = c.height + 'px';
         if (c.end === 'last') scroller.scrollTop = scroller.scrollHeight;
@@ -3108,7 +3419,7 @@ window.runPreviewTests = function () {
     });
   });
 
-  test('Command does not read a clip the filter hides and reads it once the filter clears', function (f) {
+  eachTheme('Command does not read a clip the filter hides and reads it once the filter clears', function (f) {
     var image = f.add('filt-image', 'Image', false, 'image'), other = f.add('filt-text', 'Alpha text', false);
     var reads = [], answer, pending = [];
     function caption() { return image.row.querySelector('.clipboard-history-items-list-item-content').getAttribute('data-winv-caption'); }
@@ -3123,7 +3434,7 @@ window.runPreviewTests = function () {
     } };
     function release() { var go = pending; pending = []; go.forEach(function (done) { done(); }); return settle(); }
     function clear() { searchInput(f).focus(); f.native.press('Escape'); return settle(); }
-    script(command());
+    script(themed());
     return settle().then(function () {
       assert(typeof answer === 'function', 'the history lookup did not start');
       return typeSearch(f, 'Alpha');
@@ -3160,14 +3471,14 @@ window.runPreviewTests = function () {
     }, function (error) { delete window.NativeBridge_8; throw error; });
   });
 
-  test('themes keep Windows tabs, the hidden tabs and the hidden tab row', function (f) {
+  eachTheme('Command keeps Windows tabs, the hidden tabs and the hidden tab row', function (f) {
     f.add('tabs', 'Text');
     var nav = document.createElement('div'), gif = document.createElement('div'), emoji = document.createElement('div');
     nav.className = 'expanded-view-navigation';
     gif.id = 'navigation-menu-item-container-gif'; emoji.id = 'navigation-menu-item-container-emoji';
     gif.textContent = emoji.textContent = 'tab';
     nav.appendChild(emoji); nav.appendChild(gif); document.body.appendChild(nav);
-    script(command({hidden:['gif']}));
+    script(themed({hidden:['gif']}));
     return settle().then(function () {
       assert(document.body.classList.contains('winv-theme-on'),'theme is off');
       assert(getComputedStyle(nav).display !== 'none' && emoji.offsetWidth > 0,'theme hid the Windows tabs');
@@ -3175,7 +3486,7 @@ window.runPreviewTests = function () {
       assert(getComputedStyle(nav).color !== '' && document.body.classList.contains('winv-theme'),'tabs are not themed');
       // With every tab hidden, the row's own rule still removes it under a theme.
       nav.setAttribute('data-winv-hidden-row', ''); nav.hidden = true;
-      script(command({hidden:['recent','emoji','gif','kaomoji','symbol'], hideTabRow:true}));
+      script(themed({hidden:['recent','emoji','gif','kaomoji','symbol'], hideTabRow:true}));
       return settle();
     }).then(function () {
       assert(getComputedStyle(nav).display === 'none','theme showed the hidden tab row');
@@ -3184,64 +3495,1617 @@ window.runPreviewTests = function () {
     }, function (error) { nav.parentNode.removeChild(nav); throw error; });
   });
 
-  test('theme menu clears history and opens settings', function (f) {
+  eachTheme('Command title names the view that shows, and starts where the tabs and rows do', function (f) {
+    f.add('ti-a', 'First', false); f.add('ti-b', 'Second', false);
+    var other = document.createElement('div');
+    other.className = 'expanded-view-content';
+    other.innerHTML = '<ul><li class="expanded-view-list-item">emoji</li></ul>';
+    windowsWrappers(f); clearAll(f);
+    document.getElementById('viewmodel-css-variables').textContent = ':root{--expanded-view-scale-ratio:1;--debug-text-scale-factor:1}';
+    function title() { return f.storeMessages.filter(function (m) { return m.op === 'paint'; }).pop().id; }
+    script(themed({clipboardSearch:false}));
+    return settle().then(function () {
+      assert(title() === look.title + (look.text || 'Clipboard') + (look.cursor || '') + '|Win+V', 'wrong title: ' + title());
+      var header = f.host.querySelector('.category-header-container'), box = f.host.getBoundingClientRect();
+      var inset = Number(look.title.split('|')[3]), all = header.querySelector('.winv-theme-all');
+      var left = all.getBoundingClientRect().left + parseFloat(getComputedStyle(all).paddingLeft) - box.left;
+      // Terminal's brackets stand outside the line its texts share.
+      assert(Math.abs(left + (look.bracket || 0) - inset) < 1.5, 'All starts at ' + left + ' instead of ' + inset);
+      f.host.style.display = 'none'; document.body.appendChild(other);
+      window.__winvPanelTweaks.runPassSync();
+      return settle();
+    }).then(function () {
+      assert(title() === look.title + (look.other || 'Emoji and more') + '|Win+.', 'wrong title over another tab: ' + title());
+      document.body.removeChild(other); f.host.style.display = '';
+      window.__winvPanelTweaks.runPassSync();
+      return settle();
+    }).then(function () {
+      assert(title() === look.title + (look.text || 'Clipboard') + (look.cursor || '') + '|Win+V', 'the title did not come back');
+    });
+  });
+
+  // Windows empties the clipboard's list and builds it again on every open
+  // (viewLists([]), then the fetched history), as new objects and elements.
+  function reopening(f) {
+    var items = f.list.items().slice(), frames = [], watching = 0;
+    f.enableNativeTemplate({ markup: f.entries()[0].markup });
+    return {
+      empty: function () { f.replace(null); },
+      fill: function () {
+        var next = Object.assign({}, f.list, { items: ko.observableArray(items.slice()) });
+        f.replace(next);
+      },
+      raw: function () {
+        return Array.prototype.filter.call(f.host.querySelectorAll('.clipboard-history-items-list-item'), function (row) {
+          if (getComputedStyle(row).display === 'none') return false;
+          return !row.hasAttribute('data-winv-row') || !row.parentNode.classList.contains('winv-theme-list') || !document.body.classList.contains('winv-theme-on');
+        }).length;
+      },
+      // Counts native rows in every frame, before the page paints it.
+      watch: function () {
+        var api = this;
+        (function frame() { frames.push(api.raw()); watching = requestAnimationFrame(frame); })();
+      },
+      painted: function () { cancelAnimationFrame(watching); return { frames: frames.length, raw: frames.filter(Boolean).length }; }
+    };
+  }
+  function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+  function themeShown() { return document.body.classList.contains('winv-theme-on') && !!document.querySelector('.winv-theme-footer'); }
+  // What the mod runs in the page each time the panel opens.
+  function openPanel(pinned) { window.eval(scalingAssets.panelOpen + !!pinned + ',false)'); }
+  function complete(f, count) {
+    return Array.prototype.filter.call(f.host.querySelectorAll('.winv-theme-list > li[data-winv-row]'), function (row) {
+      return getComputedStyle(row).display !== 'none' && row.hasAttribute('data-winv-index');
+    }).length === count;
+  }
+  eachTheme('Command styles the list Windows rebuilds on each open before the page can paint it', function (f) {
+    for (var i = 0; i < 4; i++) f.add('re-' + i, 'Clip ' + i, false);
+    var open = reopening(f), rounds = 0;
+    script(themed());
+    function round() {
+      open.empty();
+      return settle().then(function () {
+        assert(document.body.classList.contains('winv-theme-on') && document.querySelector('.winv-theme-footer'),
+          'the theme left the panel while Windows reloads the list');
+        open.fill();
+        assert(open.raw() === 4, 'the fixture did not build native rows');
+        // Mutation observers run before the next task, so before any paint.
+        return Promise.resolve().then(function () {}).then(function () {
+          assert(open.raw() === 0, open.raw() + ' native rows could be painted');
+          return settle();
+        });
+      }).then(function () {
+        assert(open.raw() === 0 && f.host.querySelectorAll('li[data-winv-index]').length === 4, 'the rows are not complete');
+        if (++rounds < 3) return round();
+      });
+    }
+    return settle().then(round).then(function () {
+      // Another view's empty list is not the clipboard's.
+      var S = window.__winvPanelTweaks, tab = S.otherTab;
+      S.otherTab = function () { return true; };
+      open.empty();
+      return settle().then(function () {
+        S.otherTab = tab;
+        assert(!document.body.classList.contains('winv-theme-on') && !document.querySelector('.winv-theme-footer'),
+          'the theme stayed on over another view');
+      });
+    });
+  });
+
+  test('A theme keeps the details of clips that are still there when Windows rebuilds the list, and forgets the rest', function (f) {
+    f.add('kept', 'Image', false, 'image'); f.add('gone', 'Image', false, 'image');
+    var lists = 0, open = reopening(f), first = f.list.items()[0];
+    function clip(id) {
+      return { id: id, data: { availableFormats: { size: 1, 0: 'HTML Format' }, getHtmlFormatAsync: function () {
+        return Promise.resolve('<img src="https://images.example/' + id + '.png">');
+      } } };
+    }
+    window.NativeBridge_8 = { getClipboardItemsAsync: function () { lists++; return Promise.resolve([clip('kept'), clip('gone')]); } };
+    function captions() {
+      return Array.prototype.map.call(f.host.querySelectorAll('.clipboard-history-items-list-item-content'), function (c) { return c.getAttribute('data-winv-caption'); }).join();
+    }
+    script(themed({clipboardSearch:false}));
+    return settle().then(settle).then(function () {
+      assert(captions() === 'kept.png,gone.png', 'the details were not read: ' + captions());
+      lists = 0; open.empty();
+      return settle();
+    }).then(function () {
+      open.fill();
+      return Promise.resolve().then(function () {}).then(function () {
+        assert(captions() === 'kept.png,gone.png', 'the details came late after a reload: ' + captions());
+        return settle();
+      });
+    }).then(function () {
+      assert(lists === 0, 'the details were read again');
+      f.replace(null);
+      return settle();
+    }).then(function () {
+      f.replace(Object.assign({}, f.list, { items: ko.observableArray([first]) }));
+      return settle();
+    }).then(function () { open.empty(); return settle(); }).then(function () { open.fill(); return settle().then(settle); }).then(function () {
+      assert(lists === 1 && captions() === 'kept.png,gone.png', 'a clip that left the history was not forgotten: ' + lists + ' ' + captions());
+      delete window.NativeBridge_8;
+    }, function (error) { delete window.NativeBridge_8; throw error; });
+  });
+
+  eachTheme('Command keeps working when a row it cannot read never gets styled', function (f) {
+    f.add('odd-a', 'Clip', false);
+    script(themed());
+    return settle().then(function () {
+      var S = window.__winvPanelTweaks, observed = 0, list = f.host.querySelector('.clipboard-history-items-list');
+      var watch = new MutationObserver(function () { observed++; });
+      watch.observe(document.body, { childList: true, subtree: true, attributes: true });
+      var odd = document.createElement('li');
+      odd.className = 'expanded-view-list-item clipboard-history-items-list-item';
+      odd.setAttribute('ux-test-class', 'expanded-view-list-item');
+      list.appendChild(odd);
+      return settle().then(settle).then(function () {
+        watch.disconnect(); list.removeChild(odd);
+        assert(S === window.__winvPanelTweaks && observed < 12, 'an unreadable row kept the page busy: ' + observed);
+      });
+    });
+  });
+
+  eachTheme('Command paints no native row in any frame of a slow, quick, interrupted or Pinned opening', function (f) {
+    for (var i = 0; i < 4; i++) f.add('fr-' + i, 'Clip ' + i, i === 1);
+    var open = reopening(f);
+    script(themed());
+    return settle().then(function () {
+      open.watch();
+      openPanel(); open.empty();
+      return wait(400);
+    }).then(function () {
+      assert(themeShown(), 'the theme left while a slow list loads');
+      open.fill();
+      return settle();
+    }).then(function () {
+      assert(complete(f, 4), 'a slow opening is not complete');
+      // Closed and opened again before the first list is there.
+      openPanel(); open.empty(); openPanel(); open.empty(); open.fill(); open.empty();
+      return turn();
+    }).then(function () {
+      open.fill(); openPanel(); open.empty(); open.fill();
+      return settle();
+    }).then(function () {
+      assert(complete(f, 4) && document.querySelectorAll('.winv-theme-footer').length === 1, 'quick reopening is not complete');
+      openPanel(true); open.empty();
+      return turn();
+    }).then(function () { open.fill(); return settle(); }).then(function () {
+      assert(complete(f, 1), 'a Pinned opening is not complete');
+      openPanel(); open.empty(); open.fill();
+      return settle();
+    }).then(function () {
+      var seen = open.painted();
+      assert(complete(f, 4), 'the Pinned view stayed on');
+      assert(seen.frames > 20 && !seen.raw, seen.raw + ' of ' + seen.frames + ' frames show native rows');
+    });
+  });
+
+  eachTheme('Command gives the panel back when the history is empty or never loads, and takes it again with the next list', function (f) {
+    f.add('nl-a', 'One', false); f.add('nl-b', 'Two', true);
+    var open = reopening(f), shown = ko.observable(true);
+    f.owner.parentViewModel.isLastShowHideEventShow = shown;
+    script(themed());
+    return settle().then(function () {
+      f.replace({ id: 'message', items: ko.observableArray([]), config: { datasource: 7, header: { template: ko.observable('category-header-template') } },
+        messageViewModel: { resultStatus: 2 } });
+      return settle();
+    }).then(function () {
+      assert(!themeShown() && !document.querySelector('.winv-theme-footer'), 'key hints stay over an empty history');
+      open.fill();
+      return settle();
+    }).then(function () {
+      assert(themeShown() && complete(f, 2), 'the theme did not come back after an empty history');
+      // Reading the history fails: Windows leaves its lists empty.
+      openPanel(); open.empty();
+      return wait(2500);
+    }).then(function () {
+      assert(themeShown(), 'a slow list lost the theme too early');
+      return wait(900);
+    }).then(function () {
+      assert(!document.body.classList.contains('winv-theme-on') && !document.querySelector('.winv-theme-footer'), 'key hints stay when the list never comes');
+      assert(document.body.classList.contains('winv-theme'), 'the panel lost its colors');
+      openPanel(); open.empty(); open.fill();
+      return Promise.resolve().then(function () {}).then(function () {
+        assert(open.raw() === 0, 'native rows show after a failed opening');
+        return settle();
+      });
+    }).then(function () {
+      assert(themeShown() && complete(f, 2), 'the next opening is not complete');
+    });
+  });
+
+  eachTheme('Command waits with a panel that closes while the list loads, and is ready at the next opening', function (f) {
+    f.add('cl-a', 'One', false); f.add('cl-b', 'Two', false);
+    var open = reopening(f), shown = ko.observable(true);
+    f.owner.parentViewModel.isLastShowHideEventShow = shown;
+    script(themed());
+    return settle().then(function () {
+      openPanel(); open.empty();
+      return settle();
+    }).then(function () {
+      shown(false);
+      return wait(3200);
+    }).then(function () {
+      assert(themeShown(), 'the closed panel lost the theme');
+      shown(true); openPanel(); open.empty();
+      return settle();
+    }).then(function () {
+      assert(themeShown(), 'the theme is off when the panel opens again');
+      open.fill();
+      return settle();
+    }).then(function () {
+      assert(complete(f, 2), 'the next opening is not complete');
+      // The list can also come while the panel is closed.
+      openPanel(); open.empty(); shown(false); open.fill();
+      return settle();
+    }).then(function () {
+      assert(themeShown() && complete(f, 2), 'a list that came after closing was not drawn');
+    });
+  });
+
+  eachTheme('Command can be changed or unloaded while the list loads, without leaving anything behind', function (f) {
+    f.add('un-a', 'One', false); f.add('un-b', 'Two', true);
+    var open = reopening(f), mine = look, others = Object.keys(LOOKS).map(function (key) { return LOOKS[key]; });
+    var next = others[(others.indexOf(mine) + 1) % others.length];
+    function back() { return getComputedStyle(document.body).backgroundColor; }
+    script(themed());
+    return settle().then(function () {
+      // With the list there, and while the next one loads.
+      look = next; script(themed()); look = mine;
+      return settle();
+    }).then(function () {
+      assert(back() === next.dark && complete(f, 2), 'the theme did not change while the panel is open');
+      open.empty();
+      return turn();
+    }).then(function () {
+      script(themed());
+      return settle();
+    }).then(function () {
+      assert(back() === mine.dark && document.querySelectorAll('#winv-theme-style').length === 1, 'the theme did not change while the list loads');
+      open.fill();
+      return Promise.resolve().then(function () {}).then(function () {
+        assert(open.raw() === 0, 'native rows show after a theme change');
+        return settle();
+      });
+    }).then(function () {
+      assert(themeShown() && complete(f, 2), 'the list is not complete after a theme change');
+      openPanel(); open.empty();
+      return turn();
+    }).then(function () {
+      script(scalingAssets.restore);
+      assert(!themeArtifacts() && !window.__winvPanelTweaks, 'unloading while the list loads left theme state');
+      open.fill();
+      return wait(3200);
+    }).then(function () {
+      assert(!themeArtifacts() && !f.host.querySelector('[data-winv-index],[data-winv-row]') && !window.__winvPanelTweaks, 'something ran after the unload');
+      // The other way round: to Windows default while the list loads.
+      script(themed());
+      return settle();
+    }).then(function () {
+      open.empty();
+      return turn();
+    }).then(function () {
+      script(themed({theme:undefined})); open.fill();
+      return settle();
+    }).then(function () {
+      assert(!themeArtifacts() && f.host.querySelectorAll('li[data-winv-index]').length === 2, 'Windows default is not native after a change while loading');
+    });
+  });
+
+  eachTheme('Command leaves the panel to Emoji and comes back, with the tabs in one place', function (f) {
+    f.add('em-a', 'One', false); f.add('em-b', 'Two', false);
+    document.getElementById('viewmodel-css-variables').textContent = ':root{--expanded-view-scale-ratio:1;--debug-text-scale-factor:1}';
+    var open = reopening(f), nav = root.navigationMenuViewModel, saved = nav.navigationMenuItems;
+    function item(id, on) { return { id: ko.observable(id), isSelected: ko.observable(on), shouldBeHidden: ko.observable(false) }; }
+    var emoji = item('emoji', false), clips = item('clipboard', true);
+    nav.navigationMenuItems = ko.observableArray([emoji, clips]);
+    var top = document.createElement('div');
+    top.className = 'expanded-view-top-container';
+    top.innerHTML = '<div class="expanded-view-navigation"><div class="navigation-menu-item"><span class="navigation-menu-item-text">x</span></div></div>';
+    f.host.insertBefore(top, f.host.firstChild);
+    var icon = top.querySelector('.navigation-menu-item-text');
+    function place() { return Math.round((icon.getBoundingClientRect().top - top.getBoundingClientRect().top) * 10) / 10; }
+    var nativeHeight = top.getBoundingClientRect().height, tabs;
+    function select(which) { emoji.isSelected(which === emoji); clips.isSelected(which === clips); }
+    script(themed());
+    return settle().then(function () {
+      assert(themeShown(), 'the theme is off');
+      tabs = place();
+      // Windows empties the lists, then fills Emoji's.
+      select(emoji); open.empty();
+      return settle();
+    }).then(function () {
+      assert(!themeShown() && !document.querySelector('.winv-theme-footer'), 'key hints stay on Emoji');
+      assert(place() === tabs, 'the tabs move on Emoji: ' + place() + ' instead of ' + tabs);
+      assert(Math.abs(top.getBoundingClientRect().height - nativeHeight) < 1, 'Emoji starts at another height: ' + top.getBoundingClientRect().height + ' instead of ' + nativeHeight);
+      select(clips); open.empty(); open.fill();
+      return Promise.resolve().then(function () {}).then(function () {
+        assert(open.raw() === 0, 'native rows show on the way back');
+        return settle();
+      });
+    }).then(function () {
+      assert(themeShown() && complete(f, 2) && place() === tabs, 'the list is not complete after Emoji');
+    }).then(function () { nav.navigationMenuItems = saved; }, function (error) { nav.navigationMenuItems = saved; throw error; });
+  });
+
+  // Compact is light in both of Windows' modes. Windows' own content takes its
+  // colors from variables on the page's root; every one is a marker here, so
+  // any part that still followed Windows' dark mode would show it.
+  var MARK = 'rgb(1, 2, 3)';
+  function windowsColorNames() {
+    var names = {}, css = document.querySelector('style').textContent, found, find = /var\((--[\w-]+)/g;
+    while ((found = find.exec(css))) if (/color|background|border|hover|pressed|-rest|placeholder|separator|text-on/.test(found[1]) && !/size/.test(found[1])) names[found[1]] = true;
+    return Object.keys(names);
+  }
+  function windowsDark(names) {
+    var style = document.head.insertBefore(document.createElement('style'), document.head.firstChild.nextSibling);
+    style.textContent = ':root{' + names.map(function (name) { return name + ':' + MARK; }).join(';') + '}';
+    return style;
+  }
+  function windowsValue(name) { return getComputedStyle(document.body).getPropertyValue(name).replace(/^\s+|\s+$/g, ''); }
+  function rgba(color) {
+    var parts = /rgba?\(([^)]+)\)/.exec(color);
+    if (color === 'transparent' || !parts) return [0, 0, 0, 0];
+    parts = parts[1].split(',').map(parseFloat);
+    return [parts[0], parts[1], parts[2], parts.length > 3 ? parts[3] : 1];
+  }
+  function behind(node) {
+    var layers = [], color = [255, 255, 255];
+    for (; node && node.nodeType === 1; node = node.parentNode) {
+      var back = rgba(getComputedStyle(node).backgroundColor);
+      layers.push(back); if (back[3] === 1) break;
+    }
+    layers.reverse().forEach(function (layer) { color = color.map(function (value, i) { return layer[i] * layer[3] + value * (1 - layer[3]); }); });
+    return color;
+  }
+  // The parts of Windows' other tabs, with its own classes.
+  var OTHER_TABS = '<div class="expanded-view-top-container"><div class="expanded-view-navigation">' +
+      '<div class="navigation-menu-item"><span class="navigation-menu-item-text">a</span></div>' +
+      '<div class="navigation-menu-item navigation-menu-item-selected"><span class="navigation-menu-item-text navigation-menu-item-text-selected">b</span>' +
+      '<div class="navigation-menu-item-selected-container"><div class="navigation-menu-item-selected-highlight" data-fill></div></div></div></div>' +
+      '<div class="search-box-container" data-fill><input class="search-box-input" value="cat"></div></div>' +
+    '<div class="category-header-container"><span class="category-header-text">Symbols</span><button class="category-header-action-content">More</button></div>' +
+    '<ul class="symbol-items-grid"><li class="expanded-view-list-item symbol-items-grid-item" tabindex="0" data-fill>+</li></ul>' +
+    '<ul class="kaomoji-items-grid"><li class="expanded-view-list-item kaomoji-items-grid-item" tabindex="0" data-fill>:-)</li></ul>' +
+    '<div class="expanded-view-messageview"><span class="expanded-view-messageview-titletext">Nothing here</span>' +
+      '<span class="expanded-view-messageview-bodytext">Copy something</span><span class="expanded-view-messageview-linkText">Learn more</span>' +
+      '<button class="expanded-view-messageview-actiontext">Turn on</button></div>' +
+    '<div class="tooltip-view" data-fill><span>Tip</span></div>' +
+    '<div class="flyout-action-menu-action-list" data-fill><span>Tone</span></div>';
+  test('Compact makes every part Windows draws light while Windows is dark, and gives the colors back', function (f) {
+    look = LOOKS.Compact;
+    f.add('ld-a', 'One', false); f.add('ld-b', 'Two', true);
+    var names = windowsColorNames(), dark = windowsDark(names), failures = [];
+    var other = f.host.appendChild(document.createElement('div'));
+    other.innerHTML = OTHER_TABS;
+    function left() { return names.filter(function (name) { return windowsValue(name) === MARK; }); }
+    function done(error) { dark.parentNode.removeChild(dark); if (other.parentNode) other.parentNode.removeChild(other); if (error) throw error; }
+    script(themed({lightTheme:false}));
+    return settle().then(function () {
+      assert(names.length > 40, 'Windows\' color variables were not found: ' + names.length);
+      assert(!left().length, 'still Windows\' dark colors: ' + left().join(', '));
+      assert(getComputedStyle(document.body).backgroundColor === look.light, 'the panel is not light');
+      each(other.querySelectorAll('*'), function (node) {
+        var css = getComputedStyle(node), text = node.tagName === 'INPUT' ? node.value : node.children.length ? '' : node.textContent, back = behind(node);
+        ['color', 'backgroundColor', 'borderTopColor', 'borderBottomColor'].forEach(function (key) {
+          if (css[key] === MARK) failures.push(node.className + ' ' + key + ' follows Windows');
+        });
+        if (text && contrast(rgba(css.color), back) < 4.5) failures.push(node.className + ' text ' + css.color + ' on ' + back + ' is ' + contrast(rgba(css.color), back).toFixed(2));
+        if (node.hasAttribute('data-fill') && !node.classList.contains('navigation-menu-item-selected-highlight') &&
+          Math.min.apply(null, back) < 180) failures.push(node.className + ' is dark: ' + back);
+        if (node.classList.contains('navigation-menu-item-selected-highlight') && contrast(back, rgba(look.light)) < 3) failures.push('the selected mark is hard to see');
+      });
+      assert(!failures.length, failures.join('; '));
+      // Another theme keeps Windows' colors for what it does not draw itself.
+      script(themed({theme:'command'}));
+      return settle();
+    }).then(function () {
+      assert(windowsValue('--default-button-rest') === MARK && windowsValue('--search-box-background') === MARK, 'Command kept Compact\'s light colors');
+      script(themed({theme:'compact'}));
+      return settle();
+    }).then(function () {
+      assert(!left().length, 'Compact did not take the colors again');
+      script(themed({theme:undefined}));
+      return settle();
+    }).then(function () {
+      assert(left().length === names.length, 'Windows default did not get its colors back');
+      script(themed({theme:'compact'}));
+      return settle();
+    }).then(function () {
+      script(scalingAssets.restore);
+      assert(left().length === names.length && !themeArtifacts(), 'unloading did not give Windows its colors back');
+    }).then(function () { done(); }, done);
+  });
+
+  test('Compact looks the same with Windows dark and light, also where Windows draws the text', function (f) {
+    look = LOOKS.Compact;
+    var entry = f.add('sm-a', 'One'), dark = windowsDark(windowsColorNames()), seen = {};
+    f.storage.setItem(storageKey(entry.item.id), 'Work email');
+    f.add('sm-b', '#E97752', false); f.add('sm-c', 'git status', false);
+    clearAll(f);
+    function colorsOf(light) {
+      f.storeMessages = [];
+      script(themed({lightTheme:light}));
+      var out = [], input, menu;
+      function note(node, pseudo) {
+        // Windows writes in text fields itself, once it is ready; see below.
+        if (node.tagName === 'INPUT') return;
+        var css = getComputedStyle(node, pseudo);
+        out.push([node.className || node.tagName, pseudo || '', css.color, css.backgroundColor, css.borderTopColor, css.borderBottomColor, css.boxShadow].join(' '));
+      }
+      function all(root) { note(root); each(root.querySelectorAll('*'), function (node) { note(node); note(node, ':before'); note(node, ':after'); }); }
+      return settle().then(function () {
+        entry.row.focus();
+        all(document.querySelector('.winv-theme-header-host')); all(entry.row.parentNode); all(document.querySelector('.winv-theme-footer'));
+        document.querySelector('.winv-theme-more').click();
+        all(document.querySelector('.winv-theme-menu'));
+        f.native.press('Escape');
+        return typeSearch(f, 'e');
+      }).then(function () {
+        var box = f.native.bridge.box;
+        assert(box && box.foreground.a > .99 && contrast([box.foreground.r, box.foreground.g, box.foreground.b], behind(searchInput(f))) >= 4.5,
+          'Windows writes the search in ' + JSON.stringify(box && box.foreground));
+        window.__winvPanelTweaks.pinnedOnly = false; openPanel();
+        return settle();
+      }).then(function () { return openEditor(entry); }).then(function (opened) {
+        input = opened; menu = entry.row.querySelector('.clipboard-history-items-list-item-actions-secondary-view');
+        var box = f.native.bridge.box;
+        assert(box && Math.min(box.background.r, box.background.g, box.background.b, box.backgroundWithEmptyText.r) > 200 &&
+          contrast([box.foreground.r, box.foreground.g, box.foreground.b], [box.background.r, box.background.g, box.background.b]) >= 4.5,
+          'Windows writes the label in ' + JSON.stringify(box));
+        all(menu);
+        var paint = f.storeMessages.filter(function (m) { return m.op === 'paint'; })[0];
+        assert(paint && paint.label === '#e6effc' && /^plain\|#0c0f14\|#4f5969\|/.test(paint.id), 'the title row is not light: ' + JSON.stringify(paint));
+        f.native.press('Escape');
+        return settle();
+      }).then(function () { return entry.item.hideSecondaryViewAsync(); }).then(settle).then(function () { return out; });
+    }
+    return colorsOf(false).then(function (out) {
+      seen = out;
+      assert(out.length > 60 && !out.some(function (line) { return line.indexOf(MARK) >= 0; }), 'a part follows Windows\' dark mode: ' + out.filter(function (line) { return line.indexOf(MARK) >= 0; })[0]);
+      return colorsOf(true);
+    }).then(function (out) {
+      var different = out.filter(function (line, i) { return line !== seen[i]; });
+      assert(out.length === seen.length && !different.length, 'light and dark differ: ' + different[0]);
+    }).then(function () { dark.parentNode.removeChild(dark); }, function (error) { dark.parentNode.removeChild(dark); throw error; });
+  });
+
+  test('Compact shows no dark frame while Windows, dark, opens, changes tabs and closes', function (f) {
+    look = LOOKS.Compact;
+    for (var i = 0; i < 4; i++) f.add('fr-' + i, 'Clip ' + i, false);
+    var open = reopening(f), dark = windowsDark(windowsColorNames()), colors = {}, watching = 0, frames = 0;
+    (function frame() {
+      if (window.__winvPanelTweaks) { colors[getComputedStyle(document.body).backgroundColor + ' ' + windowsValue('--default-button-rest')] = true; frames++; }
+      watching = requestAnimationFrame(frame);
+    })();
+    f.storeMessages = [];
+    function end(error) { cancelAnimationFrame(watching); dark.parentNode.removeChild(dark); if (error) throw error; }
+    script(themed({lightTheme:false}));
+    return settle().then(function () {
+      openPanel(); open.empty();
+      return wait(120);
+    }).then(function () {
+      open.fill();
+      return wait(120);
+    }).then(function () {
+      // Closed: the lists leave the page.
+      open.empty();
+      return wait(120);
+    }).then(function () {
+      openPanel(true); open.fill();
+      return wait(120);
+    }).then(function () {
+      assert(frames > 5 && Object.keys(colors).length === 1 && Object.keys(colors)[0].indexOf(look.light) === 0, 'the panel showed ' + Object.keys(colors).join(', ') + ' in ' + frames + ' frames');
+      assert(f.storeMessages.filter(function (m) { return m.op === 'paint'; }).every(function (m) { return m.label === '#e6effc'; }), 'the title row was painted in another color');
+    }).then(function () { end(); }, end);
+  });
+
+  eachTheme('Command leaves the colors to Windows when high contrast is turned on, and takes them back', function (f) {
+    f.add('hs-a', 'One', false);
+    var match = window.matchMedia, on = false, dark = windowsDark(['--default-button-rest', '--foreground-primary-rest-color']);
+    window.matchMedia = function (query) { return query.indexOf('high-contrast') >= 0 ? { matches: on } : match.call(window, query); };
+    function paints() { return f.storeMessages.filter(function (m) { return m.op === 'paint'; }); }
+    function end(error) { window.matchMedia = match; dark.parentNode.removeChild(dark); if (error) throw error; }
+    f.storeMessages = [];
+    script(themed());
+    return settle().then(function () {
+      assert(paints().length === 1, 'the title row was not painted once');
+      on = true; openPanel();
+      return settle();
+    }).then(function () {
+      var last = paints().pop();
+      assert(paints().length === 2 && !last.label && !last.id, 'the title row kept the theme\'s colors in high contrast');
+      if (look === LOOKS.Compact) assert(windowsValue('--default-button-rest') === MARK && windowsValue('--foreground-primary-rest-color') === MARK, 'Compact replaces Windows\' high contrast colors');
+      openPanel();
+      return settle();
+    }).then(function () {
+      assert(paints().length === 2, 'high contrast was reported again');
+      on = false; openPanel();
+      return settle();
+    }).then(function () {
+      assert(paints().length === 3 && paints().pop().label && getComputedStyle(document.body).backgroundColor === look.dark, 'the theme did not come back after high contrast');
+    }).then(function () { end(); }, end);
+  });
+
+  // Windows' high contrast can't be turned on for one page, so its rules are
+  // applied as if it were.
+  eachTheme('Command uses Windows colors in high contrast and stands still without animations', function (f) {
+    var entry = f.add('hc-a', 'One', false), other = f.add('hc-b', 'Two', false), match = window.matchMedia;
+    function system(color) {
+      var probe = document.body.appendChild(document.createElement('i'));
+      probe.style.color = color; var value = getComputedStyle(probe).color;
+      document.body.removeChild(probe); return value;
+    }
+    function moving() {
+      return Array.prototype.filter.call(document.querySelectorAll('.winv-theme-list,.winv-theme-list *,.winv-theme-header *,.winv-theme-footer'), function (node) {
+        return getComputedStyle(node).animationName !== 'none';
+      }).length;
+    }
+    f.storeMessages = [];
+    window.matchMedia = function (query) { return query.indexOf('high-contrast') >= 0 ? { matches: true } : match.call(window, query); };
+    function restoreMatch() { window.matchMedia = match; }
+    script(themed({animations:false}));
+    return settle().then(function () {
+      assert(!moving(), 'something is animated with animations off');
+      assert(!f.storeMessages.some(function (m) { return m.op === 'paint'; }), 'the title row was painted in high contrast');
+      var style = document.getElementById('winv-theme-style');
+      style.textContent = style.textContent.replace(/@media \(-ms-high-contrast:active\)/g, '@media all');
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      [document.body, entry.row, f.host.querySelector('.winv-theme-header'), document.querySelector('.winv-theme-footer')].forEach(function (node) {
+        var css = getComputedStyle(node);
+        assert(css.backgroundColor === system('Window') && css.color === system('WindowText'), (node.className || node.tagName) + ' is ' + css.color + ' on ' + css.backgroundColor);
+      });
+      other.row.focus();
+      var css = getComputedStyle(other.row);
+      assert(css.backgroundColor === system('Highlight') && css.color === system('HighlightText'), 'the selected row is ' + css.color + ' on ' + css.backgroundColor);
+      if (look.name === 'terminal') assert(getComputedStyle(document.body, ':before').display === 'none', 'the frame shows in high contrast');
+      restoreMatch();
+      script(themed({animations:true}));
+      return settle();
+    }).then(function () {
+      assert(!!moving() === (look === LOOKS.Command), 'only Command fades its list in');
+    }).then(restoreMatch, function (error) { restoreMatch(); throw error; });
+  });
+
+  test('Windows default draws a rebuilt list from its timer only, as before, and sends no colors', function (f) {
+    f.add('nd-a', 'One', false); f.add('nd-b', 'Two', true);
+    var open = reopening(f);
+    script(themed({theme:undefined}));
+    return settle().then(function () {
+      var S = window.__winvPanelTweaks;
+      openPanel(); open.empty();
+      return settle().then(function () {
+        open.fill();
+        return Promise.resolve().then(function () {}).then(function () {
+          assert(!f.host.querySelector('[data-winv-index]'), 'Windows default ran a pass before the timer');
+          return settle();
+        });
+      }).then(function () {
+        assert(f.host.querySelectorAll('li[data-winv-index]').length === 2 && S === window.__winvPanelTweaks, 'the native list is not complete');
+        assert(!themeArtifacts() && !(f.storeMessages || []).some(function (m) { return m.op === 'paint'; }), 'Windows default went through the theme');
+      });
+    });
+  });
+
+  eachTheme('Command header menu holds Clear all outside the Pinned view, by mouse and keyboard', function (f) {
     f.add('menu','Original');
     var header = f.host.querySelector('.category-header-container'), cleared = 0;
-    var action = header.appendChild(document.createElement('div'));
-    action.className = 'category-header-action';
-    action.innerHTML = '<button class="category-header-action-content">Clear all</button>';
-    action.firstChild.addEventListener('click', function () { cleared++; });
-    script(command());
+    var action = clearAll(f, function () { cleared++; });
+    script(themed());
     return settle().then(function () {
       var more = header.querySelector('.winv-theme-more');
       assert(getComputedStyle(action).display === 'none','native Clear all still shown');
       assert(nativeAcceptsFocus(more),'menu button is not clickable');
       more.click();
       var items = document.querySelectorAll('.winv-theme-menu button');
-      assert(items.length === 2 && items[0].textContent === 'Clear all' && document.activeElement === items[0],'wrong menu');
+      assert(items.length === 1 && items[0].textContent === 'Clear all' && document.activeElement === items[0],'wrong menu');
       f.native.press('Escape');
       assert(!document.querySelector('.winv-theme-menu') && document.activeElement === more,'escape failed');
       assert(f.native.stats.collapses === 0,'Escape in the header menu closed the panel');
       more.click(); document.querySelector('.winv-theme-menu button').click();
       assert(cleared === 1 && !document.querySelector('.winv-theme-menu'),'Clear all not forwarded');
-      more.click(); document.querySelectorAll('.winv-theme-menu button')[1].click();
-      assert(document.querySelector('.winv-theme-dialog'),'settings did not open');
+      more.focus(); f.native.press('Enter'); f.native.press('Enter');
+      assert(cleared === 2 && !document.querySelector('.winv-theme-menu'),'Enter does not reach Clear all');
+      header.querySelector('.winv-pinned-action .category-header-action-content').click();
+      return settle();
+    }).then(function () {
+      assert(!header.querySelector('.winv-theme-more'),'an empty menu shows in the Pinned view');
+      header.querySelector('.winv-theme-all').click();
+      return settle();
+    }).then(function () {
+      var more = header.querySelector('.winv-theme-more');
+      assert(more,'the menu did not come back with All');
+      more.click();
       script(scalingAssets.restore);
-      assert(!themeArtifacts(),'settings view survived disable');
+      assert(!themeArtifacts(),'the open menu survived disable');
     });
   });
 
-  test('theme draft cancels, retries and applies an appearance', function (f) {
-    var entry = f.add('draft','Original');
-    script(command({clipboardSearch:false}));
-    function click(label) {
-      var b = Array.prototype.filter.call(document.querySelectorAll('.winv-theme-dialog button'),function (el) { return el.textContent === label; })[0];
-      assert(b,'missing ' + label); b.click();
+  // The settings contract. A theme changes how the panel looks; every other
+  // setting keeps the meaning it has with Windows default. These scenarios run
+  // for Windows default and for every theme the script defines, so a new theme
+  // has to pass them too. Expected values come from what a setting promises,
+  // never from a theme's own sizes.
+  var CONTRACT_LOOKS = (function () {
+    var source = scalingAssets.script, start = source.indexOf('var presets = {');
+    var block = source.substring(start, source.indexOf('var preset = presets[name]', start)), names = [], found, entry = /\n {8}(\w+): \{\r?\n/g;
+    while ((found = entry.exec(block))) names.push(found[1]);
+    if (start < 0 || !names.length) throw new Error('the script defines no themes');
+    return [''].concat(names);
+  })();
+  function contract(name, callback) {
+    CONTRACT_LOOKS.forEach(function (theme) {
+      test('Setting contract, ' + (theme || 'Windows default') + ': ' + name, function (f) {
+        return callback(f, function (settings) {
+          return Object.assign({}, config, {quickPaste:true, clipboardSearch:false, pinnedView:true, pinnedButton:true}, theme ? {theme:theme} : {}, settings || {});
+        }, theme);
+      });
+    });
+  }
+  // Runs the cases one after another and reports every broken one.
+  function eachCase(cases, callback) {
+    var failures = [];
+    return cases.reduce(function (chain, one) {
+      return chain.then(function () { return callback(one, function (ok, message) { if (!ok) failures.push(JSON.stringify(one) + ' ' + message); }); });
+    }, settle()).then(function () { assert(!failures.length, failures.length + ' broken: ' + failures.join(' | ')); });
+  }
+  function manyLines(count) {
+    var lines = [];
+    for (var i = 0; i < count; i++) lines.push('Line ' + (i + 1));
+    return lines.join('\n');
+  }
+  function heightOf(entry) { return entry.row.getBoundingClientRect().height; }
+  function near(value, expected, tolerance) { return Math.abs(value - expected) <= (tolerance || 1); }
+  function baseHintHeight() {
+    var footer = document.querySelector('.winv-theme-footer');
+    if (!footer) return 0;
+    var height = footer.style.height; footer.style.height = '';
+    var base = footer.offsetHeight; footer.style.height = height;
+    return base;
+  }
+  // The page at the height the panel was asked for: the list area, the
+  // window's height and the bottom of the page all follow it, as in the panel.
+  function pageOf(f, width) {
+    var scroller = panelScroller(f, width || 360, 300), real = window.innerHeight, own = Object.getOwnPropertyDescriptor(window, 'innerHeight');
+    // Key hints stand at the bottom of the page, not of the test window.
+    function placeHints() {
+      var footer = document.querySelector('.winv-theme-footer');
+      if (footer) footer.style.setProperty('bottom', (real - page.real) + 'px', 'important');
     }
-    var more, dark;
+    var page = {
+      scroller: scroller,
+      // At a fractional display scale the page ends on a whole device pixel and
+      // innerHeight is rounded.
+      size: function (height) {
+        page.asked = height;
+        page.real = Math.floor(height * (page.ratio || 1)) / (page.ratio || 1);
+        scroller.style.height = page.real + 'px';
+        Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: Math.round(page.real) });
+        placeHints();
+        window.dispatchEvent(new Event('resize'));
+        return settle();
+      },
+      // Follows the asked height until it stands still, as the panel does.
+      fit: function (rounds) {
+        return settle().then(settle).then(function () {
+          var height = lastHeight(f) - 32;
+          placeHints();
+          window.__winvPanelTweaks.runPassSync();
+          if (page.asked === height) return settle();
+          assert(rounds !== 0, 'the asked height does not settle: ' + (f.storeMessages || []).filter(function (m) { return m.op === 'height'; }).slice(-6).map(function (m) { return m.height + ' ' + m.label; }).join(' / '));
+          return page.size(height).then(function () { return page.fit((rounds || 5) - 1); });
+        });
+      },
+      whole: function (entries) {
+        var footer = document.querySelector('.winv-theme-footer'), end = scroller.getBoundingClientRect().bottom;
+        if (footer) end = Math.min(end, footer.getBoundingClientRect().top);
+        return visibleRows(entries).filter(function (e) { return e.row.getBoundingClientRect().bottom <= end + 1; }).length;
+      },
+      restore: function () { if (own) Object.defineProperty(window, 'innerHeight', own); else delete window.innerHeight; }
+    };
+    return page;
+  }
+  function withPage(f, callback) {
+    var page = pageOf(f);
+    return page.size(300).then(function () { return callback(page); }).then(page.restore, function (error) { page.restore(); throw error; });
+  }
+  // Whole clips the asked height shows, and the room it keeps below the last.
+  function fitted(f, entries) {
+    var limit = lastHeight(f) - 32 - baseHintHeight(), rows = visibleRows(entries).map(function (e) { return e.row.getBoundingClientRect(); });
+    var count = rows.filter(function (r) { return r.bottom <= limit + 1; }).length;
+    return { count: count, spare: rows.length ? limit - rows[rows.length - 1].bottom : limit, step: rows.length > 1 ? rows[1].top - rows[0].top : 0 };
+  }
+
+  contract('item limits count whole clips and 0 keeps the height Windows gives the panel', function (f, set) {
+    var entries = [], cases = [];
+    for (var i = 0; i < 12; i++) entries.push(f.add('n-' + i, i === 4 ? 'Image' : 'Clip ' + i, i < 2, i === 4 ? 'image' : i === 6 ? 'none' : 'text'));
+    // A saved maximum below the minimum arrives as the minimum (see LoadSettings).
+    [[1,1],[1,2],[1,5],[1,9],[1,20],[3,5],[5,5],[12,20],[15,20]].forEach(function (items) {
+      [100, 150].forEach(function (size) { cases.push({ items: items, size: size }); });
+    });
+    [1.25, 1.5, 1.75].forEach(function (ratio) { [100, 110, 130, 150].forEach(function (size) { cases.push({ items: [1, 5], size: size, ratio: ratio, search: true }); }); });
+    cases.push({ items: [1, 5], size: 100, tabs: true }, { items: [1, 1], size: 100, search: true }, { items: [1, 5], size: 200, search: true });
+    return withPage(f, function (page) {
+      return eachCase(cases, function (one, check) {
+        page.ratio = one.ratio;
+        script(set({ minItems: one.items[0], maxItems: one.items[1], itemScale: one.size, clipboardSearch: !!one.search,
+          hidden: one.tabs ? ALL_TABS : [], hideTabRow: !!one.tabs }));
+        return page.fit().then(function () {
+          var fit = fitted(f, entries), want = Math.min(12, one.items[1]), missing = Math.max(0, one.items[0] - 12);
+          check(fit.count === want, 'asks for a height that shows ' + fit.count + ' clips instead of ' + want);
+          check(page.whole(entries) === want, 'shows ' + page.whole(entries) + ' whole clips instead of ' + want);
+          if (missing) check(fit.spare >= missing * fit.step - 1 && fit.spare < (missing + 1) * fit.step, 'keeps ' + fit.spare + ' px for ' + missing + ' missing clips of ' + fit.step);
+        });
+      }).then(function () {
+        script(set({ minItems: 5, maxItems: 0 })); return settle();
+      }).then(function () { assert(lastHeight(f) === 0, 'a maximum of 0 asked for a height of ' + lastHeight(f)); });
+    });
+  });
+
+  contract('text line limits reserve the minimum and wrap up to the maximum', function (f, set, theme) {
+    var counts = [1, 2, 4, 12], clips = counts.map(function (n) { return f.add('lines-' + n, manyLines(n), false); });
+    var paragraph = f.add('paragraph', new Array(60).join('Wrapped words '), false);
+    var label = f.add('masked', manyLines(6)), image = f.add('image', 'Image', false, 'image'), file = f.add('file', 'File', false, 'none');
+    f.storage.setItem(storageKey(label.item.id), 'Work email');
+    var one = {}, still = {}, cases = [];
+    [[1,1],[1,3],[2,2],[2,5],[3,4],[1,2],[5,5],[4,9]].forEach(function (lines) {
+      [100, 150].forEach(function (size) { cases.push({ lines: lines, size: size }); });
+    });
+    function measure(size) {
+      script(set({ itemScale: size, minLines: 1, maxLines: 1 }));
+      return settle().then(function () { one[size] = heightOf(clips[0]); still[size] = [heightOf(image), heightOf(file)]; });
+    }
+    return settle().then(function () { return measure(100); }).then(function () { return measure(150); }).then(function () {
+      return eachCase(cases, function (c, check) {
+        script(set({ itemScale: c.size, minLines: c.lines[0], maxLines: c.lines[1] }));
+        return settle().then(function () {
+          function shown(n) { return Math.min(c.lines[1], Math.max(c.lines[0], n)); }
+          var line = 20 * c.size / 100;
+          clips.concat(paragraph).forEach(function (entry, i) {
+            var n = i < counts.length ? counts[i] : 99, want = one[c.size] + (shown(n) - 1) * line;
+            check(near(heightOf(entry), want, 1.5), 'a clip of ' + n + ' lines is ' + heightOf(entry) + ' px high instead of ' + want);
+            var text = entry.row.querySelector('.clipboard-history-items-list-item-text').getBoundingClientRect().height;
+            check(text >= Math.min(n, c.lines[1]) * line - 1, 'a clip of ' + n + ' lines shows ' + text + ' px of text');
+          });
+          check(!nativeTextShown(label), 'the text a label masks shows');
+          check(near(heightOf(label), one[c.size] + (c.lines[0] - 1) * line, 1.5), 'a labeled clip is ' + heightOf(label) + ' px high');
+          check(near(heightOf(image), still[c.size][0]) && near(heightOf(file), still[c.size][1]), 'the limits changed an image or file clip');
+        });
+      });
+    }).then(function () {
+      // The defaults describe Windows' three-line card; a theme has its own row.
+      script(set()); return settle();
+    }).then(function () {
+      clips.concat(paragraph, label).forEach(function (entry) {
+        assert(near(heightOf(entry), one[100] + (theme ? 0 : 40)), 'the default limits give a row of ' + heightOf(entry) + ' px');
+      });
+    });
+  });
+
+  contract('item limits count whole clips of any number of text lines', function (f, set) {
+    var entries = [1, 1, 3, 9, 1, 2, 7].map(function (n, i) { return f.add('mix-' + i, manyLines(n), false); }), cases = [];
+    entries.push(f.add('mix-image', 'Image', false, 'image'));
+    [[1,1],[1,3],[2,5],[5,5]].forEach(function (lines) {
+      [[1,1],[1,3],[1,4],[2,8],[10,12]].forEach(function (items) {
+        [100, 150].forEach(function (size) { cases.push({ lines: lines, items: items, size: size }); });
+      });
+    });
+    return withPage(f, function (page) {
+      return eachCase(cases, function (one, check) {
+        script(set({ minLines: one.lines[0], maxLines: one.lines[1], minItems: one.items[0], maxItems: one.items[1], itemScale: one.size }));
+        return page.fit().then(function () {
+          var fit = fitted(f, entries), want = Math.min(entries.length, one.items[1]), missing = Math.max(0, one.items[0] - entries.length);
+          check(fit.count === want && page.whole(entries) === want, 'asks for ' + fit.count + ' and shows ' + page.whole(entries) + ' whole clips instead of ' + want);
+          // A missing clip is as high as one with the minimum number of lines.
+          if (missing) check(fit.spare >= missing * fit.step - 1 && fit.spare < (missing + 1) * fit.step, 'keeps ' + fit.spare + ' px for ' + missing + ' missing clips of ' + fit.step);
+        });
+      });
+    });
+  });
+
+  contract('the clip size and the panel scale size the clips, never their width or the header', function (f, set) {
+    var clip = f.add('size-text', 'One line', false), image = f.add('size-image', 'Image', false, 'image');
+    var header = f.host.querySelector('.category-header-container'), base, cases = [];
+    [1, 1.5, 2].forEach(function (scale) { [50, 80, 100, 150, 200].forEach(function (size) { cases.push({ scale: scale, size: size }); }); });
+    // "Scale content with the panel" off keeps the page's scale at 1 in a wider panel.
+    cases.push({ scale: 1, size: 100, width: 180 }, { scale: 1, size: 100, width: 720 });
+    function measure() {
+      var text = clip.row.querySelector('.clipboard-history-items-list-item-text').getBoundingClientRect();
+      return { row: heightOf(clip), image: heightOf(image), width: clip.row.getBoundingClientRect().width, header: header.getBoundingClientRect().height, text: text.height };
+    }
+    function apply(one) {
+      cssVariables('--expanded-view-scale-ratio:' + one.scale + ';--debug-text-scale-factor:1');
+      f.host.style.width = (one.width || 360) + 'px';
+      script(set({ itemScale: one.size, minLines: one.lines || 3, maxLines: one.lines || 3 }));
+      return settle();
+    }
+    return apply({ scale: 1, size: 100 }).then(function () {
+      base = measure();
+      return eachCase(cases, function (one, check) {
+        var plain;
+        return apply({ scale: one.scale, size: 100, width: one.width }).then(function () { plain = measure(); return apply(one); }).then(function () {
+          var now = measure(), k = one.scale * one.size / 100;
+          check(near(now.row, base.row * k, 1.5) && near(now.image, base.image * k, 1.5), 'rows are ' + now.row + ' and ' + now.image + ' px high, not ' + k + ' times ' + base.row + ' and ' + base.image);
+          check(near(now.text, base.text * k, 1.5), 'text is ' + now.text + ' px high, not ' + k + ' times ' + base.text);
+          check(near(now.width, plain.width) && near(now.header, plain.header), 'the clip size changed the width of the clips or the header');
+        });
+      });
+    });
+  });
+
+  contract('quick-paste marks the first nine visible clips at every width and clip size', function (f, set) {
+    var entries = [], cases = [];
+    for (var i = 0; i < 11; i++) entries.push(f.add('q-' + i, 'Clip number ' + i, i === 0, i === 3 ? 'image' : 'text'));
+    windowsWrappers(f);
+    [180, 250, 360, 720].forEach(function (width) { [50, 100, 150, 200].forEach(function (size) { cases.push({ width: width, size: size }); }); });
+    function mark(entry) {
+      var s = getComputedStyle(entry.row, ':after');
+      return s.display !== 'none' && s.visibility !== 'hidden' && s.content && s.content !== 'none' && s.content !== 'normal';
+    }
+    return eachCase(cases, function (one, check) {
+      f.host.style.width = one.width + 'px';
+      script(set({ itemScale: one.size }));
+      return settle().then(function () { window.__winvPanelTweaks.runPassSync(); }).then(function () {
+        [false, true].forEach(function (focused) {
+          if (focused) entries[1].row.focus();
+          var marked = entries.map(function (e) { return mark(e) ? 1 : 0; }).join('');
+          check(badges(entries) === '1,2,3,4,5,6,7,8,9,-,-' && marked === '11111111100', 'marks clips ' + marked + ' with ' + badges(entries));
+        });
+      });
+    }).then(function () {
+      altDigit(f, 9);
+      assert(entries[8].item.selected === 1, 'Alt+9 did not paste the ninth clip');
+      script(set({ quickPaste: false })); return settle();
+    }).then(function () {
+      assert(badges(entries) === '-,-,-,-,-,-,-,-,-,-,-' && !entries.some(mark), 'quick-paste is off and the marks stayed');
+      altDigit(f, 2);
+      assert(entries[1].item.selected === 0, 'quick-paste is off and Alt+2 pasted a clip');
+    });
+  });
+
+  contract('the Pinned button, the shortcut and the search box do what their settings say', function (f, set) {
+    var entries = [f.add('p-a', 'Alpha pinned'), f.add('p-b', 'Beta', false), f.add('p-c', 'Alphabet', false), f.add('p-d', 'Gamma pinned')];
+    var header = f.host.querySelector('.category-header-container');
+    function button() { return header.querySelector('.winv-pinned-action .category-header-action-content'); }
+    function shown() { return entries.map(function (e) { return getComputedStyle(e.row).display === 'none' ? 0 : 1; }).join(''); }
+    script(set({ pinnedButton: false, maxItems: 9 }));
     return settle().then(function () {
-      more = f.host.querySelector('.winv-theme-more');
-      dark = getComputedStyle(document.body).backgroundColor;
-      var gear = { click: function () {
-        more.click(); var items = document.querySelectorAll('.winv-theme-menu button'); items[items.length - 1].click();
-      } };
-      assert(nativeAcceptsFocus(more),'menu button is not clickable');
-      more.focus(); f.native.press('Enter'); f.native.press('Enter');
-      var first = document.activeElement;
-      f.native.press('Tab');
-      assert(first !== document.activeElement && document.activeElement.textContent.indexOf('Appearance') === 0,'theme tab failed');
-      f.native.press('Enter'); f.native.press('Escape');
-      assert(document.activeElement === more && !document.querySelector('.winv-theme-dialog'),'escape failed');
-      gear.click(); click('Appearance: Dark'); click('Cancel');
-      assert(getComputedStyle(document.body).backgroundColor === dark,'cancel changed the appearance');
-      gear.click(); click('Appearance: Dark'); f.failStore = true; click('Apply'); return settle();
+      assert(!button() && header.textContent.indexOf('Pinned') < 0, 'the Pinned button is off and still shows');
+      openPanel(true); return settle();
     }).then(function () {
-      f.failStore = false; click('Retry save'); return settle();
+      assert(shown() === '1001', 'the shortcut does not open the pinned clips without the button: ' + shown());
+      assert(fitted(f, entries).count === 2 && lastHeight(f) > 0, 'the height does not follow the pinned clips');
+      openPanel(false); return settle();
     }).then(function () {
-      assert(!document.querySelector('.winv-theme-dialog'),'dialog still open');
-      assert(getComputedStyle(document.body).backgroundColor === 'rgb(0, 0, 0)','draft lost');
-      assert(entry.row.parentNode.getAttribute('data-layout') === '1','appearance changed the layout');
-      assert(f.storeMessages.some(function (m) { return m.op === 'theme' && m.id === 'command' && m.label === '0.4.0.0.0.0.0'; }),'wrong saved options');
+      assert(shown() === '1111', 'Win+V does not open with every clip');
+      assert(!searchInput(f), 'the search box is off and still shows');
+      script(set({ clipboardSearch: true, maxItems: 9 })); return settle();
+    }).then(function () {
+      assert(button() && button().offsetWidth > 0, 'the Pinned button is on and does not show');
+      button().click(); return settle();
+    }).then(function () {
+      assert(shown() === '1001', 'the Pinned button shows ' + shown());
+      openPanel(false); return settle();
+    }).then(function () {
+      assert(shown() === '1111' && document.activeElement === searchInput(f), 'opening does not focus the search box');
+      f.native.type('alpha'); return settle();
+    }).then(function () {
+      assert(shown() === '1010' && badges(entries) === '1,-,2,-', 'search shows ' + shown() + ' marked ' + badges(entries));
+      assert(fitted(f, entries).count === 2, 'the height does not follow the search');
+      f.native.press('Enter'); return settle();
+    }).then(function () {
+      assert(entries[0].item.selected === 1, 'Enter did not paste the first match');
+      searchInput(f).focus(); return settle();
+    }).then(function () { f.native.press('ArrowDown'); return settle(); }).then(function () {
+      assert(document.activeElement === entries[0].row, 'Down did not focus the first result');
+      f.native.press('Escape'); return settle();
+    }).then(function () { assert(shown() === '1111' && searchInput(f).value === '', 'Escape did not clear the search'); });
+  });
+
+  contract('each hidden tab is hidden alone and the tab row only with all five', function (f, set) {
+    f.add('tabs', 'Text');
+    var nav = document.createElement('div'), tabs = {};
+    nav.className = 'expanded-view-navigation';
+    ALL_TABS.concat('clipboard').forEach(function (id) {
+      var tab = nav.appendChild(document.createElement('div'));
+      tab.id = 'navigation-menu-item-container-' + id; tab.textContent = 'tab'; tabs[id] = tab;
+    });
+    document.body.appendChild(nav);
+    var cases = ALL_TABS.map(function (id) { return { hidden: [id] }; });
+    cases.push({ hidden: [] }, { hidden: ALL_TABS });
+    return eachCase(cases, function (one, check) {
+      var all = one.hidden.length === 5;
+      script(set({ hidden: one.hidden, hideTabRow: all }));
+      if (all) { nav.setAttribute('data-winv-hidden-row', ''); nav.hidden = true; }
+      return settle().then(function () {
+        if (all) { check(getComputedStyle(nav).display === 'none', 'the tab row shows'); return; }
+        Object.keys(tabs).forEach(function (id) {
+          check((getComputedStyle(tabs[id]).display === 'none') === (one.hidden.indexOf(id) >= 0), 'the ' + id + ' tab is wrong');
+        });
+      });
+    }).then(function () { document.body.removeChild(nav); }, function (error) { document.body.removeChild(nav); throw error; });
+  });
+
+  contract('settings changed while the panel is open give the same panel as a fresh start', function (f, set) {
+    var entries = [1, 6, 2, 1, 3].map(function (n, i) { return f.add('live-' + i, manyLines(n), i === 1); });
+    entries.push(f.add('live-image', 'Image', false, 'image'));
+    var states = [{}, {maxItems:4}, {maxItems:1}, {minLines:1, maxLines:5, maxItems:3}, {minLines:4, maxLines:4, itemScale:150, minItems:8, maxItems:9},
+      {itemScale:60, clipboardSearch:true}, {quickPaste:false, pinnedButton:false, minLines:2, maxLines:2}, {}].map(set);
+    function snapshot() {
+      return JSON.stringify({ rows: entries.map(function (e) { var r = e.row.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); }),
+        asked: lastHeight(f), marks: badges(entries), search: !!searchInput(f), pinned: !!f.host.querySelector('.winv-pinned-action') });
+    }
+    return eachCase(states, function (state, check) {
+      var live;
+      script(state);
+      return settle().then(settle).then(function () {
+        live = snapshot();
+        script(scalingAssets.restore); script(state); return settle();
+      }).then(settle).then(function () { check(snapshot() === live, 'gives ' + live + ' instead of ' + snapshot()); });
+    });
+  });
+
+  contract('the label editor gets its room only while it is open in a panel of one clip', function (f, set) {
+    var entries = [f.add('room-a', 'First'), f.add('room-b', 'Second', false), f.add('room-c', 'Third', false)];
+    return withPage(f, function (page) {
+      var asked, cases = [];
+      [50, 100, 150, 200].forEach(function (size) { [false, true].forEach(function (search) { cases.push({ size: size, search: search }); }); });
+      return eachCase(cases, function (one, check) {
+        script(set({ maxItems: 1, itemScale: one.size, clipboardSearch: one.search }));
+        return page.fit().then(function () {
+          asked = lastHeight(f);
+          check(fitted(f, entries).count === 1 && page.whole(entries) === 1, 'the panel shows ' + page.whole(entries) + ' whole clips');
+          return openEditor(entries[0]);
+        }).then(function (input) {
+          var draft = input;
+          return page.fit().then(function () {
+            check(entries[0].row.querySelector('.winv-preview-editor input') === draft, 'the editor closed when the panel made room');
+            var save = entries[0].row.querySelector('.winv-preview-save');
+            if (!save) return;
+            [draft, save].forEach(function (control) {
+              try { reachable(control, page.scroller, control.className); }
+              catch (error) { check(false, error.message + ' in a page of ' + window.innerHeight); }
+            });
+            entries[0].row.querySelector('.winv-preview-editor .winv-preview-save').focus();
+            f.native.press('Escape');
+            return page.fit();
+          });
+        }).then(function () {
+          check(!entries[0].row.querySelector('.winv-preview-editor'), 'Escape did not close the editor');
+          entries[0].item.hideSecondaryViewAsync();
+          return page.fit();
+        }).then(function () { check(lastHeight(f) === asked, 'the panel kept ' + lastHeight(f) + ' instead of going back to ' + asked); });
+      });
+    });
+  });
+
+  // Everything assistive technology can read of a row and its controls: names,
+  // descriptions, titles, tooltips, and text that is shown.
+  function readable(root) {
+    var found = [], names = ['aria-label', 'aria-describedby', 'aria-labelledby', 'aria-description', 'aria-roledescription', 'aria-valuetext', 'title', 'alt', 'data-tooltip'];
+    [root].concat(Array.prototype.slice.call(root.querySelectorAll('*'))).forEach(function (node) {
+      Array.prototype.forEach.call(node.attributes, function (a) { if (a.name !== 'data-bind') found.push(a.name + '=' + a.value); });
+      names.forEach(function (name) {
+        if (/by$/.test(name) && node.getAttribute(name)) node.getAttribute(name).split(' ').forEach(function (id) {
+          var other = document.getElementById(id); if (other) found.push(name + '>' + other.textContent);
+        });
+      });
+      if (node.offsetWidth) Array.prototype.forEach.call(node.childNodes, function (n) { if (n.nodeType === 3) found.push(n.nodeValue); });
+    });
+    return found.join('\n');
+  }
+  contract('a masked clip gives its text to no screen reader, tooltip or announcement', function (f, set) {
+    var secret = 'PRIVATE-EXAMPLE', entry = f.add('name-a', secret), plain = f.add('name-b', 'Ordinary clip', false), other = f.add('name-c', secret + ' two');
+    var prototype = Object.getPrototypeOf(entry.item), before = prototype.getAriaLabel, heard = [];
+    windowsWrappers(f); addPinAction(entry);
+    f.storage.setItem(storageKey('name-a'), 'Safe'); f.storage.setItem(storageKey('name-c'), 'Second');
+    function name(e) { return e.row.getAttribute('aria-label'); }
+    // Windows announces the name of what takes focus (its onFocusIn).
+    function announce(e) { heard.push(e.target.getAttribute && e.target.getAttribute('aria-label')); }
+    // What a screen reader is told of a row, change by change.
+    var seen = new MutationObserver(function (records) { records.forEach(function (r) { heard.push(r.target.getAttribute('aria-label')); }); });
+    function hidden(e, label, where) {
+      assert(name(e) === label + ', Pinned', where + ': the name is "' + name(e) + '"');
+      assert(readable(e.row).indexOf(secret) < 0, where + ': the row still gives ' + readable(e.row).split('\n').filter(function (t) { return t.indexOf(secret) >= 0; }).join(' | '));
+      assert(!nativeTextShown(e), where + ': the text shows');
+    }
+    assert(name(entry) === secret + ', Pinned' && name(plain) === 'Ordinary clip', 'the fixture does not name rows as Windows does');
+    script(set());
+    return settle().then(function () {
+      hidden(entry, 'Safe', 'after opening'); hidden(other, 'Second', 'after opening');
+      assert(name(plain) === 'Ordinary clip' && entry.item.label() === secret, 'a clip without a label lost its name, or the clip was changed');
+      document.addEventListener('focusin', announce, true);
+      seen.observe(f.host, { attributes: true, attributeFilter: ['aria-label'], subtree: true });
+      // Windows sets the row's attributes again: other clips came or went, or this one is being removed.
+      entry.item.setSize(7);
+      assert(name(entry) === 'Safe, Pinned', 'a refresh named the row "' + name(entry) + '"');
+      return Promise.resolve();
+    }).then(function () {
+      // Before anything is painted or timed.
+      hidden(entry, 'Safe', 'right after a refresh');
+      entry.item.isItemBeingRemovedFromList(true);
+      assert(name(entry).indexOf(secret) < 0, 'removing named the row "' + name(entry) + '"');
+      entry.item.isItemBeingRemovedFromList(false);
+      // Set by something else than Windows' own method.
+      entry.row.setAttribute('aria-label', secret + ' again');
+      return Promise.resolve();
+    }).then(function () {
+      assert(name(entry) === 'Safe, Pinned', 'a name set from outside stayed: ' + name(entry));
+      heard = [];
+      entry.row.focus(); entry.item.setSize(8);
+      return openMenu(entry);
+    }).then(function () {
+      hidden(entry, 'Safe', 'with its menu open');
+      revealCell(entry).click(); return settle();
+    }).then(function () {
+      assert(heard.length && heard.join().indexOf(secret + ', Pinned') >= 0, 'the original was not announced when it was asked for');
+      assert(heard.slice(0, heard.indexOf(secret + ', Pinned')).join().indexOf(secret) < 0, 'announced while masked: ' + heard.join(' | '));
+      assert(name(entry) === secret + ', Pinned' && nativeTextShown(entry), 'Show original left the name "' + name(entry) + '"');
+      entry.item.setSize(9);
+      assert(name(entry) === secret + ', Pinned', 'a refresh masked the shown original');
+      return openMenu(entry);
+    }).then(function () { revealCell(entry).click(); return settle(); }).then(function () {
+      hidden(entry, 'Safe', 'after hiding the original again');
+      return save(entry, 'Renamed');
+    }).then(function () {
+      hidden(entry, 'Renamed', 'after a new label');
+      script(set({ maxLines: 5 })); return settle();
+    }).then(function () {
+      hidden(entry, 'Renamed', 'after a settings change');
+      return openEditor(entry);
+    }).then(function () {
+      hidden(entry, 'Renamed', 'with its editor open');
+      entry.row.querySelector('.winv-preview-clear').click(); return settle();
+    }).then(function () {
+      assert(name(entry) === secret + ', Pinned', 'removing the label left the name "' + name(entry) + '"');
+      hidden(other, 'Second', 'beside a clip without a label');
+      other.item.isPinned(false); return settle();
+    }).then(function () {
+      assert(name(other) === secret + ' two', 'unpinning left the name "' + name(other) + '"');
+      return save(entry, 'Safe');
+    }).then(function () {
+      hidden(entry, 'Safe', 'before unloading');
+      script(scalingAssets.restore);
+      assert(name(entry) === secret + ', Pinned' && !entry.row.__winvRowName, 'unloading left the name "' + name(entry) + '"');
+      assert(prototype.getAriaLabel === before, 'unloading left Windows\' method wrapped');
+      entry.item.setSize(10);
+      assert(name(entry) === secret + ', Pinned', 'Windows no longer names the row');
+    }).then(done, function (error) { done(); throw error; });
+    function done() { seen.disconnect(); document.removeEventListener('focusin', announce, true); }
+  });
+  contract('a history Windows draws again names a masked clip by its label at once', function (f, set) {
+    var secret = 'PRIVATE-EXAMPLE', entry = f.add('again-a', secret), heard = [];
+    f.enableNativeTemplate(entry);
+    // Labels may look like a format string, a tag or a part of the text.
+    var labels = ['Safe', 'PRIVATE', '{0} $1 <b>', 'Pinned'];
+    f.storage.setItem(storageKey('again-a'), labels[0]);
+    script(set());
+    return settle().then(function () {
+      return eachCase(labels, function (text, check) {
+        f.storage.setItem(storageKey('again-a'), text); script(set());
+        return settle().then(function () {
+          f.list.items([refreshedItem(entry, true)]);
+          return Promise.resolve();
+        }).then(function () {
+          heard.push(entry.row.getAttribute('aria-label'));
+          check(entry.row.getAttribute('aria-label') === text + ', Pinned', 'the new row is named "' + entry.row.getAttribute('aria-label') + '"');
+          check(!nativeTextShown(entry), 'the new row shows the text');
+          return settle();
+        }).then(function () { check(entry.row.getAttribute('aria-label') === text + ', Pinned', 'later the row is named "' + entry.row.getAttribute('aria-label') + '"'); });
+      });
+    }).then(function () { assert(heard.length === labels.length, 'cases were skipped'); });
+  });
+  // Every aria-label as it is written, before any observer or timer runs, and
+  // the text every frame shows. Nothing may hold the text while it is on.
+  function recordNames(f, secret) {
+    var set = Element.prototype.setAttribute, remove = Element.prototype.removeAttribute, frame = 0, log = { on: true, writes: 0, frames: 0, bad: [] };
+    Element.prototype.setAttribute = function (name, value) {
+      if (String(name).toLowerCase() === 'aria-label') {
+        log.writes++;
+        if (log.on && String(value).indexOf(secret) >= 0) log.bad.push((log.step || '') + ': named "' + value + '"');
+      }
+      return set.apply(this, arguments);
+    };
+    // This attribute is what hides a labeled clip's text.
+    Element.prototype.removeAttribute = function (name) {
+      if (log.on && name === 'data-winv-labeled' && this.hasAttribute(name)) log.bad.push((log.step || '') + ': the text is no longer hidden');
+      return remove.apply(this, arguments);
+    };
+    function look() {
+      frame = requestAnimationFrame(look); log.frames++;
+      if (log.on) each(f.host.querySelectorAll('.clipboard-history-items-list-item-text'), function (text) {
+        if (text.textContent.indexOf(secret) >= 0 && text.offsetWidth) log.bad.push((log.step || '') + ': a frame shows the text');
+      });
+    }
+    frame = requestAnimationFrame(look);
+    log.stop = function () { Element.prototype.setAttribute = set; Element.prototype.removeAttribute = remove; cancelAnimationFrame(frame); };
+    log.check = function () { assert(!log.bad.length, log.bad.length + ' leaks: ' + log.bad.slice(0, 6).join(' | ')); };
+    return log;
+  }
+  function recorded(f, secret, callback) {
+    var log = recordNames(f, secret);
+    return Promise.resolve().then(function () { return callback(log); }).then(log.stop, function (error) { log.stop(); throw error; });
+  }
+  // Three clips, two of them labeled, in Windows' own list template.
+  function maskedHistory(f, secret) {
+    var entries = [f.add('gap-a', secret), f.add('gap-b', secret + ' two'), f.add('gap-c', 'Ordinary', false)];
+    f.storage.setItem(storageKey('gap-a'), 'Safe'); f.storage.setItem(storageKey('gap-b'), 'Second');
+    f.enableNativeTemplate(entries[0]);
+    return entries;
+  }
+  function freshItems(entries) { return entries.map(function (e, i) { return refreshedItem(e, i < 2); }); }
+  function names(f) { return Array.prototype.map.call(f.host.querySelectorAll('li[ux-test-class]'), function (li) { return li.getAttribute('aria-label'); }).join('; '); }
+  var MASKED = 'Safe, Pinned; Second, Pinned; Ordinary', NEXT_THEMES = ['command', '', 'compact', 'terminal'];
+  contract('no name with the text of a labeled clip is ever written while settings, theme and list change', function (f, set, theme) {
+    var secret = 'PRIVATE-EXAMPLE', entries = maskedHistory(f, secret), prototype = Object.getPrototypeOf(entries[0].item), before = prototype.getAriaLabel;
+    // The panel is loaded before Windows has a history to show.
+    var first = f.list; f.replace(null);
+    function refresh() { f.owner.viewLists().forEach(function (view) { view.items().forEach(function (item) { item.setSize(item.setSize() + 1); }); }); }
+    function rebuild() { f.list.items([]); f.list.items(freshItems(entries)); }
+    // Items of another class, as after a change in Windows' code.
+    var other = { getAriaLabel: function () { return ko.unwrap(this.label) + (this.isPinned() ? ', Pinned' : ''); } };
+    function foreign() {
+      f.list.items(freshItems(entries).map(function (item) { return Object.assign(Object.create(other), item); }));
+    }
+    function renew() { var list = makeList(freshItems(entries)); list.itemsToBind = list.items().slice(); f.replace(list); f.list = list; }
+    // Windows draws a refreshed clip before it knows what kind of clip it is.
+    function partial() {
+      var items = entries.map(function (e, i) { return refreshedItem(e, i < 2, 0); });
+      f.list.items(items); refresh();
+      setTimeout(function () { items.forEach(function (item) { item.previewType(2); }); }, 10);
+    }
+    var actions = { refresh: refresh, rebuild: rebuild, renew: renew, foreign: foreign, partial: partial };
+    return recorded(f, secret, function (log) {
+      log.step = 'first list';
+      script(set());
+      return settle().then(function () { f.replace(first); refresh(); return settle(); }).then(function () {
+        assert(names(f) === MASKED, 'the first list is named ' + names(f));
+        var steps = [];
+        Object.keys(actions).forEach(function (name) {
+          [[{ itemScale: 90 }], [{ theme: NEXT_THEMES[1] }, { theme: 'compact' }], [{}, { itemScale: 80 }, { theme: 'terminal' }, { maxLines: 6 }, {}]].forEach(function (runs) {
+            steps.push({ name: name, runs: runs });
+          });
+        });
+        return steps.reduce(function (chain, step) {
+          return chain.then(function () {
+            log.step = step.name + ' ' + JSON.stringify(step.runs);
+            // In the same turn before, between and after the runs, then a turn later.
+            actions[step.name]();
+            step.runs.forEach(function (settings) { script(set(settings)); actions[step.name](); refresh(); });
+            return Promise.resolve();
+          }).then(function () {
+            assert(names(f) === MASKED, log.step + ': named ' + names(f));
+            actions[step.name](); script(set()); return turn();
+          }).then(function () { actions[step.name](); return settle(); }).then(function () {
+            assert(names(f) === MASKED, log.step + ': later named ' + names(f));
+          });
+        }, Promise.resolve());
+      }).then(function () {
+        log.step = 'many runs';
+        for (var i = 0; i < 40; i++) { script(set({ itemScale: 80 + i, theme: NEXT_THEMES[i % 4] })); refresh(); }
+        log.check();
+        assert(prototype.getAriaLabel.winvNative === before, 'wrappers nest');
+        assert(window.__winvPanelTweaks.nameHooks.length === 2, window.__winvPanelTweaks.nameHooks.length + ' wrappers after many runs');
+        return settle();
+      }).then(function () {
+        assert(names(f) === MASKED, 'many runs: ' + names(f));
+        assert(log.writes > 100 && log.frames > 20, 'recorded only ' + log.writes + ' names and ' + log.frames + ' frames');
+        log.check();
+        // Unloading while Windows refreshes the list gives everything back.
+        log.on = false;
+        f.list.items([]); script(scalingAssets.restore); f.list.items(freshItems(entries));
+        assert(names(f) === secret + ', Pinned; ' + secret + ' two, Pinned; Ordinary' && prototype.getAriaLabel === before, 'unloading during a refresh left ' + names(f));
+        script(set()); rebuild(); script(scalingAssets.restore);
+        return settle();
+      }).then(function () {
+        assert(names(f) === secret + ', Pinned; ' + secret + ' two, Pinned; Ordinary' && prototype.getAriaLabel === before, 'a quick reload left ' + names(f));
+        assert(!f.host.querySelector('[data-winv-labeled],.winv-preview-label'), 'a mask is left behind');
+      });
+    });
+  });
+  contract('a label set or removed while settings are applied masks without a gap and leaves without a trace', function (f, set) {
+    var secret = 'PRIVATE-EXAMPLE', entry = f.add('mid-a', secret), other = f.add('mid-b', 'Ordinary', false);
+    windowsWrappers(f);
+    function name() { return entry.row.getAttribute('aria-label'); }
+    function apply(settings) { script(set(settings)); entry.item.setSize(entry.item.setSize() + 1); }
+    script(set());
+    return settle().then(function () { return openEditor(entry); }).then(function (input) { return type(input, 'Safe'); }).then(function () {
+      return recorded(f, secret, function (log) {
+        log.on = false; log.step = 'set';
+        f.holdStoreOp = 'set';
+        entry.row.querySelector('.winv-preview-save').click();
+        return settle().then(function () {
+          assert(f.heldStore.length === 1, 'the save was not under way');
+          entry.item.setSize(20);
+          log.on = true;
+          // The stored labels do not have it yet, and the store answers late.
+          f.holdStoreOp = 'hello'; apply({ itemScale: 90 }); apply({ itemScale: 95, theme: 'compact' });
+          assert(name() === 'Safe, Pinned', 'named "' + name() + '" while saving');
+          return settle();
+        }).then(function () {
+          assert(name() === 'Safe, Pinned' && !nativeTextShown(entry), 'later named "' + name() + '" while saving');
+          f.holdStoreOp = null; f.storage.setItem(storageKey('mid-a'), 'Safe');
+          f.heldStore.slice(1).forEach(function (payload) { window.__winvTestPreviewStoreMessage(payload); });
+          return settle();
+        }).then(function () { apply({}); return settle(); }).then(function () {
+          assert(name() === 'Safe, Pinned' && label(entry) === 'Safe', 'named "' + name() + '" once stored');
+          log.check();
+          // Removing: nothing of the mask may stay, whatever the order.
+          log.on = false;
+          return openEditor(entry);
+        }).then(function () {
+          entry.row.querySelector('.winv-preview-clear').click(); return settle();
+        }).then(function () { apply({}); apply({ itemScale: 85 }); return settle(); }).then(function () {
+          assert(name() === secret + ', Pinned' && nativeTextShown(entry) && !label(entry), 'removing left "' + name() + '"');
+          assert(!entry.row.hasAttribute('data-winv-labeled') && other.row.getAttribute('aria-label') === 'Ordinary', 'a mask is left behind');
+        });
+      });
+    }).then(function () {
+      // A label that never reaches the store does not mask for good.
+      return openEditor(entry);
+    }).then(function (input) { return type(input, 'Lost'); }).then(function () {
+      f.holdStoreOp = 'set'; entry.row.querySelector('.winv-preview-save').click(); return settle();
+    }).then(function () { f.holdStoreOp = null; apply({}); return settle(); }).then(function () {
+      assert(name() === secret + ', Pinned' && !label(entry), 'a label that was not stored left "' + name() + '"');
+      return openEditor(entry);
+    }).then(function (input) { assert(input.value === 'Lost', 'what was typed is gone: "' + input.value + '"'); });
+  });
+  // Every request, in every order, against every way the store can answer.
+  ['', 're-apply', 're-apply, held hello'].forEach(function (run) { contract('the mask of a clip comes off only once the store has confirmed that its label is gone' + (run ? ', with ' + run : ''), function (f, set) {
+    var secret = 'PRIVATE-EXAMPLE', entry = f.add('rule-a', secret), key = storageKey('rule-a'), cases = [], later = window.setTimeout;
+    var requests = { save: ['Safe', 'save'], clear: ['Safe', 'clear'], 'clear all': ['Safe', 'clear all'],
+      'save, clear': [null, 'save', 'clear'], 'clear, save': ['Safe', 'clear', 'save'] };
+    windowsWrappers(f);
+    Object.keys(requests).forEach(function (name) {
+      ['', 'fail', 'drop', 'silent'].forEach(function (answer) {
+        cases.push({ name: name, answer: answer, run: run });
+      });
+    });
+    function store(label) { if (label) f.storage.setItem(key, label); else f.storage.removeItem(key); }
+    return recorded(f, secret, function (log) {
+      var session = null, holding = false, holdHello = false, last = '', saving = false, one = {}, giveUp = null;
+      function shown() { f.replace(f.list); }
+      function refresh() {
+        entry.item.setSize(entry.item.setSize() + 1);
+        if (log.on && nativeTextShown(entry)) log.bad.push(log.step + ': the text is shown');
+      }
+      function run(settings) { session = null; script(set(settings)); refresh(); }
+      function release() { var held = f.heldStore || []; f.heldStore = []; held.forEach(window.__winvTestPreviewStoreMessage); }
+      function rule(request) {
+        if (request.op === 'hello') {
+          session = request.session;
+          return holdHello ? 'hold' : one.answer === 'fail' && !one.run ? 'fail' : '';
+        }
+        if (request.op !== 'set' && request.op !== 'clear') return '';
+        if (holding) return 'hold';
+        if (request.label) saving = false;
+        if (/drop|silent/.test(one.answer)) later.call(window, giveUp, 30);
+        return one.answer;
+      }
+      // Only an answer to the running script that has no label for the clip, with
+      // no save on its way, lets the text show again.
+      f.onStoreReply = function (request, ok) {
+        if (ok && /^(hello|set|clear)$/.test(request.op) && request.session === session && f.storage.getItem(key) === null && !saving) log.on = false;
+      };
+      function request(kind) {
+        var open = Promise.resolve();
+        if (kind !== 'clear all') {
+          var cancel = entry.row.querySelector('.winv-preview-cancel');
+          if (cancel) cancel.click();
+          open = openEditor(entry).then(function (input) { return kind === 'save' ? type(input, 'New') : null; });
+        }
+        return open.then(function () {
+          var button = entry.row.querySelector('.winv-preview-' + kind);
+          if (kind === 'clear' && !button) {
+            // The save before it never arrived, so there is no label to clear.
+            if (!/fail|drop/.test(one.answer) || last !== 'save') log.bad.push(log.step + ': no Clear');
+            return;
+          }
+          // A clip without a label shows its text until the save is under way.
+          log.on = !!label(entry); last = kind; saving = kind === 'save';
+          if (kind === 'clear all') f.owner.updateViewListBinding(7, {}, [{ items: [], status: 2 }], [], {});
+          else button.click();
+          refresh();
+          return settle().then(function () { if (one.name) log.on = log.on || saving; });
+        }).then(refresh);
+      }
+      // The page gives up on an answer after two seconds; here it is sooner.
+      window.setTimeout = function (callback, delay) {
+        if (delay === 2000) giveUp = callback;
+        return later.call(window, callback, delay);
+      };
+      return eachCase(cases, function (c, check) {
+        var plan = requests[c.name], start = plan[0], bad = log.bad.length;
+        log.on = false; log.step = JSON.stringify(c); one = {}; f.storeRule = null; f.heldStore = [];
+        shown(); store(start); script(set());
+        return settle().then(function () {
+          check(label(entry) === start, 'starts with "' + label(entry) + '"');
+          one = c; f.storeRule = rule; session = f.storeMessages[f.storeMessages.length - 1].session;
+          holding = !!c.run || plan.length > 2;
+          return request(plan[1]);
+        }).then(function () {
+          if (c.run) {
+            check(f.heldStore.length > 0, 'no write was waiting');
+            shown(); holding = false; holdHello = c.run.indexOf('held') > 0;
+            run({ itemScale: 90 }); release();
+          }
+          return plan[2] ? request(plan[2]) : settle();
+        }).then(function () {
+          holding = false; refresh();
+          if (holdHello) check(log.on, 'the script believed a store that had not answered');
+          holdHello = false; release(); refresh();
+          return settle();
+        }).then(function () { return /drop|silent/.test(c.answer) ? wait(150) : settle(); }).then(function () {
+          refresh();
+          var stored = c.answer === '' || c.answer === 'silent', want = !stored ? start : last === 'save' ? 'New' : null;
+          check(f.storage.getItem(key) === want, 'stored "' + f.storage.getItem(key) + '"');
+          // A store that never answers cannot confirm anything: the mask stays.
+          if (want || c.answer !== 'fail' || c.run) check(label(entry) === want, 'shows "' + label(entry) + '" instead of "' + want + '"');
+          // The next run with a store that answers shows what is stored.
+          one = {}; shown(); run({}); return settle();
+        }).then(function () {
+          refresh();
+          var want = f.storage.getItem(key);
+          check(label(entry) === want && entry.row.getAttribute('aria-label') === (want || secret) + ', Pinned' && nativeTextShown(entry) === !want,
+            'ends as "' + entry.row.getAttribute('aria-label') + '" with "' + want + '" stored');
+          check(log.bad.length === bad, 'leaks: ' + log.bad.slice(bad, bad + 2).join(' | '));
+        });
+      });
+    }).then(function () { window.setTimeout = later; f.storeRule = f.onStoreReply = null; }, function (error) { window.setTimeout = later; throw error; });
+  }); });
+  contract('one clip whose name fails does not stop the others from being given back', function (f, set) {
+    var secret = 'PRIVATE-EXAMPLE', entries = [0, 1, 2, 3].map(function (n) { return f.add('fail-' + n, secret + n); });
+    f.enableNativeTemplate(entries[0]);
+    entries.forEach(function (e, i) { f.storage.setItem(storageKey('fail-' + i), 'Safe' + i); });
+    function fails() { throw new Error('changed'); }
+    script(set());
+    return settle().then(function () {
+      assert(names(f) === [0, 1, 2, 3].map(function (n) { return 'Safe' + n + ', Pinned'; }).join('; '), 'named ' + names(f));
+      // The first name was never seen: Windows drew the row with the mask in place.
+      f.list.items.splice(0, 1, refreshedItem(entries[0], true));
+      return settle();
+    }).then(function () {
+      f.list.items()[0].getAriaLabel = fails; f.list.items()[2].getAriaLabel = fails;
+      script(set({ itemScale: 90 })); return settle();
+    }).then(function () {
+      assert(names(f).indexOf(secret) < 0, 'failing names gave the text: ' + names(f));
+      var result = script(scalingAssets.restore);
+      assert(result === 'removed' && !window.__winvPanelTweaks, 'unloading stopped half way: ' + result);
+      assert(names(f) === ['Clipboard item', secret + '1, Pinned', secret + '2, Pinned', secret + '3, Pinned'].join('; '), 'unloading left ' + names(f));
+      assert(!f.host.querySelector('[data-winv-labeled],.winv-preview-label,.winv-preview-menu-actions') && !document.getElementById('winv-panel-tweaks-pinned-style'), 'a mask is left behind');
+    });
+  });
+  contract('a clip Windows names in a way the mod does not know is named by the label alone', function (f, set) {
+    var secret = 'PRIVATE-EXAMPLE', entry = f.add('odd-a', secret);
+    var own = [function () { return 'Clip: ' + secret; }, function () { throw new Error('changed'); }, undefined];
+    f.storage.setItem(storageKey('odd-a'), 'Safe');
+    return eachCase([0, 1, 2], function (n, check) {
+      entry.item.getAriaLabel = own[n]; entry.row.setAttribute('aria-label', secret + n);
+      script(set());
+      return settle().then(function () {
+        check(entry.row.getAttribute('aria-label') === 'Safe', 'is "' + entry.row.getAttribute('aria-label') + '"');
+        check(script(scalingAssets.restore) === 'removed', 'stops the unloading');
+        check(!entry.row.querySelector('.winv-preview-label'), 'keeps its label');
+        if (n === 1) check(entry.row.getAttribute('aria-label') === secret + n && entry.item.getAriaLabel === own[1], 'does not get back the name it had');
+        if (n === 0) check(entry.row.getAttribute('aria-label') === 'Clip: ' + secret && entry.item.getAriaLabel === own[0], 'does not come back');
+        if (n === 2) check(entry.row.getAttribute('aria-label') === secret + n, 'does not come back');
+      });
+    });
+  });
+
+  // A label being typed survives a change of settings or theme, for its clip.
+  contract('a label being typed survives a settings or theme change and belongs to its clip only', function (f, set, theme) {
+    var a = f.add('draft-a', 'First'), b = f.add('draft-b', 'Second'), next = theme === 'Command' ? 'Compact' : 'Command';
+    windowsWrappers(f);
+    f.storage.setItem(storageKey('draft-a'), 'Prior');
+    function change(settings) { script(set(settings)); return settle(); }
+    function opened(entry, text, where) {
+      return openEditor(entry).then(function (input) {
+        assert(input.value === text, where + ': the editor opened with "' + input.value + '" instead of "' + text + '"');
+        return input;
+      });
+    }
+    function leave(entry, how) { entry.row.querySelector('.winv-preview-' + how).click(); return settle(); }
+    return change({ itemScale: 85 }).then(function () { return opened(a, 'Prior', 'at first'); }).then(function (input) {
+      return type(input, 'New draft');
+    }).then(function () { return change({ itemScale: 90 }); }).then(function () {
+      assert(label(a) === 'Prior' && f.storage.getItem(storageKey('draft-a')) === 'Prior', 'the draft became the label');
+      return opened(b, '', 'another clip');
+    }).then(function (input) { return type(input, 'For b'); }).then(function () { return change({ theme: next }); }).then(function () {
+      return opened(a, 'New draft', 'after a theme change');
+    }).then(function () { return change({ theme: next, itemScale: 110 }); }).then(function () {
+      return opened(a, 'New draft', 'after a second change without typing');
+    }).then(function () { return leave(a, 'cancel'); }).then(function () { return opened(a, 'Prior', 'after Cancel'); }).then(function () {
+      f.native.press('Escape'); return settle();
+    }).then(function () { return opened(b, 'For b', 'the other clip'); }).then(function () { return leave(b, 'save'); }).then(function () {
+      assert(label(b) === 'For b', 'the kept draft was not saved');
+      return opened(b, 'For b', 'after Save');
+    }).then(function (input) { return type(input, 'Escaped'); }).then(function () { return change({}); }).then(function () {
+      return opened(b, 'Escaped', 'before Escape');
+    }).then(function () { f.native.press('Escape'); return settle(); }).then(function () { return opened(b, 'For b', 'after Escape'); }).then(function (input) {
+      return type(input, 'Clicked away');
+    }).then(function () { return change({}); }).then(function () { return opened(b, 'Clicked away', 'before a click elsewhere'); }).then(function () {
+      f.host.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); return settle();
+    }).then(function () { return opened(b, 'For b', 'after a click elsewhere'); }).then(function () {
+      // Untouched text is no draft: the label may change before the next time.
+      return change({ itemScale: 120 });
+    }).then(function () { f.storage.setItem(storageKey('draft-b'), 'Changed'); return change({}); }).then(function () { return opened(b, 'Changed', 'an untouched editor'); })
+      .then(function () { return leave(b, 'cancel'); });
+  });
+  contract('a settings change while a label is being saved keeps what was typed unless it was stored', function (f, set) {
+    var entry = f.add('saving-a', 'First');
+    windowsWrappers(f);
+    function change(settings) { script(set(settings)); return settle(); }
+    return eachCase(['lost', 'stored', 'stored late', 'clear lost', 'clear stored'], function (how, check) {
+      var clear = how.indexOf('clear') === 0;
+      f.dropStore = false; f.holdStoreOp = null; f.heldStore = [];
+      f.storage.setItem(storageKey('saving-a'), 'Prior');
+      return change({ itemScale: 85 }).then(function () { return openEditor(entry); }).then(function (input) { return type(input, 'Typed ' + how); }).then(function () {
+        f.holdStoreOp = 'set';
+        entry.row.querySelector(clear ? '.winv-preview-clear' : '.winv-preview-save').click();
+        return settle();
+      }).then(function () {
+        check(f.heldStore.length === 1, 'the save was not under way');
+        function store() { if (clear) f.storage.removeItem(storageKey('saving-a')); else f.storage.setItem(storageKey('saving-a'), 'Typed ' + how); }
+        f.holdStoreOp = null;
+        if (/stored$/.test(how)) store();
+        script(set({ itemScale: 90 }));
+        // The write reaches the store after the script was built, before it asks.
+        if (how === 'stored late') store();
+        return settle();
+      }).then(settle).then(function () { return openEditor(entry); }).then(function (input) {
+        var want = clear && how === 'clear stored' ? '' : 'Typed ' + how, now = how.indexOf('stored') < 0 ? 'Prior' : clear ? null : want;
+        check(input.value === want, 'opened with "' + input.value + '"');
+        check(label(entry) === now, 'the label is "' + label(entry) + '"');
+        check(!Object.keys(window.__winvPanelTweaks.previewDrafts || {}).length === (how.indexOf('stored') >= 0), 'the draft is ' + JSON.stringify(window.__winvPanelTweaks.previewDrafts));
+        entry.row.querySelector('.winv-preview-cancel').click(); return settle();
+      });
+    });
+  });
+  contract('Windows refreshing a row leaves its open label editor alone', function (f, set) {
+    var entry = f.add('fresh-a', 'First'), input, place;
+    windowsWrappers(f); addPinAction(entry);
+    f.storage.setItem(storageKey('fresh-a'), 'Saved');
+    script(set());
+    return settle().then(function () { return openEditor(entry); }).then(function (opened) { input = opened; return type(input, 'Typing'); }).then(function () {
+      place = JSON.stringify(input.getBoundingClientRect());
+      entry.item.setSize(5); return afterFrames();
+    }).then(function () { entry.item.setSize(6); return settle(); }).then(function () {
+      assert(entry.row.querySelector('.winv-preview-editor input') === input && input.value === 'Typing', 'the editor closed');
+      assert(document.activeElement === input && JSON.stringify(input.getBoundingClientRect()) === place, 'the field lost focus or moved');
+    });
+  });
+  contract('a kept draft goes with its clip', function (f, set) {
+    var entry = f.add('gone-a', 'First'), other = f.add('gone-b', 'Second');
+    windowsWrappers(f);
+    function drafts() { return Object.keys(window.__winvPanelTweaks.previewDrafts || {}).join(); }
+    function draft() {
+      script(set({ itemScale: 85 }));
+      return settle().then(function () { return openEditor(entry); }).then(function (input) { return type(input, 'Going'); }).then(function () {
+        script(set({ itemScale: 90 })); return settle();
+      }).then(function () { assert(drafts() === 'id:gone-a', 'no draft was kept: ' + drafts()); });
+    }
+    return draft().then(function () { entry.item.isPinned(false); return settle(); }).then(function () {
+      assert(!drafts(), 'unpinning kept ' + drafts());
+      entry.item.isPinned(true); return settle();
+    }).then(draft).then(function () { script(scalingAssets.restore); script(set()); return settle(); }).then(function () {
+      assert(!drafts(), 'unloading kept ' + drafts());
+    }).then(draft).then(function () { f.list.items.remove(entry.item); return settle(); }).then(function () {
+      assert(!drafts(), 'deleting the clip kept ' + drafts());
+      return openEditor(other);
+    }).then(function (input) { assert(!input.value, 'another clip got the draft'); });
+  });
+
+  // A focused row taller than the list shows its top right under the header.
+  eachTheme('Command shows the top of a clip taller than the list when a key focuses it', function (f) {
+    var lines = [1, 14, 1, 14, 1, 1, 14], entries = lines.map(function (n, i) { return f.add('high-' + i, n > 1 ? manyLines(n) : 'Clip ' + i, false); });
+    var rows = entries.map(function (e) { return e.row; }), cases = [], tall = 0;
+    // Windows scrolls a row that is not wholly shown before it focuses it, or
+    // after it for Page Up and Page Down (scrollElementInToScrollView, onPagingKey).
+    function native(row, scroller) {
+      var view = scroller.getBoundingClientRect(), r = row.getBoundingClientRect(), off = r.top < view.top ? r.top - view.top : Math.max(0, r.bottom - view.bottom);
+      if (off) scroller.scrollTop += off + (off > 0 ? r.height / 2 : 0);
+      row.focus();
+    }
+    function paged(row, scroller, down) {
+      var from = scroller.scrollTop; row.focus();
+      scroller.scrollTop = from + (down ? 1 : -1) * (scroller.clientHeight - 32);
+    }
+    function focused(row) { row.focus(); }
+    [false, true].forEach(function (search) { [100, 150].forEach(function (size) { [1, 3].forEach(function (items) {
+      cases.push({ search: search, size: size, items: items });
+    }); }); });
+    return withPage(f, function (page) {
+      return eachCase(cases, function (one, check) {
+        script(themed({ minItems: 1, maxItems: one.items, minLines: 1, maxLines: 10, itemScale: one.size, clipboardSearch: one.search }));
+        page.scroller.scrollTop = 0;
+        return page.fit().then(function () {
+          var moves = [];
+          // Down, Up, Page Down, Page Up, End, Home, from clip to clip.
+          for (var i = 1; i < rows.length; i++) moves.push(['Down', i - 1, i]);
+          for (i = rows.length - 2; i >= 0; i--) moves.push(['Up', i + 1, i]);
+          moves.push(['PageDown', 0, 1], ['PageDown', 1, 6], ['PageUp', 6, 3], ['PageUp', 3, 1], ['End', 0, 6], ['Home', 6, 0]);
+          return moves.reduce(function (chain, move) {
+            return chain.then(function () {
+              return [focused, native].concat(/Page/.test(move[0]) ? [paged] : []).reduce(function (inner, how) {
+                return inner.then(function () {
+                  native(rows[move[1]], page.scroller);
+                  how(rows[move[2]], page.scroller, move[0] === 'PageDown'); return turn();
+                }).then(function () {
+                  var top = document.querySelector('.winv-theme-header-host').getBoundingClientRect().bottom, footer = document.querySelector('.winv-theme-footer');
+                  var bottom = Math.min(page.real, footer ? footer.getBoundingClientRect().top : page.real), r = rows[move[2]].getBoundingClientRect(), high = r.height > bottom - top;
+                  if (high) tall++;
+                  check(document.activeElement === rows[move[2]] && (high ? r.top >= top - .5 && r.top <= top + 1.5 : r.top >= top - 1 && r.bottom <= bottom + 1),
+                    move.join(' ') + ' leaves the row at ' + Math.round(r.top) + '-' + Math.round(r.bottom) + ' in ' + Math.round(top) + '-' + Math.round(bottom));
+                });
+              }, Promise.resolve());
+            });
+          }, Promise.resolve());
+        });
+      });
+    }).then(function () { assert(tall > 50, 'only ' + tall + ' rows were taller than the list'); });
+  });
+  eachTheme('Command does not move a clip taller than the list away from a mouse button', function (f) {
+    var short = f.add('press-a', 'Short', false), long = f.add('press-b', manyLines(14), false);
+    return withPage(f, function (page) {
+      script(themed({ minItems: 1, maxItems: 0, minLines: 1, maxLines: 10, clipboardSearch: false }));
+      return page.size(200).then(function () {
+        short.row.focus();
+        var top = long.row.getBoundingClientRect().top;
+        function mouse(name) { long.row.dispatchEvent(new MouseEvent(name, { bubbles: true, cancelable: true })); }
+        mouse('mousedown'); long.row.focus();
+        assert(long.row.getBoundingClientRect().top === top, 'the row moved under the mouse button');
+        mouse('mouseup'); short.row.focus(); long.row.focus();
+        assert(long.row.getBoundingClientRect().top < top, 'the case was not reproduced');
+      });
+    });
+  });
+
+  eachTheme('Command keeps its marks in line in rows of several text lines and a label on one line', function (f) {
+    var short = f.add('tall-short', 'Short', false), long = f.add('tall-long', manyLines(9)), code = f.add('tall-cmd', 'git status\ngit log', false);
+    var label = f.add('tall-label', manyLines(9)), image = f.add('tall-image', 'Image', false, 'image'), link = f.add('tall-link', 'https://example.com/' + new Array(40).join('path/'), false);
+    var entries = [short, long, code, label, image, link], masked = 'A long label ' + new Array(20).join('that keeps going ');
+    f.storage.setItem(storageKey(label.item.id), masked.substring(0, 150));
+    entries.forEach(addPinAction);
+    windowsWrappers(f);
+    var cases = [];
+    [[1,3],[2,5],[5,5]].forEach(function (lines) { [100, 150].forEach(function (size) { cases.push({ lines: lines, size: size }); }); });
+    function middle(node) { var r = node.getBoundingClientRect(); return (r.top + r.bottom) / 2; }
+    return eachCase(cases, function (one, check) {
+      script(themed({minLines:one.lines[0], maxLines:one.lines[1], itemScale:one.size}));
+      return settle().then(function () { window.__winvPanelTweaks.runPassSync(); }).then(function () {
+        var k = one.size / 100;
+        entries.forEach(function (e) {
+          var center = middle(e.row), name = e.item.id;
+          var shown = e.row.querySelector('.winv-preview-label') || e.row.querySelector('.clipboard-history-items-list-item-text') || e.row.querySelector('.clipboard-history-items-list-item-imageframe');
+          if (shown.offsetWidth) check(near(middle(shown), center, 1.5), name + ' is ' + (middle(shown) - center) + ' px off the middle');
+          each(e.row.querySelectorAll('.clipboard-history-items-list-item-actions-primary-view>li'), function (a) {
+            check(near(middle(a), center, 1.5), name + ' has an action ' + (middle(a) - center) + ' px off the middle');
+          });
+          // The type icon and the pin mark are centered by the content, the Alt label by the row.
+          var content = e.row.querySelector('.clipboard-history-items-list-item-content');
+          check(getComputedStyle(content).alignItems === 'center' && near(middle(content), center, 1.5) && near(content.getBoundingClientRect().height, heightOf(e), 1.5), name + ' has icons off the middle');
+          check(getComputedStyle(e.row, ':after').top === '50%', name + ' has its Alt label at ' + getComputedStyle(e.row, ':after').top);
+        });
+        var text = label.row.querySelector('.winv-preview-label');
+        check(near(text.getBoundingClientRect().height, 20 * k) && getComputedStyle(text).whiteSpace !== 'pre-wrap', 'a label takes more than one line');
+        check(!nativeTextShown(label) && near(heightOf(label), (look.row + 20 * (one.lines[0] - 1)) * k, 1.5), 'a labeled clip shows its text or its length');
+        check(link.row.scrollWidth <= link.row.clientWidth + 1, 'a long link runs out of its row');
+        check(near(heightOf(image), look.row * k, 1.5), 'an image row is ' + heightOf(image) + ' px high');
+      });
+    });
+  });
+
+  eachTheme('Command leaves a long clip in view instead of an empty panel under a short one', function (f) {
+    var entries = [f.add('void-a', 'Short', false), f.add('void-b', manyLines(60), false), f.add('void-c', 'Last', false)];
+    return withPage(f, function (page) {
+      script(themed({minLines:1, maxLines:60, maxItems:0, clipboardSearch:false}));
+      return page.size(400).then(settle).then(function () {
+        var footer = document.querySelector('.winv-theme-footer').getBoundingClientRect(), second = entries[1].row.getBoundingClientRect();
+        assert(second.bottom > 400, 'the long clip fits, so the case was not reproduced');
+        assert(footer.height <= baseHintHeight() + look.row + 1, 'the key hints cover ' + footer.height + ' px of a clip that does not fit');
+      });
     });
   });
 

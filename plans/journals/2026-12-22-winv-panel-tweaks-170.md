@@ -1,7 +1,7 @@
 ---
 title: Win+V Panel Tweaks 1.7.0
 date: 2026-12-22
-summary: "Added the theme engine with the Command theme and the List layout on top of 1.6.0; the native panel is unchanged with Windows default. Both known issues were fixed before shipping; the owner checked the final build on their own panel."
+summary: "Added the theme engine with the Command, Compact and Terminal themes on top of 1.6.0; the native panel is unchanged with Windows default. The owner checked the three themes and the smooth opening on their own panel."
 ---
 
 # Win+V Panel Tweaks 1.7.0
@@ -40,6 +40,8 @@ position, scale override and hidden tab row.
 
 ## Sizing with one-line rows
 
+Changed on 2026-12-23: the text line limits work with themes too (last section).
+
 1.5.0 sizes text cards by line count and fits the panel by item count.
 Command rows hold one line, so:
 
@@ -62,10 +64,15 @@ still shows the row on Emoji.
 <!-- changelog:start -->
 
 * New "Clipboard theme" setting with a Command theme: a search bar with a "..." menu, All and Pinned tabs, one line per clip with a type icon or color swatch, outlined Alt 1-9 chips and key hints. Windows default keeps the native panel.
-* On a narrow panel or at a large clip size, Command rows keep room for the text: the Alt chips are hidden first (Alt+1-9 still paste), then the padding, type icons and thumbnails shrink, then the icons and thumbnails are hidden.
-* Theme settings in the "..." menu change the appearance, material, accent, density, corners and animation, saved per Windows account. Layout lists List for now.
+* New Compact theme: one-line rows about half as high as Command's, with small colored type icons and Alt 1-9 labels. Compact is always light; Command follows Windows' light or dark mode.
+* New Terminal theme: green on black in a monospace font, one double frame around the whole panel, a prompt in the title row, three-letter type codes and an inverted selected row.
+* Themes show their own title in the panel's title row: "Clipboard" and Win+V, or "Emoji and more" and Win+. on the other tabs. Terminal shows a prompt.
+* On a narrow panel or at a large clip size, theme rows keep room for the text: the Alt labels shorten to their number first, then the padding, type icons and thumbnails shrink, then the icons and thumbnails are hidden.
 * With a theme, a clip's "..." or a right-click opens its menu as a popup without moving the clips; popups stay inside the panel at any width and clip size. Clear all moves into the header menu.
-* Panel width and position, item fitting, clip size, hidden tabs and the hidden tab row, pinned labels, search and quick-paste work with the theme. Command rows always show one line, so the text line limits apply only to Windows' cards.
+* Panel width and position, item fitting, clip size, hidden tabs and the hidden tab row, pinned labels, search and quick-paste work with the themes. With the default text line limits, theme rows show one line; any other limits apply to them as they do to Windows' cards.
+* With item limits set, the panel no longer changes its height by one pixel back and forth at some fractional display scales.
+* Fixed: screen readers read the original text of an item with a preview label. They get the label now, until the original is shown.
+* Fixed: changing the mod's settings while a preview label was being typed lost the text, and saving from the menu left open afterwards failed.
 
 <!-- changelog:end -->
 
@@ -285,3 +292,182 @@ byte-identical image before and after these changes.
   live.
 - Known limits: the theme-colored band above Windows' tab row (the kept title
   row), and the older, separate IME Enter issue in search.
+
+## Terminal joins 1.7.0 (2026-12-23)
+
+1.7.0 had not been released, and the owner chose to ship Terminal beside
+Command in it, after dropping a trial of the Compact preset. Work is on
+`jayll1303/winv-terminal-theme`, from the merge of the Command branch
+(`fe9fb9a`).
+
+- Row sizes, margins, key hints and type marks moved from the shared code into
+  each preset. Command's pictures stay identical.
+- Terminal's frame has to include the title row, which is XAML above the page.
+  The page's `paint` message, which carried only a color, now also carries the
+  frame's color and two short texts. The mod adds its own grid of borders and
+  text blocks to the title row, without event handlers, so nothing of the mod
+  stays in the panel after unload.
+- Bug found by running the title code on real XAML elements in a hidden
+  window: the saved state of the title row held weak references, which XAML
+  elements lost while still on screen, so parts of the native row stayed
+  hidden after switching back to Windows default. The state now holds the
+  elements themselves until it restores them. This affected Command too.
+- EdgeHTML blurs borders thinner than one CSS pixel at 1.25 scale, so the
+  frame's lines are backgrounds of whole device pixels.
+
+The first build was checked with the quick tests only; the long matrix came
+after the owner had accepted the look (see [Final checks](#final-checks-2026-12-23)).
+
+## Theme settings removed (2026-12-23)
+
+After seeing Terminal the owner removed the in-panel Theme settings: each theme
+now has one fixed look. The page of controls, its storage message and the
+options it saved are gone, with the layout choice, the OLED and translucent
+surfaces and the custom accent. Command used to stay dark by default; it now
+follows Windows' mode. The panel's script runs once per page load, so the
+open script passes Windows' current mode and a change shows at the next open.
+Options an earlier build stored stay in Windhawk's storage, unread. The header
+menu holds only Clear all, so it is not shown in the Pinned view.
+
+## Compact joins 1.7.0 (2026-12-23)
+
+The owner found that Compact's problem was the empty space at the top, not its
+rows, so Compact is back with its colors, icons and spacing as preset data.
+
+- Where the concept and the real panel conflict, usability in the panel wins;
+  `docs/clipboard-themes.md` lists the differences.
+- Compact has no key hints; the footer is a blank band, so a last row is never
+  cut. A fit keeps two rows' height (`leastRows`), because the label editor
+  does not fit in a panel one Compact row high, and the band covers the second.
+- An image with a known file name shows a picture icon. One without shows a
+  small thumbnail, because a size alone doesn't tell screenshots apart.
+- The long popup and label editor sweeps run in full for Command and over half
+  of the combinations for Compact (`WINV_TEST_FULL` runs all of them).
+
+## Titles for Command and Compact (2026-12-23)
+
+The empty title row was what made both themes look unfinished; Terminal, which
+drew a prompt there, did not have the problem. All three now send a style, two
+colors, an inset and two texts, and one function in the mod draws them.
+
+- The title starts and ends where Windows' tabs, the header and the rows'
+  content do. For Compact that moved the tabs and the Alt labels 6 units.
+- Over Windows' other tabs the title says "Emoji and more" and Win+., because
+  "Clipboard" would be wrong there.
+
+## Opening without a flash (2026-12-23)
+
+Windows empties the clipboard's list on every open and builds it again when
+the history has been read. The mod drew the new rows from a timer, so a frame
+with Windows' own cards could come first, and it took the theme's key hints
+away while the list was empty. Now a mutation observer draws new rows before
+the page can paint, and the theme stays while the list loads. Hiding the panel
+until it is ready was rejected, because it could stay hidden.
+
+The owner tried this in the real panel (mod blob `0047a115`) and accepted it.
+The release differs from that file in four places:
+
+1. When the list has not come after three seconds with the panel open, the key
+   hints go until the next list. In the tested file they stayed until then.
+2. The tabs keep their place on Emoji and the other tabs. They used to jump 4
+   units (6 in Terminal) lower than in the Clipboard view.
+3. The short label editor in Terminal has less padding, because its field
+   covered the buttons in a panel fitted to one clip at 150% and 200% clip size
+   without search.
+4. Readme text and comments.
+
+## Final checks (2026-12-23)
+
+- The one failure the postponed matrix found in the mod was the Terminal label
+  editor above. All other failures were Terminal's numbers missing in the tests.
+- The test samples held a path that looked like a real one, and the picture of
+  the Pinned button showed real clips. The path is a made-up one now and the
+  picture a test render. Older commits still hold both.
+
+## Compact is always light (2026-12-23)
+
+In the live panel the owner found a scrolled row showing at both sides of
+Compact's header, and that dark Compact looked like Command in another color.
+
+- The header now covers rows as wide as Compact's. Page Up and Page Down focus
+  before they scroll, so the row is revealed again after them.
+- Of two drafts, a neutral dark Windows list and the concept as drawn, the owner
+  chose the concept: one light palette, also while Windows is dark.
+- The whole panel is light, not only the Clipboard view, because Windows' page
+  takes all of its colors from variables. Leaving Emoji dark would have flashed
+  on every tab change.
+- Not yet checked in the live panel: the WebView's background color, the
+  text Windows writes in the two fields, and the first open after sign-in,
+  which can show Windows' dark panel until the script runs.
+
+## Settings win over the theme (2026-12-23)
+
+The owner's rule after trying the light Compact: a theme changes only the look,
+and every other setting must still hold. An audit of every setting with Windows
+default and the three themes found these that did not:
+
+- Text line limits were ignored in all themes. They now work like Windows'
+  cards, except at the default 3 and 3, where a theme keeps its one-line row.
+  The mod can't tell a chosen 3 and 3 from the default.
+- A maximum of one item made a Compact panel two rows high, to hold the label
+  editor. The panel now fits one and grows only while the editor is open.
+- The Alt+1-9 marks went away on narrow rows and at 200% clip size at the default
+  width. They shorten to the number now and never go away.
+- At a fractional display scale, a panel with item limits could ask for one pixel
+  more and one less in turn without end, also with Windows default, and a
+  theme's hints could cover a pixel of the last row. The page took the rounding
+  of its own height for free space.
+
+The rest already held. A contract test runs the same checks for Windows default
+and for every theme in the script, so this can't slip again unnoticed.
+
+## Three fixes from an independent review (2026-12-23)
+
+- A labeled clip hid its text with CSS only. Windows names the row with the
+  clip's text for screen readers, so the text was still read out, with every look
+  and since labels exist. The mod now wraps Windows' method for that name and
+  gives it a stand-in for the text, so the name keeps Windows' "pinned" part and
+  the text can't come back with a refresh. Editing the finished name was rejected:
+  it means searching the text inside it. The other places were checked in Windows'
+  page: position is a separate attribute without text, a text row has no title,
+  tooltip or description, and the announcement on focus reads the row's name.
+- Applying settings closed an open label editor and lost what was typed. It is
+  now kept for that clip. The same test showed that the menu left open after such
+  a change still belonged to the previous run of the script, so saving from it
+  failed. Its cells are now drawn again. Windows also sets a row's classes again
+  with its name, which moved the field and closed the editor; the row is now
+  restored before the next frame.
+- A clip taller than the list was not scrolled when a key focused it. Its top now
+  goes right under the header. A press of a mouse button does not move it.
+
+A second review found the mask of a labeled clip open for a moment whenever
+settings were applied: the wrapper around Windows' method went with the old run
+of the script and came back with the first pass of the new one.
+
+- The wrapper now stays for the life of the page and asks the latest run. It is
+  put on new items before Knockout draws them, so the first list is covered too.
+- The same recording test found more of this kind: a label still being saved was
+  unknown to the new run until the store answered; rows drawn masked and unloaded
+  in the same turn kept the label as their name; and the class that hides the
+  text is one Windows overwrites, so an attribute hides it now.
+- A clip whose name fails no longer stops the unload halfway.
+
+A third review found the same kind of gap in Clear: the label went at once and came
+back when the store failed. One rule replaced the single fixes: a mask comes off
+only once the store has confirmed that its label is gone.
+
+- The labels that mask clips now stay on the page while settings are applied, so
+  the separate list of unsaved labels and the branches that restored a label are
+  gone. After a write that failed or got no answer, the page asks the store.
+- A request by the user is always sent. Skipping one that seemed to change nothing
+  lost a Clear when an earlier save had reached the store unnoticed.
+- A first label whose save got no answer masks its clip until the store says it has
+  none; one the store refused goes at once. "Clear all" follows the rule too, because the last rows can
+  still be on screen when Windows reports the empty history.
+- Windows can draw a clip again before it knows its type. Such a clip was not
+  masked for that moment; it is now.
+- Unpinning is the exception: labels belong to pinned clips, so the text shows at
+  once, as before.
+
+Closing the panel, or scrolling the editor away, still drops a draft that no
+settings change has kept.

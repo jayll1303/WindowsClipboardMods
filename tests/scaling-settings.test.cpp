@@ -12,6 +12,9 @@
 #include <iostream>
 #include <map>
 #include <stdexcept>
+#include <string>
+#include <tuple>
+#include <vector>
 
 struct TestSettings {
     int width = 100;
@@ -23,6 +26,12 @@ struct TestSettings {
     int maxLines = 3;
     bool hideAllTabs = false;
     PCWSTR position = L"default";
+    int hideOneTab = -1;
+    bool pinnedButton = false;
+    bool clipboardSearch = false;
+    bool quickPaste = false;
+    bool privateBrowsers = false;
+    PCWSTR hotkey = L"";
 } settings;
 
 int TestGetIntSetting(PCWSTR name, ...) {
@@ -33,12 +42,21 @@ int TestGetIntSetting(PCWSTR name, ...) {
     if (wcscmp(name, L"maximumTextLines") == 0) return settings.maxLines;
     if (wcscmp(name, L"clipboardItemScale") == 0) return settings.itemScale;
     if (wcscmp(name, L"scaleContent") == 0) return settings.scaleContent;
-    if (wcsncmp(name, L"hide", 4) == 0) return settings.hideAllTabs;
+    if (wcscmp(name, L"pinnedView.button") == 0) return settings.pinnedButton;
+    if (wcscmp(name, L"clipboardSearch") == 0) return settings.clipboardSearch;
+    if (wcscmp(name, L"quickPaste") == 0) return settings.quickPaste;
+    if (wcscmp(name, L"includePrivateBrowserClipboard") == 0) return settings.privateBrowsers;
+    if (wcsncmp(name, L"hide", 4) == 0) {
+        PCWSTR const tabs[] = {L"hideRecent", L"hideEmoji", L"hideGif", L"hideKaomoji", L"hideSymbols"};
+        return settings.hideAllTabs ||
+               (settings.hideOneTab >= 0 && wcscmp(name, tabs[settings.hideOneTab]) == 0);
+    }
     return 0;
 }
 PCWSTR themeSetting = L"";
 PCWSTR TestGetStringSetting(PCWSTR name, ...) {
     if (wcscmp(name, L"clipboardTheme") == 0) return themeSetting;
+    if (wcscmp(name, L"pinnedView.hotkey") == 0) return settings.hotkey;
     return wcscmp(name, L"panelPosition") == 0 ? settings.position : L"";
 }
 void TestFreeStringSetting(PCWSTR) {}
@@ -179,31 +197,83 @@ int main(int argc, char** argv) {
     if (argc != 2) return 2;
     try {
         int checks = 0;
-        // This release offers only Command; other saved values keep the native panel.
-        Check(std::size(kThemes) == 1 && kThemes[0] == L"command", "Unexpected theme list");
+        // This release offers Command, Compact and Terminal; other saved values keep the native panel.
+        Check(std::size(kThemes) == 3 && kThemes[0] == L"command" && kThemes[1] == L"compact" &&
+                  kThemes[2] == L"terminal", "Unexpected theme list");
         themeSetting = L"";
         LoadSettings();
         std::wstring nativeConfig = g_pageConfig;
-        for (auto value : {L"native", L"", L"paper", L"studio", L"shelf", L"oled", L"terminal",
-                           L"glass", L"neo", L"compact", L"Command", L"oops'bad"}) {
+        for (auto value : {L"native", L"", L"paper", L"studio", L"shelf", L"oled", L"Terminal",
+                           L"glass", L"neo", L"Compact", L"Command", L"oops'bad"}) {
             themeSetting = value;
             LoadSettings();
             Check(g_pageConfig == nativeConfig && g_theme.empty(),
                   "A native or unknown theme changed the page configuration");
             checks++;
         }
-        // Command adds only its name; sizing, position and the tab row stay as set.
+        // A theme adds only its name; sizing, position and the tab row stay as set.
         settings = {150, 6, 120, false, 2, 4, 5, true, L"center"};
         themeSetting = L"";
         LoadSettings();
         nativeConfig = g_pageConfig;
-        themeSetting = L"command";
-        LoadSettings();
-        Check(g_theme == L"command" && g_pageConfig == nativeConfig.substr(0, nativeConfig.find(L",pinnedView:")) +
-                  L",theme:'command'" + nativeConfig.substr(nativeConfig.find(L",pinnedView:")),
-              "Command changed other settings in the page configuration");
-        Check(g_panelWidthPercent == 150 && g_centerPanel, "Command changed the panel size or position");
-        checks++;
+        for (std::wstring name : {L"command", L"compact", L"terminal"}) {
+            themeSetting = name.c_str();
+            LoadSettings();
+            Check(g_theme == name && g_pageConfig == nativeConfig.substr(0, nativeConfig.find(L",pinnedView:")) +
+                      L",theme:'" + name + L"'" + nativeConfig.substr(nativeConfig.find(L",pinnedView:")),
+                  "A theme changed other settings in the page configuration");
+            Check(g_panelWidthPercent == 150 && g_centerPanel, "A theme changed the panel size or position");
+            checks++;
+        }
+        // The settings contract: with any theme, every other setting reaches the
+        // panel exactly as it does with Windows default.
+        {
+            std::vector<TestSettings> cases(1);
+            auto add = [&cases](auto change) { cases.push_back({}); change(cases.back()); };
+            for (int width : {50, 180, 300}) {
+                add([=](TestSettings& s) { s.width = width; });
+                add([=](TestSettings& s) { s.width = width; s.scaleContent = true; });
+            }
+            for (int items : {1, 5, 9, 20, 100}) {
+                add([=](TestSettings& s) { s.maxItems = items; });
+                add([=](TestSettings& s) { s.maxItems = items; s.minItems = 7; s.scaleContent = true; });
+            }
+            for (auto [low, high] : {std::pair{1, 1}, {1, 3}, {2, 5}, {5, 2}, {3, 100}}) {
+                add([=](TestSettings& s) { s.minLines = low; s.maxLines = high; });
+            }
+            for (int size : {50, 150, 200}) add([=](TestSettings& s) { s.itemScale = size; });
+            for (int tab = 0; tab < 5; tab++) add([=](TestSettings& s) { s.hideOneTab = tab; });
+            add([](TestSettings& s) { s.hideAllTabs = true; });
+            add([](TestSettings& s) { s.position = L"center"; });
+            add([](TestSettings& s) { s.pinnedButton = true; });
+            add([](TestSettings& s) { s.hotkey = L"Ctrl+Shift+F9"; });
+            add([](TestSettings& s) { s.clipboardSearch = true; });
+            add([](TestSettings& s) { s.quickPaste = true; });
+            add([](TestSettings& s) { s.privateBrowsers = true; });
+            for (auto const& one : cases) {
+                settings = one;
+                themeSetting = L"";
+                LoadSettings();
+                std::wstring config = g_pageConfig;
+                auto state = [] {
+                    return std::tuple(g_panelWidthPercent.load(), g_centerPanel.load(),
+                                      UINT(g_hotkeyModifiers), UINT(g_hotkeyVk),
+                                      IsBrowserClipboardHistoryOverrideEnabled());
+                };
+                auto native = state();
+                for (auto name : kThemes) {
+                    std::wstring theme(name), added = L",theme:'" + theme + L"'";
+                    themeSetting = theme.c_str();
+                    LoadSettings();
+                    std::wstring themed = g_pageConfig;
+                    size_t at = themed.find(added);
+                    Check(at != std::wstring::npos, "A theme did not reach the panel");
+                    themed.erase(at, added.size());
+                    Check(themed == config && state() == native, "A theme changed what another setting does");
+                    checks++;
+                }
+            }
+        }
         themeSetting = L"";
         settings = {};
         // A fitted height counts the title row, which keeps its place with a
@@ -355,30 +425,32 @@ int main(int argc, char** argv) {
             }
         }
 
-        // Command with a wider, centered panel and fitted items: the width and
+        // A theme with a wider, centered panel and fitted items: the width and
         // position stay as set and the fitted height keeps the title row,
         // whether the shell places the panel at once or later.
-        for (bool placeNow : {true, false}) {
+        for (auto [theme, placeNow] : {std::pair{L"command", true}, {L"command", false},
+                                       {L"compact", true}, {L"compact", false},
+                                       {L"terminal", true}, {L"terminal", false}}) {
             AvailableSizes sizes = withCenter;
             settings = {};
             settings.width = 200;
             settings.maxItems = 4;
             settings.hideAllTabs = true;
             settings.position = L"center";
-            themeSetting = L"command";
+            themeSetting = theme;
             LoadSettings();
-            Check(g_theme == L"command" && g_centerPanel && g_panelWidthPercent == 200,
-                  "Command changed the width or position settings");
+            Check(g_theme == theme && g_centerPanel && g_panelWidthPercent == 200,
+                  "A theme changed the width or position settings");
             g_placeNow = placeNow;
             g_fittedHeight = 300;
             g_hiddenTitle.push_back({});
             OpenPanel(sizes);
             float fitted = std::min(300.0f, workArea.Height);
-            Check(g_placement.shown && IsShownInWorkArea(workArea), "Command's panel was not placed");
-            Check(g_placement.type == kCenterScreenPositionType, "Command's panel was not centered");
-            Check(g_placement.width == wider, "Command's panel lost its width");
+            Check(g_placement.shown && IsShownInWorkArea(workArea), "A theme's panel was not placed");
+            Check(g_placement.type == kCenterScreenPositionType, "A theme's panel was not centered");
+            Check(g_placement.width == wider, "A theme's panel lost its width");
             Check(g_requestedHeight == fitted && g_placement.height == fitted,
-                  "Command's fitted height lost the title row");
+                  "A theme's fitted height lost the title row");
             g_hiddenTitle.clear();
             g_fittedHeight = 0;
             themeSetting = L"";

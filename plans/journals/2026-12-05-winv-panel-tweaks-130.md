@@ -14,9 +14,9 @@ Review found that the preview branch lacked fixes from released Windhawk 1.2.0 (
 
 Verification:
 
-- Final-source `powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-scaling-tests.ps1`: **319 checks passed** (71 native settings, 130 scaling, 118 preview), zero failures/page errors, EdgeHTML 18.26200. Artifacts: `C:\Users\admin\AppData\Local\Temp\opencode\winv-scaling-8e75b73493bf4715b041d0d4e0668c6b`.
+- Final-source `powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-scaling-tests.ps1`: **319 checks passed** (71 native settings, 130 scaling, 118 preview), zero failures/page errors, EdgeHTML 18.26200. Artifacts: `%LOCALAPPDATA%\Temp\opencode\winv-scaling-8e75b73493bf4715b041d0d4e0668c6b`.
 - Current upstream `.github/pr_validation.py` mod and PR-changelog validation: zero errors/review items using isolated Python 3.13.7; machine Python 3.11 cannot parse upstream type-alias syntax.
-- Final 1.3.0 DLL compilation completed with exit 0 for x86/x64/ARM64 using upstream `scripts/compile_mod.py` and installed `C:\Program Files\Windhawk`. Outputs: `C:\Users\admin\AppData\Local\Temp\opencode\winv-release-preview\winv-1.3.0-{x86,x64,arm64}.dll`.
+- Final 1.3.0 DLL compilation completed with exit 0 for x86/x64/ARM64 using upstream `scripts/compile_mod.py` and installed `C:\Program Files\Windhawk`. Outputs: `%LOCALAPPDATA%\Temp\opencode\winv-release-preview\winv-1.3.0-{x86,x64,arm64}.dll`.
 
 Synthetic tests do not exercise live TextInputHost, paste, or hosted storage. Delayed/missing delegation acknowledgements during immediate close/reopen remain an informational coverage gap, with no confirmed bug.
 

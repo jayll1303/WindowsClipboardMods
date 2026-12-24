@@ -29,6 +29,18 @@ const kRestorePageConfig = [...kRestoreMatch[1].matchAll(/L"([^"]*)"/g)]
   .map((m) => m[1])
   .join('');
 
+test('every theme in the setting has a look in the page script and the native list', () => {
+  const block = modSource.match(/- clipboardTheme: native[\s\S]*?\$options:\r?\n([\s\S]*?)\r?\n- panelPosition/)[1];
+  const options = [...block.matchAll(/- (\w+):/g)].map((m) => m[1]).filter((name) => name !== 'native');
+  const looks = kScriptTemplate.slice(kScriptTemplate.indexOf('var presets = {'), kScriptTemplate.indexOf('var preset = presets[name]'));
+  // The same names the settings contract in preview.test.js runs for.
+  const presets = [...looks.matchAll(/\n {8}(\w+): \{\r?\n/g)].map((m) => m[1]);
+  const native = [...modSource.match(/kThemes\[\] = \{([^}]*)\}/)[1].matchAll(/L"(\w+)"/g)].map((m) => m[1]);
+  assert.ok(options.length > 0);
+  assert.deepEqual(presets, options);
+  assert.deepEqual(native, options);
+});
+
 // Minimal DOM + Knockout harness mimicking EdgeHTML WebView for unit testing.
 function createMockEnv(itemsSpec) {
   class ClassList {
@@ -506,6 +518,7 @@ function createMockEnv(itemsSpec) {
   };
   win.window = win;
 
+  win.getComputedStyle = () => ({ getPropertyValue: () => '' });
   const context = vm.createContext(win);
 
   function runScript(configJs) {
@@ -514,7 +527,7 @@ function createMockEnv(itemsSpec) {
   }
 
   function runPanelOpen(pinnedOnly) {
-    const code = `${panelOpenPrefix}${pinnedOnly ? 'true' : 'false'})`;
+    const code = `${panelOpenPrefix}${pinnedOnly ? 'true' : 'false'},false)`;
     return vm.runInContext(code, context);
   }
 
@@ -1215,16 +1228,15 @@ test('hidden tab row keeps search, quick-paste and the pinned view working', () 
   assert.equal(env.itemElements[1].clickCount, 1, 'Alt+1 pastes the first visible item');
 });
 
-const COMMAND_ALL_TABS_HIDDEN = ALL_TABS_HIDDEN.replace('quickPaste:true', "quickPaste:true,theme:'command'");
-
-test('Command with the tab row hidden: Win+. shows the row, Alt+1 and search work, disable cleans up', () => {
+for (const theme of ['Command', 'Compact', 'Terminal']) test(`${theme} with the tab row hidden: Win+. shows the row, Alt+1 and search work, disable cleans up`, () => {
+  const THEMED_TABS_HIDDEN = ALL_TABS_HIDDEN.replace('quickPaste:true', `quickPaste:true,theme:'${theme.toLowerCase()}'`);
   const env = createMockEnv([{ text: 'alpha' }, { text: 'beta', pinned: true }]);
-  assert.notEqual(COMMAND_ALL_TABS_HIDDEN, ALL_TABS_HIDDEN, 'theme was not added to the config');
+  assert.notEqual(THEMED_TABS_HIDDEN, ALL_TABS_HIDDEN, 'theme was not added to the config');
   env.win.addEventListener = () => {};
   env.win.removeEventListener = () => {};
   env.win.innerWidth = 360;
   env.win.innerHeight = 400;
-  env.runScript(COMMAND_ALL_TABS_HIDDEN);
+  env.runScript(THEMED_TABS_HIDDEN);
   env.flushPass();
   assert.ok(rowHidden(env), 'row hidden under the theme');
   assert.ok(env.doc.body.classList.contains('winv-theme'), 'theme installed');

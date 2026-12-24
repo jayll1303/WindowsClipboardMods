@@ -18,6 +18,8 @@
 #include <winrt/Windows.Web.UI.Interop.h>
 #include <winrt/Windows.Web.UI.h>
 
+#include "owned-webview-processes.h"
+
 namespace wf = winrt::Windows::Foundation;
 namespace streams = winrt::Windows::Storage::Streams;
 namespace interop = winrt::Windows::Web::UI::Interop;
@@ -46,11 +48,13 @@ auto Await(Operation const& operation) {
 }
 
 struct TestWindow {
+    OwnedWebViewProcesses owned;
     HWND window = nullptr;
     interop::WebViewControlProcess process{nullptr};
     interop::WebViewControl view{nullptr};
 
     ~TestWindow() {
+        owned.Track(window);
         try {
             if (view) view.Close();
             if (process) process.Terminate();
@@ -81,6 +85,12 @@ int wmain(int argc, wchar_t** argv) {
             reinterpret_cast<int64_t>(host.window),
             {0, 0, (argc >= 6 ? std::stof(argv[4]) : 1080.0f) * scale,
              (argc >= 6 ? std::stof(argv[5]) : 850.0f) * scale}));
+        // Its window joins this one shortly after the view exists.
+        try {
+            PumpUntil([&] { host.owned.Track(host.window); return host.owned.Count() >= 1; }, 5000);
+        } catch (std::exception const&) {
+            std::cerr << "Cannot find this host's WebView host process; it may stay behind\n";
+        }
         if (scale != 1.0f) host.view.Scale(scale);
 
         auto storageBridge = host.view.FrameNavigationStarting(winrt::auto_revoke,
