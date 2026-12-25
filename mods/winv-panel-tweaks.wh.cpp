@@ -2,7 +2,7 @@
 // @id              winv-panel-tweaks
 // @name            Win+V Panel Tweaks
 // @description     Theme, resize or center the Win+V panel, scale clipboard items, search clipboard history, quick-paste with Alt+1-9, label pinned previews, show pinned items, and optionally include browser copies excluded from local history
-// @version         1.8.0
+// @version         1.7.0
 // @author          jayll1303
 // @github          https://github.com/jayll1303
 // @license         MIT
@@ -164,7 +164,7 @@ previews (maximum); every number is used as it is, with a theme too:
 
 These limits do not change pasted text or image card size.
 
-In version 1.7 and older both settings started at 3. If you kept that, you now
+In version 1.6 and older both settings started at 3. If you kept that, you now
 have automatic; for rows of exactly three lines, enter 3 in both. Other values
 you had set stay in use, though the settings show 0, until you enter a number.
 To change from those old values to automatic, enter any number, save, then set
@@ -378,7 +378,7 @@ Source and research notes: https://github.com/jayll1303/WindowsClipboardMods
     Reserve at least this many lines per text preview (1 to 100). 0 is
     automatic: Windows default keeps its three lines and a theme its own rows.
     If only the maximum has a number, automatic reserves one line. Numbers you
-    set in version 1.7 or older stay in use until you enter a number here or
+    set in version 1.6 or older stay in use until you enter a number here or
     below.
 - textLinesMaximum: 0
   $name: Maximum text lines
@@ -615,7 +615,7 @@ struct TextLines {
     int least, most;
 };
 
-// The text line limits; both are 0 for automatic. Versions up to 1.7 had these
+// The text line limits; both are 0 for automatic. Versions up to 1.6 had these
 // settings under other names with 3 and 3 as defaults, and Windhawk stores
 // defaults like any value and keeps the settings a mod no longer declares. So an
 // old 3 and 3 says nothing about what the user wants, while any other old pair
