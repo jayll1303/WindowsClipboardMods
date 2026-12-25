@@ -1718,8 +1718,8 @@ window.runPreviewTests = function () {
 
   function each(nodes, callback) { Array.prototype.forEach.call(nodes, callback); }
   function themeArtifacts() {
-    return document.querySelectorAll('.winv-theme-more,.winv-theme-all,.winv-theme-footer,.winv-theme-menu,#winv-theme-style,' +
-      '.winv-theme-list,.winv-theme-header,.winv-theme-header-host,.winv-theme-header-plain,.winv-theme-acting,.winv-theme-pin-cell,[data-winv-row],[data-winv-glyph],[data-winv-caption],[data-winv-named],[data-winv-place]').length +
+    return document.querySelectorAll('.winv-theme-all,.winv-theme-footer,#winv-theme-style,' +
+      '.winv-theme-list,.winv-theme-header,.winv-theme-header-host,.winv-theme-header-plain,.winv-theme-narrow,.winv-theme-short,.category-header-action-content[title],.winv-theme-acting,.winv-theme-pin-cell,[data-winv-row],[data-winv-glyph],[data-winv-caption],[data-winv-named],[data-winv-place]').length +
       (document.body.classList.contains('winv-theme') || document.body.classList.contains('winv-theme-on') ? 1 : 0) +
       (document.body.style.getPropertyValue('--winv-theme-top') || document.body.style.getPropertyValue('--winv-theme-bottom') ? 1 : 0);
   }
@@ -1770,14 +1770,18 @@ window.runPreviewTests = function () {
     });
     return Math.max(l[0], l[1]) / Math.min(l[0], l[1]);
   }
-  // Windows' Clear all, which the theme's header menu holds.
-  function clearAll(f, action) {
+  // Windows' Clear all, as its header template builds it. Windows takes it away
+  // when no clip could be cleared.
+  function clearAll(f, action, label) {
     var node = f.host.querySelector('.category-header-container').appendChild(document.createElement('div'));
     node.className = 'category-header-action';
-    node.innerHTML = '<button class="category-header-action-content">Clear all</button>';
+    node.innerHTML = '<button class="category-header-action-content js-exclude-default-focus js-exclude-up-down-focus" tabindex="0" data-custom-tabindex="3" aria-label="Clear all items except pinned items"><div class="category-header-action-content-text"></div></button>';
+    node.firstChild.setAttribute(scalingAssets.nativeClickableAttribute, '0');
+    node.firstChild.firstChild.textContent = label || 'Clear all';
     if (action) node.firstChild.addEventListener('click', action);
     return node;
   }
+  function clearButton(f) { return f.host.querySelector('.category-header-action:not(.winv-pinned-action) .category-header-action-content'); }
   function rowBox(entry) { var r = entry.row.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(); }
 
   eachTheme('Command draws typed clips under a search bar and restores the native list', function (f) {
@@ -1810,8 +1814,8 @@ window.runPreviewTests = function () {
         var ratio = contrast(rgb, look.light.match(/\d+/g).map(Number));
         assert(ratio >= 3 && ratio < 4 && rgb[0] > rgb[1] && rgb[1] > rgb[2],'eyedropper color ' + swatch + ' at ' + ratio);
       }
-      // Search, menu and tabs sit above the rows instead of under them.
-      assert(header.querySelector('.winv-search-wrap') && header.querySelector('.winv-theme-more') &&
+      // Search and tabs sit above the rows instead of under them.
+      assert(header.querySelector('.winv-search-wrap') &&
         header.querySelector('.winv-theme-all.winv-tab-on'),'missing header controls');
       each([header.querySelector('.winv-search-wrap'), header.querySelector('.winv-theme-all')], function (control) {
         assert(control.getBoundingClientRect().bottom <= a.row.getBoundingClientRect().top + 1,'header overlaps rows');
@@ -1874,8 +1878,8 @@ window.runPreviewTests = function () {
     script(themed({clipboardSearch:false}));
     return settle().then(function () {
       assert(!header.querySelector('.winv-search-wrap') && !header.classList.contains('winv-theme-search'),'search box without search');
-      var more = header.querySelector('.winv-theme-more').getBoundingClientRect(), all = header.querySelector('.winv-theme-all').getBoundingClientRect();
-      assert(Math.abs((more.top + more.bottom) / 2 - (all.top + all.bottom) / 2) < 8,'tabs and menu are not on one row');
+      var clear = clearButton(f).getBoundingClientRect(), all = header.querySelector('.winv-theme-all').getBoundingClientRect();
+      assert(Math.abs((clear.top + clear.bottom) / 2 - (all.top + all.bottom) / 2) < 4,'the tabs and Clear all are not on one row');
       assert([first, second, third].map(function (e) { return e.row.getAttribute('data-winv-index'); }).join() === '1,2,3','badges missing');
       f.native.shortcut(50, true, 64); f.native.shortcut(50, false, 64); f.native.shortcut(18, false, 0);
       assert(second.item.selected === 1 && first.item.selected === 0,'Alt+2 without search pasted the wrong row');
@@ -2067,9 +2071,7 @@ window.runPreviewTests = function () {
       var pinned = header.querySelector('.winv-pinned-action .category-header-action-content');
       assert(pseudo(pinned, '::before').content.indexOf('\uE718') >= 0, 'Pinned tab has no pin glyph');
       var search = header.querySelector('.winv-search-wrap'), field = search.getBoundingClientRect();
-      var more = header.querySelector('.winv-theme-more').getBoundingClientRect();
-      assert(more.left > field.left + field.width / 2 && more.right <= field.right && more.top >= field.top && more.bottom <= field.bottom,
-        'menu button is not inside the right end of the search field');
+      assert(near(field.width, header.getBoundingClientRect().width), 'the search field does not take the width of the header');
       var rule = pseudo(search, '::after');
       assert(rule.position === 'absolute' && px(rule.height) >= 1 && px(rule.bottom) < 0, 'no rule under the search field');
       label.row.focus(); window.__winvPanelTweaks.runPassSync();
@@ -2623,7 +2625,7 @@ window.runPreviewTests = function () {
     });
   });
 
-  eachTheme('opening the panel under Command resets the search, closes the header menu and honors the pinned shortcut', function (f) {
+  eachTheme('opening the panel under Command resets the search and honors the pinned shortcut', function (f) {
     var loose = f.add('po-loose', 'Loose clip', false), pinned = f.add('po-pin', 'Pinned clip');
     function open(pinnedOnly) { window.eval(scalingAssets.panelOpen + pinnedOnly + ',false)'); return settle(); }
     clearAll(f);
@@ -2632,12 +2634,9 @@ window.runPreviewTests = function () {
       return typeSearch(f, 'loose');
     }).then(function () {
       assert(getComputedStyle(pinned.row).display === 'none', 'search did not filter');
-      var more = f.host.querySelector('.winv-theme-more');
-      more.click();
-      assert(document.querySelector('.winv-theme-menu'), 'the header menu did not open');
       return open(true);
     }).then(function () {
-      assert(!document.querySelector('.winv-theme-menu') && !f.host.querySelector('.winv-theme-more'), 'opening Pinned left a menu for Clear all');
+      assert(!clearButton(f).offsetWidth, 'opening Pinned left Clear all');
       assert(searchInput(f).value === '' && getComputedStyle(pinned.row).display !== 'none', 'opening the panel kept the old search');
       assert(f.host.querySelector('.winv-pinned-on') && getComputedStyle(loose.row).display === 'none', 'the pinned shortcut did not open Pinned');
       assert(pinned.row.getAttribute('data-winv-index') === '1', 'Pinned numbering is wrong after opening');
@@ -2811,16 +2810,6 @@ window.runPreviewTests = function () {
       f.native.press('Escape');
       return settle();
     }).then(function () {
-      var more = f.host.querySelector('.winv-theme-more');
-      more.click();
-      var menu = document.querySelector('.winv-theme-menu');
-      inside(menu, scroller, 'the header menu leaves the panel');
-      f.native.press('ArrowUp');
-      inside(document.activeElement, menu, 'the last header menu item is not in view');
-      visibleButtons(menu).forEach(function (b) { reachable(b, scroller, 'header menu item ' + b.textContent); });
-      f.native.press('Escape');
-      return settle();
-    }).then(function () {
       return openEditor(entry);
     }).then(function (input) {
       var menu = menuOf();
@@ -2916,19 +2905,7 @@ window.runPreviewTests = function () {
         });
         f.native.press('Escape');
         return settle().then(function () { return entry.item.hideSecondaryViewAsync(); }).then(settle);
-      }); })).then(stage('header menu', function () {
-        scroller.style.height = height; view.bottom = Math.min(scroller.getBoundingClientRect().bottom, view.bottom);
-        var more = f.host.querySelector('.winv-theme-more');
-        more.click();
-        var menu = document.querySelector('.winv-theme-menu');
-        attempt(name + ' header menu', function () {
-          assert(menu, 'header menu did not open');
-          inside(menu, view, 'header menu leaves the panel');
-          visibleButtons(menu).forEach(function (b) { reachable(b, view, 'header menu item ' + b.textContent); });
-        });
-        f.native.press('Escape');
-        return settle();
-      }));
+      }); }));
     }
     var chain = settle();
     combos = sweep(combos);
@@ -3958,9 +3935,6 @@ window.runPreviewTests = function () {
       return settle().then(function () {
         entry.row.focus();
         all(document.querySelector('.winv-theme-header-host')); all(entry.row.parentNode); all(document.querySelector('.winv-theme-footer'));
-        document.querySelector('.winv-theme-more').click();
-        all(document.querySelector('.winv-theme-menu'));
-        f.native.press('Escape');
         return typeSearch(f, 'e');
       }).then(function () {
         var box = f.native.bridge.box;
@@ -4108,38 +4082,60 @@ window.runPreviewTests = function () {
     });
   });
 
-  eachTheme('Command header menu holds Clear all outside the Pinned view, by mouse and keyboard', function (f) {
-    f.add('menu','Original');
-    var header = f.host.querySelector('.category-header-container'), cleared = 0;
-    var action = clearAll(f, function () { cleared++; });
-    script(themed());
-    return settle().then(function () {
-      var more = header.querySelector('.winv-theme-more');
-      assert(getComputedStyle(action).display === 'none','native Clear all still shown');
-      assert(nativeAcceptsFocus(more),'menu button is not clickable');
-      more.click();
-      var items = document.querySelectorAll('.winv-theme-menu button');
-      assert(items.length === 1 && items[0].textContent === 'Clear all' && document.activeElement === items[0],'wrong menu');
-      f.native.press('Escape');
-      assert(!document.querySelector('.winv-theme-menu') && document.activeElement === more,'escape failed');
-      assert(f.native.stats.collapses === 0,'Escape in the header menu closed the panel');
-      more.click(); document.querySelector('.winv-theme-menu button').click();
-      assert(cleared === 1 && !document.querySelector('.winv-theme-menu'),'Clear all not forwarded');
-      more.focus(); f.native.press('Enter'); f.native.press('Enter');
-      assert(cleared === 2 && !document.querySelector('.winv-theme-menu'),'Enter does not reach Clear all');
-      header.querySelector('.winv-pinned-action .category-header-action-content').click();
-      return settle();
-    }).then(function () {
-      assert(!header.querySelector('.winv-theme-more'),'an empty menu shows in the Pinned view');
-      header.querySelector('.winv-theme-all').click();
-      return settle();
-    }).then(function () {
-      var more = header.querySelector('.winv-theme-more');
-      assert(more,'the menu did not come back with All');
-      more.click();
-      script(scalingAssets.restore);
-      assert(!themeArtifacts(),'the open menu survived disable');
+  // Clear all beside the tabs: whole, in the row and in the same place however
+  // little room there is, and the tabs where they are without it.
+  eachTheme('Command shows Clear all at the end of the tabs, shortened before it touches them', function (f) {
+    var entries = [f.add('fit-a', 'One', false), f.add('fit-b', 'Two', true)], header = f.host.querySelector('.category-header-container'), cases = [], seen = {};
+    var node = clearAll(f), button = node.firstChild, scroller = panelScroller(f, 360, 400);
+    var long = 'Alle Elemente der Zwischenablage l\u00f6schen';
+    [[180, 1], [240, 1], [360, 1], [360, 2], [540, 1.5]].forEach(function (size, i) {
+      function add(search, pinned, dir, text) { cases.push({ width: size[0], ratio: size[1], search: search, pinned: pinned, dir: dir, text: text }); }
+      [true, false].forEach(function (search) { [true, false].forEach(function (pinned) { add(search, pinned, '', 'Clear all'); }); });
+      add(i % 2 === 0, true, 'rtl', 'Clear all'); add(i % 2 === 1, false, 'rtl', long); add(i % 2 === 1, true, '', long);
     });
+    cases.push({ width: 360, ratio: 1, search: true, pinned: true, dir: '', text: 'Clear all', size: 200 }, { width: 180, ratio: 1, search: false, pinned: true, dir: '', text: 'Clear all', size: 200 });
+    function boxes(nodes) { return nodes.filter(function (n) { return n && n.offsetWidth; }).map(function (n) { var b = n.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round).join(); }).join(' '); }
+    return eachCase(cases, function (one, check) {
+      document.body.dir = one.dir;
+      scroller.style.width = f.host.style.width = one.width + 'px';
+      cssVariables('--expanded-view-scale-ratio:' + one.ratio + ';--debug-text-scale-factor:1;--total-width-pixels:' + one.width + 'px');
+      button.firstChild.textContent = one.text;
+      script(themed({ clipboardSearch: one.search, pinnedButton: one.pinned, itemScale: one.size || 100 }));
+      return settle().then(function () {
+        var tabs = [header.querySelector('.winv-theme-all'), header.querySelector('.winv-pinned-action button'), header.querySelector('.category-header-text')].filter(function (n) { return n && n.offsetWidth; });
+        var b = button.getBoundingClientRect(), h = header.getBoundingClientRect(), last = tabs[tabs.length - 1].getBoundingClientRect(), rtl = !!one.dir;
+        var short = header.classList.contains('winv-theme-short'), words = button.firstChild.getBoundingClientRect();
+        check(tabs.length === (one.pinned ? 2 : 1), 'shows ' + tabs.length + ' tabs');
+        check(rtl ? b.right <= last.left + .5 && near(b.left, h.left) : b.left >= last.right - .5 && near(b.right, h.right), 'stands from ' + b.left + ' to ' + b.right + ' beside a tab from ' + last.left + ' to ' + last.right);
+        check(Math.abs((b.top + b.bottom) / 2 - (last.top + last.bottom) / 2) < 2 * one.ratio + 1, 'is off the line of the tabs');
+        check(b.width >= 14 * one.ratio && b.height >= 16 * one.ratio, 'is only ' + b.width + ' by ' + b.height + ' px');
+        check(short || words.left >= b.left - .5 && words.right <= b.right + .5 && button.firstChild.scrollWidth <= button.firstChild.clientWidth + 1, 'cuts its text without the icon');
+        check(!short || getComputedStyle(button, ':after').content.indexOf('\uE74D') >= 0 && button.title === one.text && getComputedStyle(button.firstChild).visibility === 'hidden', 'has no icon for the text it hides');
+        check(short || !button.title, 'has a tooltip that repeats it');
+        check(button.getAttribute('aria-label') === 'Clear all items except pinned items' && button.textContent === one.text, 'lost its name or text');
+        var hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
+        check(hit && button.contains(hit), 'is covered');
+        if (one.search) check(near(header.querySelector('.winv-search-wrap').getBoundingClientRect().width, h.width), 'the search field is not as wide as the header');
+        check(header.scrollWidth <= header.clientWidth + 1, 'makes the header scroll');
+        if (one.text === 'Clear all') seen[one.width / one.ratio + (one.pinned ? '' : ' alone')] = short;
+        // Windows takes the button away; nothing else moves.
+        var before = boxes(tabs.concat(header, entries.map(function (e) { return e.row; })));
+        header.removeChild(node); window.__winvPanelTweaks.runPassSync();
+        check(boxes(tabs.concat(header, entries.map(function (e) { return e.row; }))) === before, 'moves the panel as it goes: ' + before);
+        header.appendChild(node); window.__winvPanelTweaks.runPassSync();
+        window.__winvPanelTweaks.pinnedOnly = true; window.__winvPanelTweaks.runPassSync();
+        check(!button.offsetWidth, 'shows in the Pinned view');
+        // Pinned is not as wide in every state.
+        check(near(header.getBoundingClientRect().height, h.height), 'the Pinned view has another header height');
+        window.__winvPanelTweaks.pinnedOnly = false; window.__winvPanelTweaks.runPassSync();
+        check(boxes(tabs) === before.split(' ').slice(0, tabs.length).join(' ') && button.offsetWidth, 'All did not come back as it was');
+      });
+    }).then(function () {
+      assert(!seen[360] && !seen['360 alone'] && !seen[240], 'the text gave way in a panel with room for it: ' + JSON.stringify(seen));
+      script(scalingAssets.restore);
+      assert(!themeArtifacts() && getComputedStyle(node).display !== 'none', 'disable left a trace on Clear all');
+      document.body.dir = '';
+    }, function (error) { document.body.dir = ''; throw error; });
   });
 
   // The settings contract. A theme changes how the panel looks; every other
@@ -4248,6 +4244,54 @@ window.runPreviewTests = function () {
     var count = rows.filter(function (r) { return r.bottom <= limit + 1; }).length;
     return { count: count, spare: rows.length ? limit - rows[rows.length - 1].bottom : limit, step: rows.reduce(function (step, r) { return step || Math.max(0, Math.round((r.top - rows[0].top) * 100) / 100); }, 0) };
   }
+
+  // Clear all is Windows' own button in every look.
+  contract('Clear all answers to the mouse and the keyboard, and is away in the Pinned view and when Windows takes it', function (f, set, theme) {
+    var loose = f.add('ca-loose', 'Loose clip', false), kept = f.add('ca-kept', 'Kept clip', true), cleared = 0;
+    var node = clearAll(f, function () { cleared++; }), button = node.firstChild, header = node.parentNode;
+    return eachCase([{ search: false }, { search: true }], function (one, check) {
+      script(set({ clipboardSearch: one.search }));
+      cleared = 0;
+      return settle().then(function () {
+        var b = button.getBoundingClientRect(), hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
+        check(hit && button.contains(hit) && b.width > 14, 'cannot be clicked');
+        check(nativeAcceptsFocus(button), 'cannot take the focus');
+        var stops = f.native.model.keyboardEventHandler.getSortedTabStopElements().filter(function (n) { return header.contains(n); });
+        check(stops.indexOf(button) === stops.indexOf(header.querySelector('.winv-pinned-action button')) + 1, 'does not follow Pinned with Tab');
+        hit.click();
+        check(cleared === 1, 'one click cleared ' + cleared + ' times');
+        ['Enter', ' '].forEach(function (key, i) {
+          button.focus();
+          var event = new KeyboardEvent('keydown', { key: key, bubbles: true, cancelable: true });
+          button.dispatchEvent(event);
+          if (!event.defaultPrevented) button.click();
+          check(cleared === 2 + i, (key === ' ' ? 'Space' : key) + ' cleared ' + (cleared - 1 - i) + ' times');
+        });
+        return settle();
+      }).then(function () {
+        check(document.activeElement === button, 'the focus went to ' + (document.activeElement.className || document.activeElement.tagName));
+        // The clips go, and Windows takes its button away.
+        f.list.items.remove(loose.item); loose.row.parentNode.removeChild(loose.row); header.removeChild(node);
+        return settle();
+      }).then(function () {
+        check(!document.activeElement || document.activeElement === document.body, 'the focus went to ' + document.activeElement.className);
+        check(kept.row.offsetHeight > 0 && !header.contains(button), 'the pinned clip went');
+        header.appendChild(node); f.list.items.unshift(loose.item); kept.row.parentNode.insertBefore(loose.row, kept.row);
+        return settle();
+      }).then(function () {
+        check(button.offsetWidth > 14, 'did not come back');
+        header.querySelector('.winv-pinned-action button').click();
+        return settle();
+      }).then(function () {
+        check(!button.offsetWidth && kept.row.offsetHeight > 0, 'shows in the Pinned view');
+        (header.querySelector('.winv-theme-all') || header.querySelector('.winv-pinned-action button')).click();
+        return settle();
+      }).then(function () { check(button.offsetWidth > 14, 'did not come back with All'); });
+    }).then(function () {
+      f.list.items([]); [loose, kept].forEach(function (e) { e.row.parentNode.removeChild(e.row); }); header.removeChild(node);
+      return settle();
+    }).then(function () { assert(!clearButton(f), 'an empty history has a Clear all'); });
+  });
 
   contract('item limits count whole clips and 0 keeps the height Windows gives the panel', function (f, set) {
     var entries = [], cases = [];
@@ -5704,8 +5748,7 @@ window.runPreviewTests = function () {
       return settle();
     }).then(function () {
       keep = entries.filter(function (e) { return e.item.isPinned(); });
-      f.host.querySelector('.winv-theme-more').click();
-      from = Date.now(); document.querySelector('.winv-theme-menu button').click();
+      from = Date.now(); clearButton(f).click();
       return done;
     }).then(function () {
       assert(Date.now() - from < 1100, 'Clear all took ' + (Date.now() - from) + ' ms');
@@ -5726,8 +5769,7 @@ window.runPreviewTests = function () {
     return settle().then(function () {
       windows = start();
       keep = entries.filter(function (e) { return e.item.isPinned(); });
-      f.host.querySelector('.winv-theme-more').click();
-      document.querySelector('.winv-theme-menu button').click();
+      clearButton(f).click();
       return done;
     }).then(function () {
       var last = placesOf(keep);

@@ -270,7 +270,7 @@ the native operation on the original history item.
   repeat the scale rules (default, wider, fitted and tall panels with and
   without content scaling, including a live change) and the gapless tab row
   removal under it.
-- The asynchronous preview scenarios. 25 for Windows default and for each theme
+- The asynchronous preview scenarios. 26 for Windows default and for each theme
   hold the settings contract, and many more are theme cases
   (see [Clipboard themes](#clipboard-themes)), one checks that Windows default
   gives the panel back to Windows' height once item fitting is off; the others
@@ -327,7 +327,7 @@ history. Those behaviors still require live Windhawk testing.
 
 ## Clipboard themes
 
-**The settings contract.** A theme changes only the look, so 25 scenarios run
+**The settings contract.** A theme changes only the look, so 26 scenarios run
 once for Windows default and once for every entry the script has in `presets`;
 a new theme is covered without being listed. Expected values come from what a
 setting promises. They check:
@@ -358,6 +358,9 @@ setting promises. They check:
   announced on focus: after a refresh, a new list, removal, a new label and a
   settings change. "Show original", removing the label, unpinning and unloading
   give back exactly the name Windows builds;
+- Clear all by mouse, Enter and Space, its place after Pinned with Tab, the focus
+  after it, that pinned clips stay, and that it is away in the Pinned view, when
+  Windows takes it and with an empty history;
 - that switching "Show original" off hides the text before the script's next line runs;
 - that no `aria-label` with the text of a labeled clip is ever written, and no
   frame shows it. The scenarios record every `setAttribute` as it happens, since
@@ -476,7 +479,7 @@ stands for any theme, except for the concept's details:
   the search field and the tabs at 280, 360 and 540 px and at 1x and 1.5x
   scale, inset by the scaled margin on both sides.
 - The concept's details are drawn: the active tab's accent underline, the pin
-  glyph beside Pinned, the "..." inside the right end of the search field with
+  glyph beside Pinned, the search field over the whole width of the header with
   a rule under it, the accent bar on the selected row only, a filled pin right
   after the name of a pinned clip (labeled or not), and the tag, `</>` and
   lines marks. The theme's CSS has no negated `calc()`, which EdgeHTML drops.
@@ -510,17 +513,16 @@ stands for any theme, except for the concept's details:
   saves a new label and clears it without pasting.
 - The clip menu's Pin and Unpin use Windows' own action, and Delete reaches
   Windows' action, without pasting.
-- Opening the panel (the production open script) clears the search, closes
-  the header menu, opens Pinned for the pinned shortcut and All for Win+V, and
+- Opening the panel (the production open script) clears the search, opens Pinned for the pinned shortcut and All for Win+V, and
   focuses search.
 - Command follows Windows' light and dark mode, also when it changes between
   two opens, fades in only while Windows' animations are on, has high contrast
   colors, and ignores options an earlier build saved.
-- In a panel fitted to one labeled clip (150 px of list), the clip menu, the
-  header menu and the label editor stay inside the panel on
+- In a panel fitted to one labeled clip (150 px of list), the clip menu
+  and the label editor stay inside the panel on
   both axes and scroll; arrow keys reach Delete and keep it in
   view, and every action is on top at its center.
-- The same three popups keep every control inside the panel and on top at its
+- The same two popups keep every control inside the panel and on top at its
   center over 64 combinations: panel width 50% and 100%, clip size 50%, 100%,
   150% and 200%, a panel fitted to one clip and the default height, search on
   and off, and the first and last clip of a scrolled list. The run also notes
@@ -580,8 +582,11 @@ stands for any theme, except for the concept's details:
   animations nothing is animated.
 - Windows default draws a rebuilt list from its timer only, as in 1.6.0, and
   sends no title.
-- The header "..." menu forwards Clear all, by mouse and by Enter, and Escape
-  closes it without closing the panel. It is not there in the Pinned view.
+- Clear all stands at the end of the tabs, on their line, at 180 to 540 px width and
+  1x to 2x scale, with and without search and the Pinned button, right to left, and
+  with a long text of another language. It never touches a tab, shows its whole text or
+  the icon, and keeps its name. Nothing moves when it goes, comes back or hides in the
+  Pinned view.
 
 `title-row.test.cpp` builds the panel's title row from real XAML elements in a
 hidden window and runs the production title code on them: each theme's title

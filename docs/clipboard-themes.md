@@ -24,18 +24,21 @@ overflow menu.
 ![Command concept with six compact rows and keyboard hints](theme-concepts/command.png)
 
 The concept image is the acceptance target. The repository's
-[test render](../images/winv-180-theme-command.png) is drawn in EdgeHTML with
+[test render](../images/winv-170-theme-command.png) is drawn in EdgeHTML with
 Windows' clipboard styles and synthetic clips; it is not a screenshot of the
 live panel.
 
-The render matches the concept's structure: the search field with the "..."
-button inside its right end and a rule under it, All and Pinned (with a pin
-glyph) with an accent underline under the active tab, an accent bar at the
+The render matches the concept's structure: the search field with a rule under
+it, All and Pinned (with a pin glyph) with an accent underline under the active
+tab, an accent bar at the
 left of the selected row, a pin after a pinned clip's name, a tag for labeled
 clips, `</>` for commands, lines for text, and the key hints. The rows and the
 search field share the same left and right edges at any panel width and
 scale. Known differences:
 
+- The concept has a "..." in the search field. Its menu held only Clear all, so
+  Clear all itself stands at the end of the tabs instead (see
+  [Clear all](#clear-all)). The same goes for the other concepts.
 - Windows' own tab strip (Emoji, GIF, ...) stays above the search bar; the
   hidden tab row setting removes it. The title row above it is not in the
   concept (see [Title row](#title-row)).
@@ -73,7 +76,7 @@ from fitting, the list scrolls and the focused row stays in view.
 Compact is data on the shared engine: an entry in `presets` (`installTheme`)
 with its palette, row heights, text size and spacing, which `paint` and
 `fitLevel` both read, plus its own touches in `themed`. The
-[test render](../images/winv-180-theme-compact.png) matches the concept's
+[test render](../images/winv-170-theme-compact.png) matches the concept's
 search field and placeholder, bold All tab with a rule under the tabs, rows
 wider than the search field, blue type icons, terminal icon, eyedropper in the
 clip's color, ruled rows and full height accent bar. Where the concept and the
@@ -82,9 +85,8 @@ real panel conflict, usability in the panel decides. Known differences:
 - Rows are 26 units high; the concept's proportions give 28 at 360 px. With
   Windows' title row and tabs, only 26 leaves room for nine rows and the
   search field in the default 400 px panel.
-- The "..." button stays in the search field (or at the end of the tabs without
-  search), and hovered or selected rows show "..." and Pin. They are the only
-  way to Clear all and the clip menu with a mouse.
+- Hovered or selected rows show "..." and Pin, the only way to the clip menu with
+  a mouse besides a right-click.
 - The title row and Windows' tabs stay above the search field.
 - Rows stop 8 units from the panel edge, more than in the concept, which
   leaves Windows' scrollbar its place clear of the Alt labels. The labels end
@@ -128,7 +130,7 @@ selected row is a solid green block with dark text.
 
 ![Terminal concept with a double frame, type codes and an inverted row](theme-concepts/terminal.png)
 
-The [test render](../images/winv-180-theme-terminal.png) is the page in EdgeHTML
+The [test render](../images/winv-170-theme-terminal.png) is the page in EdgeHTML
 under the title row as the mod draws it on real XAML elements, with synthetic
 clips; it is not a screenshot of the live panel.
 
@@ -150,8 +152,8 @@ Known differences from the concept:
 
 - Windows' tabs stay above the header, in the theme's green, with the open
   one in brackets; the title row above them is not in the concept.
-- The "..." menu is at the end of the header, and the selected row shows
-  "..." and Pin before its Alt label.
+- [Clear all] is at the end of the header, dimmer than the tabs, and the selected
+  row shows "..." and Pin before its Alt label.
 - The font is Consolas, which every Windows 11 has.
 - A row is 38 units high, so that five clips fit
   Windows' default height with search on.
@@ -170,8 +172,8 @@ than in the other lists, and an image row is higher than the rest (`imageRow`).
 ![OLED concept with a white selected row on black](theme-concepts/oled.png)
 
 Known differences between the concept and the
-[test render](../images/winv-180-theme-oled.png): the panel has Windows' border instead of the concept's thin
-outline, the "..." menu is in the search field, and a label's icon is a pin
+[test render](../images/winv-170-theme-oled.png): the panel has Windows' border instead of the concept's thin
+outline, Clear all is beside the tabs, and a label's icon is a pin
 without an envelope, because the mod cannot know that a label is about email.
 
 ## Paper and Neo Brutalism
@@ -184,8 +186,8 @@ its own look in `themed`.
 
 ![Neo Brutalism concept with six colored tiles in two columns](theme-concepts/neo.png)
 
-Test renders: [Paper](../images/winv-180-theme-paper.png) and
-[Neo Brutalism](../images/winv-180-theme-neo.png).
+Test renders: [Paper](../images/winv-170-theme-paper.png) and
+[Neo Brutalism](../images/winv-170-theme-neo.png).
 
 - **Cards.** A card holds two lines of text. Links, commands and paths stay on one
   line and end in "...", so no word breaks in the middle. The Alt label has a
@@ -213,11 +215,11 @@ Test renders: [Paper](../images/winv-180-theme-paper.png) and
 Both are light in Windows' dark mode too, [as Compact is](#compact). Known
 differences from the concepts: website logos are not drawn, a color's text is
 dark or white, whichever shows better on it, the panel has Windows' border, and
-the "..." menu is in the header.
+Clear all is in the header, in a small bordered box in Neo Brutalism.
 
 ## Popups in a short panel
 
-Every control of the three popups (clip menu, label editor, header menu) stays inside the panel and can be focused and clicked at every valid
+Every control of the two popups (clip menu, label editor) stays inside the panel and can be focused and clicked at every valid
 panel width and clip size; a popup taller than the panel scrolls.
 
 The label editor is drawn over by Windows' own text box, which is placed once
@@ -376,7 +378,7 @@ the page always gives the panel back to Windows' own height.
 Windows' Up and Down move focus to the next row that shows anywhere in the
 list, also under the key hints or the header; such a row is scrolled clear of
 both. Windows' scrollbar runs beside the rows, inside the panel edge. Without
-search, All and Pinned sit on a rule with "..." at its end, and Windows' tabs
+search, All and Pinned sit on a rule with Clear all at its end, and Windows' tabs
 sit closer to them.
 
 The mod logs the panel's layout when it changes: the panel, the title row, the
@@ -395,8 +397,20 @@ High contrast uses Windows' colors, and Command fades in only while Windows'
 animations are on. Choices a development build stored are left in Windhawk's
 storage and never read.
 
-The header's "..." menu holds Clear all. It is not shown in the Pinned view,
-where Windows offers no Clear all either.
+### Clear all
+
+The button is Windows' own, only restyled and placed at the end of the row with All
+and Pinned. Its text and its name for screen readers are Windows', in Windows'
+language, and so are its click, its keys and the focus afterwards. Windows removes it
+when there is nothing to clear, and the mod hides it in the Pinned view, as in Windows
+default. The tabs, the header and the clips stand in the same place without it.
+
+It is quieter than the tabs: muted text in Command, Compact, OLED and Paper,
+`[Clear all]` in Terminal and a small box in Neo Brutalism. `fitClearAll` measures
+whether the text fits beside the tabs. If it does not, because the panel is narrow or the
+language needs more room, an icon takes its place, with the text as a tooltip. In a
+panel narrower than about 250 pixels at 100% the tabs of Command, Terminal and Neo
+Brutalism are closer together, also while the button is away.
 
 ### Motion
 
