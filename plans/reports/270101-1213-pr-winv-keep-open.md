@@ -39,6 +39,7 @@ Nothing was installed or enabled in Windhawk, so no hook has run in the real pan
 - whether delegation stops early enough for the paste to reach the app;
 - whether Alt+number still reaches a panel that was kept open;
 - the outside-click close, including title-row clicks at other scale factors, touch, and scrollbar clicks.
+- this option running together with Win+V Multi Paste. Both hook the same methods, so use only one of them at a time.
 
 ## Live test checklist
 
