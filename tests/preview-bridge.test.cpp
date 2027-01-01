@@ -141,7 +141,7 @@ struct Result {
 bool Run(std::wstring const& prefix, Result& result, bool probe) {
     Host host;
     host.Create();
-    bool loaded = false, loadSucceeded = false, intercept = false;
+    bool loaded = false, loadSucceeded = false, intercept = false, passBlank = false;
     int successCount = 0, completedCount = 0, unknownNavigations = 0;
     std::vector<std::wstring> payloads;
     int topNavigations = 0;
@@ -155,6 +155,9 @@ bool Run(std::wstring const& prefix, Result& result, bool probe) {
     auto navigation = host.view.FrameNavigationStarting(winrt::auto_revoke,
         [&](auto const&, auto const& args) {
             if (!intercept) return;
+            // Like the mod, which cancels only its own messages, let the empty
+            // document of a frame that has just been appended load.
+            if (passBlank && args.Uri().AbsoluteUri() == L"about:blank") return;
             // Cancel before decoding or inspecting any potentially malformed URI.
             // The fixture permits no navigation after its initial load.
             args.Cancel(true);
@@ -264,6 +267,23 @@ bool Run(std::wstring const& prefix, Result& result, bool probe) {
                 "Canceled message navigation changed document, draft, selection or focus");
         ++result.passed;
     }
+
+    // The press reports use a frame of their own, whose first message is sent in
+    // the same turn it is added to the page; later ones follow it.
+    passBlank = true;
+    for (std::wstring name : {L"first", L"second"}) {
+        const auto before = payloads.size();
+        Eval(host, L"(function () { if (!window.pressFrame) {"
+                   L"window.pressFrame = document.createElement('iframe');"
+                   L"pressFrame.style.display = 'none'; document.body.appendChild(pressFrame); }"
+                   L"pressFrame.src = " + Quote(prefix + name) + L"; return 'sent'; })()");
+        Require(PumpUntil([&] { return payloads.size() != before; }, 10000),
+                "A press report was not delivered");
+        Require(unknownNavigations == 0 && payloads.size() == before + 1 && payloads.back() == name,
+                "A press report changed or was duplicated");
+        ++result.passed;
+    }
+    passBlank = false;
 
     // Both invalid percent encoding and valid encoding of invalid JSON must be
     // canceled even though neither can be accepted as a native message.

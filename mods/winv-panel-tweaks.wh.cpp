@@ -460,6 +460,11 @@ Source and research notes: https://github.com/jayll1303/WindowsClipboardMods
     Focuses the search box when Win+V opens. Type to filter items, press
     Enter to paste the first match, Down to focus the first result, or
     Esc to clear the filter.
+- quickPaste: true
+  $name: Quick-paste with Alt+1 to Alt+9
+  $description: >-
+    Shows 1-9 badges on the first nine visible clipboard items and lets you
+    paste the matching item when you release Alt.
 - keepOpen:
   - afterPaste: false
     $name: Keep the panel open after pasting
@@ -472,11 +477,6 @@ Source and research notes: https://github.com/jayll1303/WindowsClipboardMods
       Applies while the panel is kept open after a paste. Turn off to leave
       closing to Windows.
   $name: Keep open
-- quickPaste: true
-  $name: Quick-paste with Alt+1 to Alt+9
-  $description: >-
-    Shows 1-9 badges on the first nine visible clipboard items and lets you
-    paste the matching item when you release Alt.
 */
 // ==/WindhawkModSettings==
 
