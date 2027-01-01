@@ -1370,3 +1370,106 @@ test('a new size provider gets its own size, not the previous provider\'s', () =
   assert.equal(Object.prototype.hasOwnProperty.call(first, 'onContainerViewSizeInfoUpdated'), false,
     'old provider is unwrapped');
 });
+
+const kKeepOpenConfig =
+  '{hidden:[],pinnedView:true,clipboardSearch:true,quickPaste:true,keepOpen:true}';
+
+test('kept open: choosing a clip gives up the search delegation before the paste', () => {
+  for (const choose of ['mousedown', 'enter', 'quick']) {
+    const env = createMockEnv([{ text: 'alpha', pinned: false }, { text: 'beta', pinned: false }]);
+    env.runScript(kKeepOpenConfig);
+    env.flushPass();
+    const input = env.header.querySelector('.winv-search-input');
+    input.focus();
+    input.dispatchEvent(env.createEvent('focus', input));
+    assert.equal(env.delegationModel._delegationStarted, true);
+
+    const row = env.itemElements[0];
+    if (choose === 'mousedown') row.dispatchEvent(env.createEvent('mousedown', row));
+    if (choose === 'enter') input.dispatchEvent(env.createEvent('keydown', input, { keyCode: 13, key: 'Enter' }));
+    if (choose === 'quick') row.click();
+    assert.equal(env.delegationModel._delegationStarted, false, choose);
+    env.flushPass();
+    assert.equal(env.delegationModel._delegationStarted, false, `${choose}: not restarted`);
+  }
+});
+
+test('the search delegation is left alone when the panel closes after a paste', () => {
+  const env = createMockEnv([{ text: 'alpha', pinned: false }]);
+  env.runScript('{hidden:[],pinnedView:true,clipboardSearch:true,quickPaste:true}');
+  env.flushPass();
+  const input = env.header.querySelector('.winv-search-input');
+  input.dispatchEvent(env.createEvent('focus', input));
+  env.itemElements[0].dispatchEvent(env.createEvent('mousedown', env.itemElements[0]));
+  assert.equal(env.delegationModel._delegationStarted, true);
+});
+
+test('the page reports its mouse presses only while the mod asks, and stops on disable', () => {
+  const env = createMockEnv([{ text: 'alpha', pinned: false }]);
+  const presses = [];
+  const types = [];
+  env.win.addEventListener = (type, fn) => {
+    if (type === 'mousedown') presses.push(fn);
+    types.push(type);
+  };
+  env.win.removeEventListener = (type, fn) => {
+    const i = presses.indexOf(fn);
+    if (type === 'mousedown' && i >= 0) presses.splice(i, 1);
+  };
+  const ops = (frame) =>
+    JSON.parse(decodeURIComponent(frame.src.split('preview:')[1]));
+  const config = "{hidden:[],pinnedView:true,quickPaste:true,labelToken:'token',reportPresses:true}";
+
+  env.runScript(config);
+  const frame = env.doc.body.querySelector('.winv-press-frame');
+  assert.equal(ops(frame).op, 'presses');
+  assert.deepEqual(types, ['pointerdown', 'mousedown']);
+  presses.forEach((fn) => fn());
+  assert.equal(ops(frame).op, 'press');
+  assert.equal(ops(frame).token, 'token');
+
+  env.runScript(config);
+  assert.equal(presses.length, 1, 'applying again keeps one listener');
+  env.runScript(kRestorePageConfig);
+  assert.equal(presses.length, 0);
+  assert.equal(env.doc.body.querySelector('.winv-press-frame'), null);
+
+  // Without the bridge token, as on an unknown page, nothing is reported.
+  env.runScript('{hidden:[],pinnedView:true,quickPaste:true,reportPresses:true}');
+  assert.equal(presses.length, 0);
+});
+
+test('kept open: a press on a row control that pastes nothing leaves the search box alone', () => {
+  const env = createMockEnv([{ text: 'alpha', pinned: false }]);
+  env.runScript(kKeepOpenConfig);
+  env.flushPass();
+  const input = env.header.querySelector('.winv-search-input');
+  const row = env.itemElements[0];
+  const control = row.querySelector('button');
+  const search = () => {
+    input.focus();
+    input.dispatchEvent(env.createEvent('focus', input));
+    assert.equal(env.delegationModel._delegationStarted, true);
+  };
+  const press = (type, target, props) => {
+    target.dispatchEvent(env.createEvent(type, target, props));
+    return env.delegationModel._delegationStarted;
+  };
+
+  search();
+  assert.equal(press('mousedown', control), true, 'a row button');
+  assert.equal(press('keydown', control, { keyCode: 13, key: 'Enter' }), true, 'Enter on it');
+  assert.equal(press('mousedown', row, { button: 2 }), true, 'a right press on the row');
+
+  const editor = env.doc.createElement('div');
+  editor.className = 'winv-preview-editor';
+  row.appendChild(editor);
+  assert.equal(press('mousedown', editor), true, 'the label editor');
+
+  // "Paste as Text" in the row's menu does paste.
+  const cell = env.doc.createElement('div');
+  cell.className = 'clipboard-history-items-list-item-action';
+  row.appendChild(cell);
+  env.win.ko.dataFor = ((dataFor) => (el) => (el === cell ? { id: 6 } : dataFor(el)))(env.win.ko.dataFor);
+  assert.equal(press('click', cell), false, 'Paste as Text');
+});
