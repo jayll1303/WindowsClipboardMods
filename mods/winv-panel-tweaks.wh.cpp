@@ -295,9 +295,9 @@ clips one after another: place the cursor, press **Win+V** and choose each clip
 in turn, by click, Enter or Alt+1 to Alt+9. Windows still does each paste. Close
 the panel with **Esc**, its close button, or a click outside it.
 
-**Close on a click outside** asks the panel's page which clicks landed on its
-controls, so those never close it. It is armed after the first paste, and only
-on the panel page the mod knows. Turn it off to leave closing to Windows.
+**Close on a click outside** closes the panel on a click that neither its page
+nor its title row received. It is armed after the first paste, and only on the
+panel page the mod knows. Turn it off to leave closing to Windows.
 
 With the clipboard search box on, a paste takes typing away from the search box
 and gives it back to the app; click the box to search again.
@@ -513,6 +513,7 @@ Source and research notes: https://github.com/jayll1303/WindowsClipboardMods
 #include <winrt/Windows.UI.Xaml.Automation.h>
 #include <winrt/Windows.UI.Xaml.Automation.Peers.h>
 #include <winrt/Windows.UI.Xaml.Controls.h>
+#include <winrt/Windows.UI.Xaml.Input.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
 #include <winrt/Windows.UI.Xaml.h>
 
@@ -1256,10 +1257,20 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     // is chosen, which would take the paste and the next keys. Give it up as the
     // choice starts: on the press, before the click or Enter that pastes.
     if (config.keepOpen) {
+      // A row also holds controls that paste nothing: pin, delete, its menu and
+      // the label editor. Of those, only "Paste as Text" (action 6) pastes.
+      var kRowControls = 'button,.winv-preview-editor,.clipboard-history-items-list-item-action,' +
+        '.clipboard-history-items-list-item-actions-primary-view,.clipboard-history-items-list-item-actions-secondary-view';
       var choosing = function (e) {
         if (e.type === 'keydown' && e.keyCode !== 13 && e.key !== 'Enter') return;
+        if (e.button > 0) return;
         var t = e.target;
-        if (t && t.closest && t.closest(kItemSelector)) releaseSearchForPaste();
+        if (!t || !t.closest || !t.closest(kItemSelector)) return;
+        if (t.closest(kRowControls)) {
+          var action = ko.dataFor(t);
+          if (!action || action.id !== 6) return;
+        }
+        releaseSearchForPaste();
       };
       var choiceEvents = ['mousedown', 'click', 'keydown'];
       choiceEvents.forEach(function (n) { document.addEventListener(n, choosing, true); });
@@ -1586,9 +1597,11 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       }));
     };
     var onPanelPress = function () { sendPress('press'); };
-    window.addEventListener('mousedown', onPanelPress, true);
+    // A touch pan raises only the pointer event.
+    var pressEvents = ['pointerdown', 'mousedown'];
+    pressEvents.forEach(function (n) { window.addEventListener(n, onPanelPress, true); });
     S.subs.push({ dispose: function () {
-      window.removeEventListener('mousedown', onPanelPress, true);
+      pressEvents.forEach(function (n) { window.removeEventListener(n, onPanelPress, true); });
       if (pressFrame.parentNode) pressFrame.parentNode.removeChild(pressFrame);
     } });
     sendPress('presses');
@@ -4913,9 +4926,10 @@ void RunScript(wuxc::WebView const& webView, std::wstring const& script) {
 }
 
 // Set once the current page script has said that it reports mouse presses, and
-// the time of the last one. Both are used only on the panel's thread.
+// the time of the last press on the panel, reported by the page or by XAML. Both
+// are used only on the panel's thread.
 bool g_pageReportsPresses;
-ULONGLONG g_pagePressTime;
+ULONGLONG g_panelPressTime;
 
 void ApplyScript(wuxc::WebView const& webView) {
     g_pageReportsPresses = false;
@@ -5383,7 +5397,7 @@ void TrackPanelWebView(void* pageAbi) {
                 auto reply = HandlePreviewStoreMessage(
                     std::wstring(kPreviewNotifyPrefix) + std::wstring(payload), &report);
                 if (report.reportsPresses) g_pageReportsPresses = true;
-                if (report.pressed) g_pagePressTime = GetTickCount64();
+                if (report.pressed) g_panelPressTime = GetTickCount64();
                 if (report.color) {
                     g_titleColor = report.color;
                     g_titleLook = report.title;
@@ -5496,24 +5510,23 @@ struct HeldSelections {
 // Both methods are called on the panel's UI thread.
 thread_local HeldSelections t_heldSelections;
 
-// Tells a click outside the panel from the button and page states sampled by
-// a timer. A click counts only once it is over, and late enough for the page to
-// have reported it if it landed there.
+// Tells a click outside the panel from the button state sampled by a timer and
+// the presses the panel received. Screen coordinates play no part. A click counts
+// only once it is over, and late enough to have been reported if it landed on
+// the panel.
 struct OutsideClick {
-    static constexpr ULONGLONG kSettleMs = 150;
-    // The page's report can arrive before the timer first sees the button down.
+    static constexpr ULONGLONG kSettleMs = 250;
+    // A report can arrive before the timer first sees the button down.
     static constexpr ULONGLONG kReportLeadMs = 100;
     bool down = false, pending = false;
     ULONGLONG pressedAt = 0, releasedAt = 0;
-    POINT point{};
 
-    // True once, for a finished click the page did not report.
-    bool Update(bool buttonDown, POINT cursor, ULONGLONG now, ULONGLONG pagePress) {
+    // True once, for a finished click the panel did not receive.
+    bool Update(bool buttonDown, ULONGLONG now, ULONGLONG panelPress) {
         if (buttonDown) {
             if (!down) {
                 down = pending = true;
                 pressedAt = now;
-                point = cursor;
             }
             return false;
         }
@@ -5523,7 +5536,7 @@ struct OutsideClick {
         }
         if (!pending || now - releasedAt < kSettleMs) return false;
         pending = false;
-        return !pagePress || pagePress + kReportLeadMs < pressedAt;
+        return !panelPress || panelPress + kReportLeadMs < pressedAt;
     }
 };
 
@@ -5532,52 +5545,64 @@ struct OutsideClick {
 [[clang::no_destroy]] wux::DispatcherTimer g_outsideTimer{nullptr};
 winrt::event_token g_outsideTickToken;
 OutsideClick g_outsideClick;
+// The panel's XAML root while the watch runs, and the handler added to it. It
+// tells of presses outside the web page, on the title row above all.
+[[clang::no_destroy]] wux::UIElement g_pressRoot{nullptr};
+[[clang::no_destroy]] wf::IInspectable g_pressHandler{nullptr};
+
+bool WatchPanelPresses() {
+    wux::DependencyObject element = g_panelPage.get();
+    if (!element) return false;
+    while (auto parent = wuxm::VisualTreeHelper::GetParent(element)) element = parent;
+    auto root = element.try_as<wux::UIElement>();
+    if (!root) return false;
+    auto handler = winrt::box_value(wux::Input::PointerEventHandler([](auto&&, auto&&) {
+        g_panelPressTime = GetTickCount64();
+        Wh_Log(L"Press on the panel");
+    }));
+    // Also presses a control has already handled.
+    root.AddHandler(wux::UIElement::PointerPressedEvent(), handler, true);
+    g_pressRoot = root;
+    g_pressHandler = handler;
+    return true;
+}
 
 using TryHide_t = void(WINAPI*)(void* pThis, bool notify);
 TryHide_t TryHide_Original;
 
 void StopOutsideWatch() {
-    // A XAML timer can only be stopped on its own thread.
-    if (!g_outsideTimer || GetCurrentThreadId() != g_panelThreadId) return;
+    // A XAML timer and handler can only be released on their own thread.
+    if (GetCurrentThreadId() != g_panelThreadId) return;
     try {
-        g_outsideTimer.Stop();
-        g_outsideTimer.Tick(g_outsideTickToken);
+        if (g_outsideTimer) {
+            g_outsideTimer.Stop();
+            g_outsideTimer.Tick(g_outsideTickToken);
+        }
+        if (g_pressRoot) g_pressRoot.RemoveHandler(wux::UIElement::PointerPressedEvent(), g_pressHandler);
     } catch (...) {
-        Wh_Log(L"Stopping the click timer failed %08X", winrt::to_hresult());
+        Wh_Log(L"Stopping the click watch failed %08X", winrt::to_hresult());
     }
     g_outsideTimer = nullptr;
+    g_pressRoot = nullptr;
+    g_pressHandler = nullptr;
 }
 
 bool IsButtonOrKeyDown(int vk) {
     return GetAsyncKeyState(vk) < 0;
 }
 
-// The XAML page also covers the title row, which the web page doesn't. A point
-// inside it is never outside, whatever the page reported.
-bool IsInPanelBounds(POINT point) {
-    auto element = g_panelPage.get();
-    auto page = element ? element.try_as<wux::FrameworkElement>() : nullptr;
-    if (!page) return false;
-    auto peer = wux::Automation::Peers::FrameworkElementAutomationPeer::CreatePeerForElement(page);
-    if (!peer) return false;
-    auto rect = peer.GetBoundingRectangle();
-    return point.x >= rect.X && point.y >= rect.Y && point.x < rect.X + rect.Width &&
-           point.y < rect.Y + rect.Height;
-}
-
 void CheckOutsideClick() {
-    // Escape closes the panel through Windows; nothing is left to watch.
+    // Escape doesn't stop the watch: in the search box and the label editor it
+    // leaves the panel open. When it closes the panel, TryHide or the collapse
+    // request stops the watch.
     if (g_unloading || !g_closeOnOutsideClick || !g_pageReportsPresses ||
-        !g_panelPage.get() || IsButtonOrKeyDown(VK_ESCAPE)) {
+        !g_panelPage.get()) {
         StopOutsideWatch();
         return;
     }
-    POINT cursor{};
-    GetPhysicalCursorPos(&cursor);
     bool down = IsButtonOrKeyDown(VK_LBUTTON) || IsButtonOrKeyDown(VK_RBUTTON) ||
                 IsButtonOrKeyDown(VK_MBUTTON);
-    if (!g_outsideClick.Update(down, cursor, GetTickCount64(), g_pagePressTime) ||
-        IsInPanelBounds(g_outsideClick.point)) {
+    if (!g_outsideClick.Update(down, GetTickCount64(), g_panelPressTime)) {
         return;
     }
     StopOutsideWatch();
@@ -5594,6 +5619,11 @@ void StartOutsideWatch() {
         return;
     }
     try {
+        // Without its presses, a click on the title row would close the panel.
+        if (!WatchPanelPresses()) {
+            Wh_Log(L"No XAML root, clicks outside don't close the panel");
+            return;
+        }
         // The button that chose the clip may still be down; it doesn't count.
         g_outsideClick = {};
         g_outsideClick.down = IsButtonOrKeyDown(VK_LBUTTON);
@@ -5644,6 +5674,9 @@ void WINAPI RequestCollapse_Hook(void* pThis) {
         StartOutsideWatch();
         return;
     }
+    // The panel is closing; nothing is left to watch.
+    StopOutsideWatch();
+    if (g_keepOpen) Wh_Log(L"Collapse passed through");
     RequestCollapse_Original(pThis);
 }
 

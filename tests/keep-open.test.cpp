@@ -63,12 +63,12 @@ void Selections() {
 }
 
 // Feeds a click from `from` to `to`, then reports whether it ever counts as
-// outside, with the page's report at `report` (0: none).
+// outside, with the panel's report of a press at `report` (0: none).
 bool ClickedOutside(ULONGLONG from, ULONGLONG to, ULONGLONG report) {
     OutsideClick click;
     bool outside = false;
     for (ULONGLONG now = from; now <= to + 500; now += 25) {
-        outside |= click.Update(now < to, POINT{5, 5}, now, report);
+        outside |= click.Update(now < to, now, report);
     }
     return outside;
 }
@@ -81,15 +81,15 @@ void Clicks() {
     Check(!ClickedOutside(10000, 12000, 10010), "a long press on the panel is not");
 
     OutsideClick click;
-    Check(!click.Update(true, POINT{}, 100, 0) && !click.Update(true, POINT{}, 900, 0),
+    Check(!click.Update(true, 100, 0) && !click.Update(true, 900, 0),
           "nothing counts while the button is down");
-    Check(!click.Update(false, POINT{}, 925, 0), "nor right after it is released");
-    Check(click.Update(false, POINT{}, 925 + OutsideClick::kSettleMs, 0), "then it counts");
-    Check(!click.Update(false, POINT{}, 2000, 0), "once");
+    Check(!click.Update(false, 925, 0), "nor right after it is released");
+    Check(click.Update(false, 925 + OutsideClick::kSettleMs, 0), "then it counts");
+    Check(!click.Update(false, 2000, 0), "once");
 
     OutsideClick started;
     started.down = true;  // The button that chose the clip.
-    Check(!started.Update(false, POINT{}, 100, 0) && !started.Update(false, POINT{}, 500, 0),
+    Check(!started.Update(false, 100, 0) && !started.Update(false, 500, 0),
           "the click the watch started during is ignored");
 }
 
@@ -112,12 +112,17 @@ void Messages() {
 
 void Config() {
     auto has = [](wchar_t const* text) { return g_pageConfig.find(text) != std::wstring::npos; };
+    // Every list feature is off here. The page script installs its list code,
+    // and with it the press reports, only because the mod always asks for the
+    // pinned view.
     g_keepOpen = false;
     LoadSettings();
     Check(!has(L"keepOpen") && !has(L"reportPresses"), "off by default, the page is told nothing");
     g_keepOpen = true;
     LoadSettings();
     Check(has(L",keepOpen:true,reportPresses:true}"), "on, the page releases search and reports");
+    Check(has(L",pinnedView:true,") && has(L"pinnedButton:false,clipboardSearch:false,quickPaste:false"),
+          "reports don't depend on a list feature being on");
     keepOpenOutside = false;
     LoadSettings();
     Check(has(L",keepOpen:true}") && !has(L"reportPresses"), "no reports without the outside close");

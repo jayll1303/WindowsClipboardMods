@@ -15,7 +15,8 @@ The runner also builds and runs `preview-storage.test.cpp`,
 `preview-bridge.test.cpp` and `title-row.test.cpp`.
 `keep-open.test.cpp` covers which collapse requests the keep-open option ignores,
 which clicks count as outside the panel and the page's press messages. The hooks
-themselves need a live panel.
+themselves need a live panel. `title-row.test.cpp` also runs the click watch on its
+XAML tree with faked keys.
 
 `-Compiler`, `-Package` and `-Source` can override the detected paths. Set
 `WINV_TEST_ONLY` to a pattern to run only the preview scenarios whose names

@@ -15,6 +15,15 @@
 #include <stdexcept>
 #include <thread>
 
+#include <windows.h>
+
+// The keys and buttons the click watch reads, set by the test, not the user's.
+bool g_testKeys[256];
+SHORT TestKeyState(int vk) {
+    return g_testKeys[vk & 0xFF] ? static_cast<SHORT>(0x8000) : 0;
+}
+#define GetAsyncKeyState TestKeyState
+
 #include "mod-under-test.h"
 
 #include <windows.ui.xaml.hosting.desktopwindowxamlsource.h>
@@ -387,6 +396,61 @@ void RunThreadChecks(Panel const& p) {
     wait(5);
 }
 
+int g_closes, g_collapses;
+void WINAPI TestTryHide(void*, bool) { g_closes++; }
+void WINAPI TestRequestCollapse(void*) { g_collapses++; }
+
+// The click watch on the real panel tree, with faked keys. No input is sent;
+// XAML offers no way to raise a press, so only the handler's place is checked.
+void RunWatchChecks(Panel const& p) {
+    TryHide_Original = TestTryHide;
+    RequestCollapse_Original = TestRequestCollapse;
+    // The thread checks before this one leave their own thread behind.
+    g_panelThreadId = GetCurrentThreadId();
+    g_closeOnOutsideClick = true;
+    g_pageReportsPresses = true;
+    // The page element sits below the title row's grid, like the container.
+    g_panelPage = winrt::make_weak(p.grid.Children().GetAt(1).as<wux::DependencyObject>());
+
+    auto click = [] {
+        g_testKeys[VK_LBUTTON] = true;
+        CheckOutsideClick();
+        g_testKeys[VK_LBUTTON] = false;
+        CheckOutsideClick();
+        Pump(OutsideClick::kSettleMs + 100);
+    };
+
+    StartOutsideWatch();
+    Check(g_outsideTimer != nullptr, "the watch did not start");
+    wux::DependencyObject title = p.Title();
+    while (title && title != g_pressRoot) title = wuxm::VisualTreeHelper::GetParent(title);
+    Check(title != nullptr, "presses on the title row are not watched");
+
+    // Escape that leaves the panel open, as in the search box.
+    g_testKeys[VK_ESCAPE] = true;
+    CheckOutsideClick();
+    g_testKeys[VK_ESCAPE] = false;
+    Check(g_outsideTimer != nullptr, "Escape stopped the watch");
+
+    // A press the panel received, by the page or by XAML.
+    g_testKeys[VK_LBUTTON] = true;
+    CheckOutsideClick();
+    g_panelPressTime = GetTickCount64();
+    g_testKeys[VK_LBUTTON] = false;
+    CheckOutsideClick();
+    Pump(OutsideClick::kSettleMs + 100);
+    Check(!g_closes && g_outsideTimer != nullptr, "a click on the panel closed it");
+
+    g_panelPressTime = 0;
+    click();
+    Check(g_closes == 1 && !g_outsideTimer && !g_pressRoot, "a click outside did not close the panel");
+
+    // A collapse that is passed on closes the panel, so the watch ends.
+    StartOutsideWatch();
+    RequestCollapse_Hook(nullptr);
+    Check(g_collapses == 1 && !g_outsideTimer && !g_pressRoot, "a passed collapse left the watch running");
+}
+
 int wmain(int argc, wchar_t** argv) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     winrt::init_apartment(winrt::apartment_type::single_threaded);
@@ -406,6 +470,7 @@ int wmain(int argc, wchar_t** argv) {
         } else {
             RunChecks(panel);
             RunThreadChecks(panel);
+            RunWatchChecks(panel);
             printf("Title row: %d passed, 0 failed\n", g_passed);
         }
     } catch (winrt::hresult_error const& e) {
