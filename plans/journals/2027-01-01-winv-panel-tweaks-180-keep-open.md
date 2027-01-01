@@ -9,7 +9,9 @@ summary: "Released the keep-open option (PR 23) as 1.8.0 on top of the served 1.
 ## What was released
 
 1.8.0 is the served 1.7.0 plus **Keep the panel open after pasting** from PR 23,
-and a readme line asking not to enable it together with Win+V Multi Paste.
+and a readme line on why the panel can still close after a paste. A warning not
+to run it with Win+V Multi Paste was dropped after its author wrote in PR 9565
+that they will close that PR once 1.8.0 is merged.
 
 Before publishing, Windhawk's catalog and mod file showed 1.7.0, byte-identical
 to the base of PR 23, with the six themes. The Shift+Enter work is not included.
