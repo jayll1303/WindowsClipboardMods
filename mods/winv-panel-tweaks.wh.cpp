@@ -1,8 +1,8 @@
 // ==WindhawkMod==
 // @id              winv-panel-tweaks
 // @name            Win+V Panel Tweaks
-// @description     Theme, resize or center the Win+V panel, scale clipboard items, search clipboard history, quick-paste with Alt+1-9, label pinned previews, show pinned items, and optionally include browser copies excluded from local history
-// @version         1.7.0
+// @description     Theme, resize or center the Win+V panel, scale clipboard items, search clipboard history, quick-paste with Alt+1-9, label pinned previews, show pinned items, keep it open after pasting, and optionally include browser copies excluded from local history
+// @version         1.8.0
 // @author          jayll1303
 // @github          https://github.com/jayll1303
 // @license         MIT
@@ -288,6 +288,27 @@ truncated preview isn't searched. For a labeled item, both the visible
 label and the underlying preview can match, even while the label hides
 the original.
 
+## Keep the panel open after pasting
+
+Off by default. Turn on **Keep the panel open after pasting** to paste several
+clips one after another: place the cursor, press **Win+V** and choose each clip
+in turn, by click, Enter or Alt+1 to Alt+9. Windows still does each paste. Close
+the panel with **Esc**, its close button, or a click outside it.
+
+**Close on a click outside** asks the panel's page which clicks landed on its
+controls, so those never close it. It is armed after the first paste, and only
+on the panel page the mod knows. Turn it off to leave closing to Windows.
+
+With the clipboard search box on, a paste takes typing away from the search box
+and gives it back to the app; click the box to search again.
+
+The mod does not send keys to reopen the panel. If a Windows update stops this
+option from working, the panel closes after a paste as it does without it.
+
+This feature is adapted from
+[Win+V Multi Paste](https://github.com/ramensoftware/windhawk-mods/pull/9565)
+by [MBdr](https://github.com/iiMBdr), MIT License.
+
 ## Quick-paste (Alt+1 to Alt+9)
 
 The first nine visible clipboard items show **1–9** badges that update as
@@ -304,7 +325,8 @@ The panel is drawn by TextInputHost.exe. Its size is computed in
 by default), so a bigger panel needs that limit raised too. The mod hooks both
 using Microsoft's public symbols, so the first start after installing, and the
 first start after a Windows update, may take a moment while Windhawk downloads
-them.
+them. With "Keep the panel open after pasting" on, it also hooks the clipboard
+selection and collapse methods in `SuggestionUIUndocked.dll`.
 
 The tab strip lives in a web page hosted in a WebView inside the panel. The same
 hook finds that WebView each time the panel opens and runs a small script in the
@@ -438,6 +460,18 @@ Source and research notes: https://github.com/jayll1303/WindowsClipboardMods
     Focuses the search box when Win+V opens. Type to filter items, press
     Enter to paste the first match, Down to focus the first result, or
     Esc to clear the filter.
+- keepOpen:
+  - afterPaste: false
+    $name: Keep the panel open after pasting
+    $description: >-
+      Paste several clips one after another. Close the panel with Esc, its
+      close button or a click outside it.
+  - closeOnOutsideClick: true
+    $name: Close on a click outside
+    $description: >-
+      Applies while the panel is kept open after a paste. Turn off to leave
+      closing to Windows.
+  $name: Keep open
 - quickPaste: true
   $name: Quick-paste with Alt+1 to Alt+9
   $description: >-
@@ -456,6 +490,7 @@ Source and research notes: https://github.com/jayll1303/WindowsClipboardMods
 #include <algorithm>
 #include <atomic>
 #include <cfloat>
+#include <chrono>
 #include <climits>
 #include <cmath>
 #include <cwctype>
@@ -516,6 +551,10 @@ constexpr int kMaxClipboardItemScalePercent = 200;
 std::atomic<int> g_panelWidthPercent = 100;
 std::atomic<bool> g_centerPanel;
 std::atomic<bool> g_includePrivateBrowserClipboard;
+// Read once when the mod loads, because it decides which functions are hooked;
+// changing the setting reloads the mod.
+std::atomic<bool> g_keepOpen;
+std::atomic<bool> g_closeOnOutsideClick;
 
 // Chromium-based browsers use this registered format to say that clipboard
 // data must not be saved to local clipboard history. The setting below only
@@ -696,7 +735,15 @@ void LoadSettings() {
         L",clipboardSearch:" +
         (Wh_GetIntSetting(L"clipboardSearch") ? L"true" : L"false") +
         L",quickPaste:" +
-        (Wh_GetIntSetting(L"quickPaste") ? L"true" : L"false") + L"}";
+        (Wh_GetIntSetting(L"quickPaste") ? L"true" : L"false");
+    g_closeOnOutsideClick = Wh_GetIntSetting(L"keepOpen.closeOnOutsideClick");
+    if (g_keepOpen) {
+        config += L",keepOpen:true";
+        if (g_closeOnOutsideClick) {
+            config += L",reportPresses:true";
+        }
+    }
+    config += L"}";
 
     UINT modifiers = 0, vk = 0;
     auto hotkey = WindhawkUtils::StringSetting::make(L"pinnedView.hotkey");
@@ -1061,6 +1108,12 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
     }
   }
 
+  // Every paste the mod starts, or sees start, goes through here.
+  function releaseSearchForPaste() {
+    S.focusSearch = false;
+    stopSearchDelegation();
+  }
+
   var kClipboardHeader = 'clipboard-history-list-header-template';
   var kItemSelector = 'li[ux-test-class="expanded-view-list-item"]';
   var pinnedStyle = document.getElementById('winv-panel-tweaks-pinned-style');
@@ -1198,6 +1251,21 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
       S.subs.push(delegation.isViewPresentedToUsers.subscribe(function (visible) {
         if (!visible) S.pasteChord = null;
       }));
+    }
+    // A kept-open panel still has the search box's text delegation when a clip
+    // is chosen, which would take the paste and the next keys. Give it up as the
+    // choice starts: on the press, before the click or Enter that pastes.
+    if (config.keepOpen) {
+      var choosing = function (e) {
+        if (e.type === 'keydown' && e.keyCode !== 13 && e.key !== 'Enter') return;
+        var t = e.target;
+        if (t && t.closest && t.closest(kItemSelector)) releaseSearchForPaste();
+      };
+      var choiceEvents = ['mousedown', 'click', 'keydown'];
+      choiceEvents.forEach(function (n) { document.addEventListener(n, choosing, true); });
+      S.subs.push({ dispose: function () {
+        choiceEvents.forEach(function (n) { document.removeEventListener(n, choosing, true); });
+      } });
     }
     if (!config.clipboardSearch) {
       S.query = '';
@@ -1501,6 +1569,30 @@ constexpr wchar_t kScriptTemplate[] = LR"JS((function (config) {
   }
   S.previewStoreStop = stopPreviewStore;
   S.subs.push({ dispose: stopPreviewStore });
+  // While the panel is kept open, the mod closes it on a click outside. Screen
+  // coordinates don't tell which clicks those are, so the page reports the ones
+  // it receives. A frame of its own keeps a report from replacing a label
+  // request that is still on its way.
+  if (config.reportPresses && config.labelToken) {
+    var pressFrame = document.createElement('iframe'), pressSerial = 0;
+    pressFrame.className = 'winv-press-frame';
+    pressFrame.setAttribute('aria-hidden', 'true');
+    pressFrame.tabIndex = -1;
+    pressFrame.style.display = 'none';
+    (document.body || document.documentElement).appendChild(pressFrame);
+    var sendPress = function (op) {
+      pressFrame.src = 'about:blank#winv-panel-tweaks.preview:' + encodeURIComponent(JSON.stringify({
+        token: config.labelToken, session: storeSession, request: ++pressSerial, op: op
+      }));
+    };
+    var onPanelPress = function () { sendPress('press'); };
+    window.addEventListener('mousedown', onPanelPress, true);
+    S.subs.push({ dispose: function () {
+      window.removeEventListener('mousedown', onPanelPress, true);
+      if (pressFrame.parentNode) pressFrame.parentNode.removeChild(pressFrame);
+    } });
+    sendPress('presses');
+  }
   // Rows whose label is temporarily set aside to show the original text.
   S.previewRevealed = S.previewRevealed || Object.create(null);
   function isPreviewRevealed(id) { return !!S.previewRevealed[previewCacheKey(id)]; }
@@ -4591,6 +4683,7 @@ struct TitleLook {
 // measured (names and numbers only), or the theme's background color and what it
 // shows in the title row.
 struct PanelReport {
+    bool pressed = false, reportsPresses = false;
     int height = -1;
     std::wstring parts;
     std::optional<winrt::Windows::UI::Color> color;
@@ -4676,6 +4769,10 @@ std::wstring HandlePreviewStoreMessage(std::wstring_view message, PanelReport* p
         auto op = request.GetNamedString(L"op");
         bool ok = false;
         wj::JsonObject reply;
+        if ((op == L"press" || op == L"presses") && panel) {
+            (op == L"press" ? panel->pressed : panel->reportsPresses) = true;
+            return {};
+        }
         if (op == L"height" && panel) {
             double height = request.GetNamedNumber(L"height");
             auto parts = request.GetNamedString(L"label");
@@ -4815,7 +4912,13 @@ void RunScript(wuxc::WebView const& webView, std::wstring const& script) {
     }
 }
 
+// Set once the current page script has said that it reports mouse presses, and
+// the time of the last one. Both are used only on the panel's thread.
+bool g_pageReportsPresses;
+ULONGLONG g_pagePressTime;
+
 void ApplyScript(wuxc::WebView const& webView) {
+    g_pageReportsPresses = false;
     RunScript(webView, CurrentScript(IsPreviewPanelUri(webView.Source())));
 }
 
@@ -5279,6 +5382,8 @@ void TrackPanelWebView(void* pageAbi) {
                 PanelReport report;
                 auto reply = HandlePreviewStoreMessage(
                     std::wstring(kPreviewNotifyPrefix) + std::wstring(payload), &report);
+                if (report.reportsPresses) g_pageReportsPresses = true;
+                if (report.pressed) g_pagePressTime = GetTickCount64();
                 if (report.color) {
                     g_titleColor = report.color;
                     g_titleLook = report.title;
@@ -5325,11 +5430,237 @@ void WINAPI ApplyScriptOnPanelThread(PVOID) {
     }
 }
 
+////////////////////////////////////////////////////////////////////////////////
+// Keeping the panel open after a paste.
+//
+// Adapted from Win+V Multi Paste by MBdr (https://github.com/iiMBdr),
+// https://github.com/ramensoftware/windhawk-mods/pull/9565, used under the MIT
+// License:
+//
+// Copyright (c) 2026 MBdr
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
+// Windows asks the panel to collapse after each clip it pastes. This counts the
+// selections whose collapse has not arrived yet, so that only those requests are
+// ignored: in a quick run, A, B, collapse for A, collapse for B.
+struct HeldSelections {
+    // How long a selection's collapse request may take. It matters only for a
+    // selection that never sends one, as each request uses up its selection.
+    static constexpr ULONGLONG kMaxDelayMs = 1000;
+    void* bridge = nullptr;  // identity only, never dereferenced
+    HWND target = nullptr;
+    ULONGLONG time = 0;
+    unsigned pending = 0;
+
+    void Selected(void* source, HWND foreground, ULONGLONG now) {
+        if (bridge != source || target != foreground || now - time > kMaxDelayMs) {
+            pending = 0;
+        }
+        bridge = source;
+        target = foreground;
+        time = now;
+        if (foreground) ++pending;
+    }
+
+    // Whether this collapse request is a selection's own, to be ignored. Any
+    // other one, or one while the user is dismissing the panel, goes through
+    // and forgets the selections.
+    bool Collapse(void* source, HWND foreground, ULONGLONG now, bool dismissing) {
+        if (dismissing || !pending || bridge != source || target != foreground ||
+            now - time > kMaxDelayMs) {
+            *this = {};
+            return false;
+        }
+        --pending;
+        return true;
+    }
+};
+
+// Both methods are called on the panel's UI thread.
+thread_local HeldSelections t_heldSelections;
+
+// Tells a click outside the panel from the button and page states sampled by
+// a timer. A click counts only once it is over, and late enough for the page to
+// have reported it if it landed there.
+struct OutsideClick {
+    static constexpr ULONGLONG kSettleMs = 150;
+    // The page's report can arrive before the timer first sees the button down.
+    static constexpr ULONGLONG kReportLeadMs = 100;
+    bool down = false, pending = false;
+    ULONGLONG pressedAt = 0, releasedAt = 0;
+    POINT point{};
+
+    // True once, for a finished click the page did not report.
+    bool Update(bool buttonDown, POINT cursor, ULONGLONG now, ULONGLONG pagePress) {
+        if (buttonDown) {
+            if (!down) {
+                down = pending = true;
+                pressedAt = now;
+                point = cursor;
+            }
+            return false;
+        }
+        if (down) {
+            down = false;
+            releasedAt = now;
+        }
+        if (!pending || now - releasedAt < kSettleMs) return false;
+        pending = false;
+        return !pagePress || pagePress + kReportLeadMs < pressedAt;
+    }
+};
+
+// The timer lives on the panel's thread and is stopped there, also when the mod
+// unloads (ReleaseWebViewOnPanelThread), so none outlives the mod.
+[[clang::no_destroy]] wux::DispatcherTimer g_outsideTimer{nullptr};
+winrt::event_token g_outsideTickToken;
+OutsideClick g_outsideClick;
+
+using TryHide_t = void(WINAPI*)(void* pThis, bool notify);
+TryHide_t TryHide_Original;
+
+void StopOutsideWatch() {
+    // A XAML timer can only be stopped on its own thread.
+    if (!g_outsideTimer || GetCurrentThreadId() != g_panelThreadId) return;
+    try {
+        g_outsideTimer.Stop();
+        g_outsideTimer.Tick(g_outsideTickToken);
+    } catch (...) {
+        Wh_Log(L"Stopping the click timer failed %08X", winrt::to_hresult());
+    }
+    g_outsideTimer = nullptr;
+}
+
+bool IsButtonOrKeyDown(int vk) {
+    return GetAsyncKeyState(vk) < 0;
+}
+
+// The XAML page also covers the title row, which the web page doesn't. A point
+// inside it is never outside, whatever the page reported.
+bool IsInPanelBounds(POINT point) {
+    auto element = g_panelPage.get();
+    auto page = element ? element.try_as<wux::FrameworkElement>() : nullptr;
+    if (!page) return false;
+    auto peer = wux::Automation::Peers::FrameworkElementAutomationPeer::CreatePeerForElement(page);
+    if (!peer) return false;
+    auto rect = peer.GetBoundingRectangle();
+    return point.x >= rect.X && point.y >= rect.Y && point.x < rect.X + rect.Width &&
+           point.y < rect.Y + rect.Height;
+}
+
+void CheckOutsideClick() {
+    // Escape closes the panel through Windows; nothing is left to watch.
+    if (g_unloading || !g_closeOnOutsideClick || !g_pageReportsPresses ||
+        !g_panelPage.get() || IsButtonOrKeyDown(VK_ESCAPE)) {
+        StopOutsideWatch();
+        return;
+    }
+    POINT cursor{};
+    GetPhysicalCursorPos(&cursor);
+    bool down = IsButtonOrKeyDown(VK_LBUTTON) || IsButtonOrKeyDown(VK_RBUTTON) ||
+                IsButtonOrKeyDown(VK_MBUTTON);
+    if (!g_outsideClick.Update(down, cursor, GetTickCount64(), g_pagePressTime) ||
+        IsInPanelBounds(g_outsideClick.point)) {
+        return;
+    }
+    StopOutsideWatch();
+    t_heldSelections = {};
+    Wh_Log(L"Click outside, closing the panel");
+    // What the title row's close button does. The click itself is untouched.
+    TryHide_Original(g_panelThis, false);
+}
+
+// Called when a collapse was ignored, so the panel now stays open.
+void StartOutsideWatch() {
+    if (g_outsideTimer || g_unloading || !g_closeOnOutsideClick || !TryHide_Original ||
+        !g_pageReportsPresses || GetCurrentThreadId() != g_panelThreadId) {
+        return;
+    }
+    try {
+        // The button that chose the clip may still be down; it doesn't count.
+        g_outsideClick = {};
+        g_outsideClick.down = IsButtonOrKeyDown(VK_LBUTTON);
+        g_outsideTimer = wux::DispatcherTimer();
+        g_outsideTimer.Interval(std::chrono::milliseconds(25));
+        g_outsideTickToken = g_outsideTimer.Tick([](auto&&, auto&&) {
+            try {
+                CheckOutsideClick();
+            } catch (...) {
+                Wh_Log(L"Click check failed %08X", winrt::to_hresult());
+                StopOutsideWatch();
+            }
+        });
+        g_outsideTimer.Start();
+    } catch (...) {
+        Wh_Log(L"Starting the click timer failed %08X", winrt::to_hresult());
+        StopOutsideWatch();
+    }
+}
+
+void WINAPI TryHide_Hook(void* pThis, bool notify) {
+    if (GetCurrentThreadId() == g_panelThreadId && pThis == g_panelThis) {
+        StopOutsideWatch();
+        t_heldSelections = {};
+    }
+    TryHide_Original(pThis, notify);
+}
+
+// C++/CX methods of the page's native bridge. A hat is passed as a pointer.
+using SelectClipboardItem_t = void*(WINAPI*)(void* pThis, void* id, unsigned int options);
+SelectClipboardItem_t SelectClipboardItem_Original;
+void* WINAPI SelectClipboardItem_Hook(void* pThis, void* id, unsigned int options) {
+    // Counted first: the collapse request may arrive during the call. The item
+    // and the paste options are passed on as they are.
+    t_heldSelections.Selected(pThis, GetForegroundWindow(), GetTickCount64());
+    return SelectClipboardItem_Original(pThis, id, options);
+}
+
+using RequestCollapse_t = void(WINAPI*)(void* pThis);
+RequestCollapse_t RequestCollapse_Original;
+void WINAPI RequestCollapse_Hook(void* pThis) {
+    bool dismissing = g_unloading;
+    for (int vk : {VK_ESCAPE, VK_RBUTTON, VK_MBUTTON, VK_LWIN, VK_RWIN, VK_TAB}) {
+        dismissing = dismissing || IsButtonOrKeyDown(vk);
+    }
+    if (t_heldSelections.Collapse(pThis, GetForegroundWindow(), GetTickCount64(), dismissing)) {
+        Wh_Log(L"Kept the panel open after a paste");
+        StartOutsideWatch();
+        return;
+    }
+    RequestCollapse_Original(pThis);
+}
+
+using OnTryShow_t = void(WINAPI*)(void* pThis, void* info);
+OnTryShow_t OnTryShow_Original;
+void WINAPI OnTryShow_Hook(void* pThis, void* info) {
+    // A new panel session: earlier selections are over.
+    t_heldSelections = {};
+    OnTryShow_Original(pThis, info);
+}
+
 // Detaches from the WebView and runs the given script, which stops the label
 // queue and undoes the page tweaks. A message the page sends after the bridge
 // is revoked only navigates the hidden frame, and its request times out.
 void WINAPI ReleaseWebViewOnPanelThread(PVOID param) {
     auto const& script = *static_cast<std::wstring const*>(param);
+    StopOutsideWatch();
     if (auto webView = g_webView.get()) {
         try {
             webView.NavigationCompleted(g_navigationCompletedToken);
@@ -5691,6 +6022,7 @@ using TryShow_t = void(WINAPI*)(void* pThis);
 TryShow_t TryShow_Original;
 void WINAPI TryShow_Hook(void* pThis) {
     TryShow_Original(pThis);
+    StopOutsideWatch();
 
     try {
         if (auto webView = g_webView.get(); webView && !g_unloading) {
@@ -5877,16 +6209,59 @@ bool HookInputApp(HMODULE module) {
             // Optional: without it the panel keeps the Windows position.
             true,
         },
+        {
+            {LR"(private: void __cdecl WindowsInternal::ComposableShell::Experiences::TextInputUndocked::InputApp::ExpressiveSuggestionUIPage::TryHide(bool))"},
+            &TryHide_Original,
+            TryHide_Hook,
+            // Optional: without it a click outside doesn't close the panel.
+            true,
+        },
     };
     // clang-format on
+    // TryHide is last, so that it is left out while the panel isn't kept open.
     if (!WindhawkUtils::HookSymbols(module, inputAppDllHooks,
-                                    ARRAYSIZE(inputAppDllHooks))) {
+                                    ARRAYSIZE(inputAppDllHooks) - (g_keepOpen ? 0 : 1))) {
         Wh_Log(L"Couldn't hook InputApp.dll, the panel can't be changed");
         return false;
     }
     Wh_Log(L"InputApp.dll hooked, TryShow %s, TrySetPositionAndSize %s",
            TryShow_Original ? L"found" : L"missing",
            TrySetPositionAndSize_Original ? L"found" : L"missing");
+    return true;
+}
+
+constexpr wchar_t kSuggestionUIDll[] =
+    L"WindowsInternal.ComposableShell.Experiences.SuggestionUIUndocked.dll";
+
+// Only while the panel is to be kept open after pasting.
+bool HookSuggestionUI(HMODULE module) {
+    // clang-format off
+    WindhawkUtils::SYMBOL_HOOK suggestionUIDllHooks[] = {
+        {
+            {LR"(public: virtual struct Windows::Foundation::IAsyncAction ^ __cdecl WindowsInternal::ComposableShell::Experiences::SuggestionUIUndocked::NativeBridge::[WindowsInternal::ComposableShell::Experiences::SuggestionUIUndocked::INativeBridge_2]::SelectClipboardItemAsync(class Platform::String ^,unsigned int))"},
+            &SelectClipboardItem_Original,
+            SelectClipboardItem_Hook,
+        },
+        {
+            {LR"(public: virtual void __cdecl WindowsInternal::ComposableShell::Experiences::SuggestionUIUndocked::NativeBridge::[WindowsInternal::ComposableShell::Experiences::SuggestionUIUndocked::INativeBridge_1]::RequestCollapse(void))"},
+            &RequestCollapse_Original,
+            RequestCollapse_Hook,
+        },
+        {
+            {LR"(public: virtual void __cdecl WindowsInternal::ComposableShell::Experiences::SuggestionUIUndocked::NativeBridge::[WindowsInternal::ComposableShell::Experiences::SuggestionUIUndocked::ISuggestionUIContainerViewModel]::OnTryShow(class WindowsInternal::ComposableShell::Experiences::TextInput::Common::ShellViewShowRequestInfo ^))"},
+            &OnTryShow_Original,
+            OnTryShow_Hook,
+            true,
+        },
+    };
+    // clang-format on
+    if (!WindhawkUtils::HookSymbols(module, suggestionUIDllHooks,
+                                    ARRAYSIZE(suggestionUIDllHooks))) {
+        Wh_Log(L"Couldn't hook SuggestionUIUndocked.dll, the panel closes after a paste");
+        return false;
+    }
+    Wh_Log(L"SuggestionUIUndocked.dll hooked, OnTryShow %s",
+           OnTryShow_Original ? L"found" : L"missing");
     return true;
 }
 
@@ -5901,6 +6276,7 @@ bool IsModuleNamed(HMODULE module, PCWSTR moduleName) {
 }
 
 std::atomic<bool> g_textInputHooked;
+std::atomic<bool> g_suggestionUIHooked;
 
 // Hooks InputApp.dll once, from whichever path sees it loaded first. Hooks set
 // after Wh_ModInit need to be applied.
@@ -5923,6 +6299,20 @@ void HookTextInputOnce(HMODULE module, bool applyHookOperations) {
     }
 }
 
+// Looks the module up by name, as it can also arrive with another library.
+void HookSuggestionUIOnce(bool applyHookOperations) {
+    if (!g_keepOpen || g_suggestionUIHooked) {
+        return;
+    }
+    HMODULE module = GetModuleHandle(kSuggestionUIDll);
+    if (!module || g_suggestionUIHooked.exchange(true)) {
+        return;
+    }
+    if (HookSuggestionUI(module) && applyHookOperations) {
+        Wh_ApplyHookOperations();
+    }
+}
+
 // InputApp.dll and TextInput.dll are usually loaded after the mod, when the
 // app activates.
 using LoadLibraryExW_t = decltype(&LoadLibraryExW);
@@ -5939,6 +6329,11 @@ HMODULE WINAPI LoadLibraryExW_Hook(LPCWSTR lpLibFileName,
         IsModuleNamed(module, L"TextInput.dll")) {
         Wh_Log(L"TextInput.dll loaded");
         HookTextInputOnce(module, true);
+    }
+    if (module) {
+        DWORD error = GetLastError();
+        HookSuggestionUIOnce(true);
+        SetLastError(error);
     }
     return module;
 }
@@ -6264,6 +6659,7 @@ BOOL PanelModInit() {
     InitializePreviewStorage();
     Wh_Log(L">");
 
+    g_keepOpen = Wh_GetIntSetting(L"keepOpen.afterPaste") != 0;
     LoadSettings();
     OpenPinnedViewRequest();
 
@@ -6275,7 +6671,8 @@ BOOL PanelModInit() {
     if (textInput) {
         HookTextInputOnce(textInput, false);
     }
-    if (!inputApp || !textInput) {
+    HookSuggestionUIOnce(false);
+    if (!inputApp || !textInput || (g_keepOpen && !g_suggestionUIHooked)) {
         HMODULE kernelBase = GetModuleHandle(L"kernelbase.dll");
         auto pLoadLibraryExW = (LoadLibraryExW_t)GetProcAddress(
             kernelBase, "LoadLibraryExW");
@@ -6300,6 +6697,7 @@ void PanelModAfterInit() {
             HookTextInputOnce(textInput, true);
         }
     }
+    HookSuggestionUIOnce(true);
 }
 
 void PanelModSettingsChanged() {
@@ -6543,6 +6941,11 @@ BOOL Wh_ModSettingsChanged(BOOL* bReload) {
 
     // TextInputHost.exe part.
     if (g_isPanelProcess) {
+        if ((Wh_GetIntSetting(L"keepOpen.afterPaste") != 0) != g_keepOpen) {
+            // Reload, to add or remove the hooks the option needs.
+            *bReload = TRUE;
+            return TRUE;
+        }
         PanelModSettingsChanged();
         return TRUE;
     }

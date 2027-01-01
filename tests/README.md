@@ -13,6 +13,9 @@ and `ViewDimensionsProvider`. These Microsoft assets are not copied into git.
 If the package layout changes, extraction fails rather than using fallback CSS.
 The runner also builds and runs `preview-storage.test.cpp`,
 `preview-bridge.test.cpp` and `title-row.test.cpp`.
+`keep-open.test.cpp` covers which collapse requests the keep-open option ignores,
+which clicks count as outside the panel and the page's press messages. The hooks
+themselves need a live panel.
 
 `-Compiler`, `-Package` and `-Source` can override the detected paths. Set
 `WINV_TEST_ONLY` to a pattern to run only the preview scenarios whose names

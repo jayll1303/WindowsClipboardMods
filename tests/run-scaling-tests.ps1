@@ -73,6 +73,15 @@ if ($Owner) {
     }
     Write-Output "Native settings: $($native.passed) passed"
 
+    # The keep-open option: selections, outside clicks and the page messages.
+    $keepOpenExe = Join-Path $artifacts 'keep-open.exe'
+    & $Compiler @compilerFlags `
+        -I $artifacts (Join-Path $PSScriptRoot 'keep-open.test.cpp') -o $keepOpenExe `
+        -lole32 -loleaut32 -lruntimeobject -lshcore -lshell32 -ladvapi32
+    if ($LASTEXITCODE -ne 0) { throw "Keep-open test compilation failed ($LASTEXITCODE)" }
+    & $keepOpenExe
+    if ($LASTEXITCODE -ne 0) { throw "Keep-open tests failed ($LASTEXITCODE). Artifacts: $artifacts" }
+
     # Native label storage (fake Windhawk values) and the about:blank bridge.
     $storageExe = Join-Path $artifacts 'preview-storage.exe'
     & $Compiler @compilerFlags `
