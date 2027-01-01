@@ -295,6 +295,10 @@ clips one after another: place the cursor, press **Win+V** and choose each clip
 in turn, by click, Enter or Alt+1 to Alt+9. Windows still does each paste. Close
 the panel with **Esc**, its close button, or a click outside it.
 
+Do not turn this option on together with the **Win+V Multi Paste** mod. Both
+change how the panel closes, and running them together is untested. Use one of
+the two.
+
 **Close on a click outside** closes the panel on a click that neither its page
 nor its title row received. It is armed after the first paste, and only on the
 panel page the mod knows. Turn it off to leave closing to Windows.
